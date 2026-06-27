@@ -78,7 +78,6 @@ export default function ServiceDetail({ serviceId, onNavigate }: Props) {
         container_port: port,
       });
       addFlash("success", "TCP service updated");
-      if (resp.warning) addFlash("warning", resp.warning);
       setMode(null);
       load();
     } catch (e) {
