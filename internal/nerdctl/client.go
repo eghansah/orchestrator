@@ -46,6 +46,7 @@ func isSpecDescriptor(yaml string) bool {
 
 const (
 	workloadIDLabel  = "orchestrator.workload-id"
+	lastCommandLabel = "orchestrator.last-command"
 	defaultNamespace = "orchestrator"
 )
 
@@ -75,6 +76,70 @@ func (c *Client) meshNet() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.meshNetwork
+}
+
+// redactSecretEnv returns a copy of argv with the value half of any `-e
+// KEY=...` entry redacted when KEY was resolved from a secret (per
+// secretRefs, spec.SecretRefs's env_var_name -> secret_name map). Only
+// affects the returned copy — the original argv (used for the real exec
+// call) is untouched, so nerdctl still receives the real plaintext value.
+func redactSecretEnv(argv []string, secretRefs map[string]string) []string {
+	if len(secretRefs) == 0 {
+		return argv
+	}
+	sensitive := make(map[string]bool, len(secretRefs))
+	for envVar := range secretRefs {
+		sensitive[envVar] = true
+	}
+	out := make([]string, len(argv))
+	copy(out, argv)
+	for i := 0; i+1 < len(out); i++ {
+		if out[i] != "-e" {
+			continue
+		}
+		if k, _, ok := strings.Cut(out[i+1], "="); ok && sensitive[k] {
+			out[i+1] = k + "=***"
+		}
+	}
+	return out
+}
+
+// shellQuoteJoin joins argv into a display string, single-quoting any
+// argument that contains a character a shell would otherwise treat specially.
+func shellQuoteJoin(argv []string) string {
+	var b strings.Builder
+	for i, a := range argv {
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		if a == "" || strings.ContainsAny(a, " \t\n\"'\\$`") {
+			b.WriteByte('\'')
+			b.WriteString(strings.ReplaceAll(a, "'", `'\''`))
+			b.WriteByte('\'')
+		} else {
+			b.WriteString(a)
+		}
+	}
+	return b.String()
+}
+
+// containerdLabelMaxSize mirrors containerd's own label validation
+// (github.com/containerd/containerd/labels: len(key)+len(value) <= 4096);
+// container creation fails outright if a label exceeds it, so the recorded
+// command must be truncated to fit rather than risk breaking container starts
+// on workloads with enough env/volume/port flags to run past the limit.
+const containerdLabelMaxSize = 4096
+
+// truncateForLabel shortens value, if needed, so that len(key)+len(value)
+// stays within containerd's per-label size limit, appending a marker so a
+// truncated command is visibly incomplete rather than silently cut off.
+func truncateForLabel(key, value string) string {
+	const marker = "...[truncated]"
+	limit := containerdLabelMaxSize - len(key)
+	if len(value) <= limit || limit <= len(marker) {
+		return value
+	}
+	return value[:limit-len(marker)] + marker
 }
 
 // detectContainerdSocket returns the first containerd socket that exists,
@@ -533,12 +598,37 @@ func (c *Client) RunContainer(ctx context.Context, workloadID string, spec types
 		}
 	}
 
-	slog.Info("nerdctl: running container", "cmd", append([]string{c.binary}, args...))
+	global := []string{"--namespace", c.namespace}
+	if c.address != "" {
+		global = append(global, "--address", c.address)
+	}
+	if insecure {
+		global = append(global, "--insecure-registry")
+	}
+	if hostsDir != "" {
+		global = append(global, "--hosts-dir", hostsDir+","+defaultHostsDirs())
+	}
+	full := append([]string{c.binary}, append(global, args...)...)
+	redactedArgv := redactSecretEnv(full, spec.SecretRefs)
+	slog.Info("nerdctl: running container", "cmd", redactedArgv)
+
+	// Record the (redacted) command as a container label so it survives an
+	// orchestrator restart: nerdctl inspect reads it straight back from
+	// containerd's own persisted container metadata, with no separate state
+	// file to keep in sync. The label's own --label flag is necessarily left
+	// out of the recorded string, since it can't describe a value that
+	// depends on itself; everything else about the invocation is exact.
+	imageIdx := len(args) - 1 - len(spec.Command)
+	cmdLabel := truncateForLabel(lastCommandLabel, shellQuoteJoin(redactedArgv))
+	labelArgs := []string{"--label", fmt.Sprintf("%s=%s", lastCommandLabel, cmdLabel)}
+	args = append(args[:imageIdx:imageIdx], append(labelArgs, args[imageIdx:]...)...)
+
 	_, err := c.exec(ctx, insecure, hostsDir, args...)
 	if err != nil {
 		slog.Error("nerdctl: run container failed", "name", spec.Name, "err", err)
+		return err
 	}
-	return err
+	return nil
 }
 
 // buildRunArgs assembles the `nerdctl run` argument list for a managed container.
@@ -888,8 +978,9 @@ type ContainerInspectResult struct {
 		StartedAt string `json:"StartedAt"`
 	} `json:"State"`
 	Config struct {
-		Image string   `json:"Image"`
-		Env   []string `json:"Env"`
+		Image  string            `json:"Image"`
+		Env    []string          `json:"Env"`
+		Labels map[string]string `json:"Labels"`
 	} `json:"Config"`
 	HostConfig struct {
 		PortBindings map[string][]struct {
@@ -912,6 +1003,14 @@ type ContainerInspectResult struct {
 		Mode        string `json:"Mode"`
 		RW          bool   `json:"RW"`
 	} `json:"Mounts"`
+
+	// LastCommand is the exact nerdctl command line used to (re)start this
+	// container, with any secret-derived -e values redacted. Read back from
+	// Config.Labels[lastCommandLabel] after unmarshalling, since it's an
+	// orchestrator-set container label rather than something nerdctl inspect
+	// reports under its own name. Persists across orchestrator restarts,
+	// since it rides on containerd's own container metadata.
+	LastCommand string `json:"-"`
 }
 
 // InspectContainer returns full runtime details for the named container.
@@ -930,6 +1029,7 @@ func (c *Client) InspectContainer(ctx context.Context, name string) (*ContainerI
 	if len(results) == 0 {
 		return nil, fmt.Errorf("container %q not found", name)
 	}
+	results[0].LastCommand = results[0].Config.Labels[lastCommandLabel]
 	return &results[0], nil
 }
 
