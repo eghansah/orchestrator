@@ -155,6 +155,19 @@ export default function ContainerDetail({ containerName, onNavigate }: Props) {
           </ColumnLayout>
         </Container>
 
+        {/* ── Command ──────────────────────────────────────────────────── */}
+        <Container header={<Header variant="h2">Command</Header>}>
+          {detail.last_command ? (
+            <div style={{ fontFamily: "monospace", fontSize: "0.85rem", whiteSpace: "pre-wrap", wordBreak: "break-all" }}>
+              {detail.last_command}
+            </div>
+          ) : (
+            <Box color="text-body-secondary">
+              Unknown — this container predates the orchestrator recording this, or wasn't started by it.
+            </Box>
+          )}
+        </Container>
+
         {/* ── Port bindings ─────────────────────────────────────────────── */}
         <Table
           header={<Header variant="h2" counter={`(${portRows.length})`}>Port bindings</Header>}

@@ -2059,19 +2059,21 @@ func (s *Server) handleInspectContainer(w http.ResponseWriter, r *http.Request) 
 		PortBindings map[string][]portBinding `json:"port_bindings"`
 		Networks     []networkEntry           `json:"networks"`
 		Mounts       []mountEntry             `json:"mounts"`
+		LastCommand  string                   `json:"last_command"`
 	}
 
 	out := resp{
-		ID:        detail.ID,
-		Name:      strings.TrimPrefix(detail.Name, "/"),
-		Status:    detail.State.Status,
-		Running:   detail.State.Running,
-		Pid:       detail.State.Pid,
-		StartedAt: detail.State.StartedAt,
-		Image:     detail.Config.Image,
-		Env:       detail.Config.Env,
-		Mounts:    []mountEntry{},
-		Networks:  []networkEntry{},
+		ID:          detail.ID,
+		Name:        strings.TrimPrefix(detail.Name, "/"),
+		Status:      detail.State.Status,
+		Running:     detail.State.Running,
+		Pid:         detail.State.Pid,
+		StartedAt:   detail.State.StartedAt,
+		Image:       detail.Config.Image,
+		Env:         detail.Config.Env,
+		Mounts:      []mountEntry{},
+		Networks:    []networkEntry{},
+		LastCommand: detail.LastCommand,
 	}
 
 	out.PortBindings = make(map[string][]portBinding, len(detail.HostConfig.PortBindings))

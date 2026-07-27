@@ -357,6 +357,7 @@ export interface ContainerInspectResult {
   port_bindings: Record<string, { host_ip: string; host_port: string }[]>;
   networks: { name: string; ip_address: string; gateway: string; mac_address: string }[];
   mounts: { type: string; name: string; source: string; destination: string; mode: string; rw: boolean }[];
+  last_command: string;
 }
 
 export interface NetworkListEntry {
