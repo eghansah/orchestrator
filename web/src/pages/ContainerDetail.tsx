@@ -31,6 +31,8 @@ export default function ContainerDetail({ containerName, onNavigate }: Props) {
   const [logsLoading, setLogsLoading] = useState(false);
   const [confirmRestart, setConfirmRestart] = useState(false);
   const [restarting, setRestarting] = useState(false);
+  const [composeFile, setComposeFile] = useState<string | null>(null);
+  const [composeFileError, setComposeFileError] = useState("");
 
   function addFlash(type: FlashbarProps.Type, msg: string) {
     const id = String(Date.now());
@@ -52,6 +54,20 @@ export default function ContainerDetail({ containerName, onNavigate }: Props) {
   }, [containerName]);
 
   useEffect(() => { load(); }, [load]);
+
+  const composeProject = detail?.compose_project;
+  useEffect(() => {
+    if (!composeProject) {
+      setComposeFile(null);
+      setComposeFileError("");
+      return;
+    }
+    setComposeFile(null);
+    setComposeFileError("");
+    api.getComposeFile(composeProject)
+      .then((res) => setComposeFile(res.content))
+      .catch((e) => setComposeFileError(String(e)));
+  }, [composeProject]);
 
   async function fetchLogs() {
     setLogsLoading(true);
@@ -167,6 +183,30 @@ export default function ContainerDetail({ containerName, onNavigate }: Props) {
             </Box>
           )}
         </Container>
+
+        {/* ── Compose file ─────────────────────────────────────────────── */}
+        {detail.compose_project && (
+          <Container
+            header={
+              <Header variant="h2" description={`Stack: ${detail.compose_project}`}>
+                Compose file
+              </Header>
+            }
+          >
+            {composeFileError ? (
+              <Box color="text-status-error">{composeFileError}</Box>
+            ) : composeFile === null ? (
+              <Spinner />
+            ) : (
+              <pre style={{
+                margin: 0, fontFamily: "monospace", fontSize: "0.85rem",
+                whiteSpace: "pre-wrap", wordBreak: "break-all",
+              }}>
+                {composeFile}
+              </pre>
+            )}
+          </Container>
+        )}
 
         {/* ── Port bindings ─────────────────────────────────────────────── */}
         <Table

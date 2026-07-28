@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 	"gopkg.in/yaml.v3"
@@ -48,6 +49,12 @@ const (
 	workloadIDLabel  = "orchestrator.workload-id"
 	lastCommandLabel = "orchestrator.last-command"
 	defaultNamespace = "orchestrator"
+
+	// ComposeProjectLabel is the standard label nerdctl compose sets on every
+	// container it creates, holding the --project-name (stack name) it was
+	// started with. Exported so callers can tell whether a given container
+	// belongs to a compose stack and, if so, which one.
+	ComposeProjectLabel = "com.docker.compose.project"
 )
 
 type Client struct {
@@ -734,6 +741,37 @@ func (c *Client) RemoveContainer(ctx context.Context, name string) error {
 	return err
 }
 
+// RunEphemeral runs image with args attached to networks (one --network flag
+// per entry) as a foreground, self-removing (--rm) container, waits up to
+// timeout, and returns its stdout. Used by the network troubleshooter to run
+// short-lived connectivity-test containers without leaving anything behind.
+func (c *Client) RunEphemeral(ctx context.Context, image string, networks []string, args []string, timeout time.Duration) (string, error) {
+	for _, n := range networks {
+		if err := validateName(n); err != nil {
+			return "", err
+		}
+	}
+	runArgs := buildRunEphemeralArgs(image, networks, args)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	out, err := c.runStdout(ctx, runArgs...)
+	if err != nil {
+		return "", err
+	}
+	return string(out), nil
+}
+
+// buildRunEphemeralArgs assembles the `nerdctl run --rm` argument list for
+// RunEphemeral. Pure (no exec) so it can be unit-tested.
+func buildRunEphemeralArgs(image string, networks []string, args []string) []string {
+	runArgs := []string{"run", "--rm"}
+	for _, n := range networks {
+		runArgs = append(runArgs, "--network", n)
+	}
+	runArgs = append(runArgs, image)
+	return append(runArgs, args...)
+}
+
 // containerInfo matches the per-line JSON from `nerdctl ps --format '{{json .}}'`.
 type containerInfo struct {
 	ID        string `json:"ID"`
@@ -866,9 +904,6 @@ func (c *Client) ComposeUp(ctx context.Context, _ string, spec types.ComposeStac
 		composeYAML = injectSecretVolumes(composeYAML, stagingRoot, resolvedSecretFiles)
 	}
 	composeFile := filepath.Join(dir, "docker-compose.yml")
-	if err := os.WriteFile(composeFile, []byte(composeYAML), 0o600); err != nil {
-		return fmt.Errorf("write compose file: %w", err)
-	}
 	// Passed explicitly to nerdctl below via --env-file: unlike Docker Compose,
 	// nerdctl doesn't reliably auto-discover a .env file sitting next to the
 	// compose file (containerd/nerdctl#1213), so ${VAR} interpolation for
@@ -896,8 +931,54 @@ func (c *Client) ComposeUp(ctx context.Context, _ string, spec types.ComposeStac
 		composeArgs = append(composeArgs, "--env-file", envFile)
 	}
 	composeArgs = append(composeArgs, "up", "-d")
+
+	// Record the nerdctl compose invocation as an orchestrator.last-command
+	// label on every service — the compose analogue of the per-container
+	// label RunContainer sets directly (see the comment there). nerdctl
+	// compose starts every service with this one command, so unlike a plain
+	// container there's no more specific "the command for just this
+	// container" to record; secrets never appear in composeArgs itself (they
+	// reach containers via --env-file/${VAR} interpolation, not command-line
+	// flags), so no redaction is needed here.
+	global := []string{"--namespace", c.namespace}
+	if c.address != "" {
+		global = append(global, "--address", c.address)
+	}
+	if spec.InsecureRegistry {
+		global = append(global, "--insecure-registry")
+	}
+	if hostsDir != "" {
+		global = append(global, "--hosts-dir", hostsDir+","+defaultHostsDirs())
+	}
+	full := append([]string{c.binary}, append(global, composeArgs...)...)
+	cmdLabel := truncateForLabel(lastCommandLabel, shellQuoteJoin(full))
+	composeYAML = injectLastCommandLabel(composeYAML, cmdLabel)
+
+	if err := os.WriteFile(composeFile, []byte(composeYAML), 0o600); err != nil {
+		return fmt.Errorf("write compose file: %w", err)
+	}
 	_, err = c.exec(ctx, spec.InsecureRegistry, hostsDir, composeArgs...)
 	return err
+}
+
+// ComposeFileContents returns the materialized docker-compose.yml for
+// stackName exactly as it was written by ComposeUp — ports rewritten to
+// loopback bindings, mesh network and secret-volume mounts injected, and the
+// orchestrator.last-command label set. Deliberately does not expose the
+// adjacent .env file: that's the one place on disk where resolved secret
+// plaintext lives for a stack (see ComposeUp), since the compose YAML itself
+// only ever references secrets via ${VAR} substitution, never a literal
+// value — so the compose file alone is safe to display as-is.
+func (c *Client) ComposeFileContents(stackName string) (string, error) {
+	dir, err := c.composeDir(stackName)
+	if err != nil {
+		return "", err
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "docker-compose.yml"))
+	if err != nil {
+		return "", fmt.Errorf("read compose file for stack %q: %w", stackName, err)
+	}
+	return string(data), nil
 }
 
 // ComposeDown stops and removes a compose stack.
@@ -1095,26 +1176,195 @@ const meshNetworkLabel = "orchestrator.mesh"
 
 // EnsureMeshNetwork makes the per-node mesh network exist with the given subnet,
 // gateway and bridge MTU, creating it if absent and recreating it if its subnet
-// drifted (e.g. the node was assigned a different /24). Containers attached to
-// this network draw mesh IPs from subnet; gateway is this node's own mesh
-// address. mtu should match the WireGuard tunnel MTU (typically 1380) so that
-// container-to-container packets fit inside the encapsulated frames without
-// fragmentation.
-func (c *Client) EnsureMeshNetwork(ctx context.Context, name, subnet, gateway string, mtu int) error {
+// drifted (e.g. the node was assigned a different /24) or if it predates the
+// --internal fix below. Containers attached to this network draw mesh IPs from
+// subnet; gateway is this node's own mesh address. mtu should match the
+// WireGuard tunnel MTU (typically 1380) so that container-to-container packets
+// fit inside the encapsulated frames without fragmentation.
+//
+// The network is created --internal so nerdctl does not bake a competing
+// 0.0.0.0/0 default route (and masquerade) into it: containers are attached to
+// both "bridge" and this network (see buildRunArgs), and without --internal
+// nerdctl gives *every* non-internal network its own default route, so the two
+// race and mesh traffic can silently win over real LAN/internet egress.
+// --internal also suppresses nerdctl's auto-assignment of the gateway address
+// onto the host-side bridge device, which the mesh's cross-node routing needs
+// (see docs/mesh-wg-router.md) — meshrouterd assigns that address itself via
+// netlink on startup instead (cmd/meshrouterd/main.go), so it doesn't depend
+// on this flag.
+//
+// Because --internal also drops nerdctl's ipam routes entirely, the generated
+// conflist is patched after creation with a route for the whole mesh CIDR via
+// this node's gateway (see injectMeshRoute), so containers reach other nodes'
+// mesh subnets through their mesh interface with a mesh source address.
+// Recreating a stale network first evicts the managed containers attached to
+// it (see evictMeshWorkloads) since `network rm` fails while any remain.
+func (c *Client) EnsureMeshNetwork(ctx context.Context, name, subnet, gateway, meshCIDR string, mtu int) error {
 	if err := validateName(name); err != nil {
 		return err
 	}
+	var composeProjects []string
 	if detail, err := c.InspectNetwork(ctx, name); err == nil {
-		if networkMatches(detail, subnet) {
+		native, nativeErr := c.NetworkNative(ctx, name)
+		if networkMatches(detail, subnet) && nativeErr == nil && native.Internal &&
+			hasMeshRoute(native.Routes, meshCIDR, gateway) {
 			return nil // already correct
 		}
-		slog.Info("nerdctl: mesh network subnet changed, recreating", "name", name, "want", subnet)
+		slog.Info("nerdctl: mesh network stale, recreating", "name", name, "want_subnet", subnet)
+		// Attached containers block `network rm`, so managed ones are evicted
+		// first: removed single containers are re-placed by the leader's
+		// reconciler, while compose projects must be re-upped locally below
+		// once the network is rebuilt (the reconciler does not heal a stack
+		// whose service containers vanished). Mesh attachment is disabled for
+		// the migration window so a concurrent placement can't join the
+		// half-rebuilt network; the caller re-enables it on success.
+		c.SetMeshNetwork("")
+		composeProjects, err = c.evictMeshWorkloads(ctx, name)
+		if err != nil {
+			return fmt.Errorf("evict workloads from stale mesh network %q: %w", name, err)
+		}
 		if _, err := c.run(ctx, "network", "rm", "--", name); err != nil {
 			return fmt.Errorf("remove stale mesh network %q: %w", name, err)
 		}
 	}
+	args := buildEnsureMeshNetworkArgs(name, subnet, gateway, mtu)
+	if _, err := c.run(ctx, args...); err != nil {
+		return fmt.Errorf("create mesh network %q (%s): %w", name, subnet, err)
+	}
+	if err := c.patchMeshConflist(ctx, name, meshCIDR, gateway); err != nil {
+		// Leave the unpatched network in place: the next EnsureMeshNetwork
+		// call sees the missing route as stale and rebuilds from scratch.
+		return fmt.Errorf("patch mesh network %q conflist: %w", name, err)
+	}
+	slog.Info("nerdctl: mesh network ready",
+		"name", name, "subnet", subnet, "gateway", gateway, "mesh_cidr", meshCIDR, "mtu", mtu)
+	for _, project := range composeProjects {
+		// Failures must not fail EnsureMeshNetwork: the network itself is
+		// correct now, and a retry of this function would see it as such and
+		// never reach the re-up again.
+		if err := c.composeUpExisting(ctx, project); err != nil {
+			slog.Error("nerdctl: re-up of evicted compose project failed; bring it up manually",
+				"project", project, "err", err)
+		}
+	}
+	return nil
+}
+
+// evictMeshWorkloads frees a stale mesh network of the managed containers
+// attached to it so `network rm` can succeed. Returns the compose projects
+// whose service containers were removed, for the caller to re-up once the
+// network has been rebuilt. Unmanaged containers are reported but left
+// alone — if any remain attached, `network rm`'s own error surfaces verbatim.
+func (c *Client) evictMeshWorkloads(ctx context.Context, netName string) ([]string, error) {
+	out, err := c.run(ctx, "ps", "-a", "--format", "{{json .}}")
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	scanner := bufio.NewScanner(bytes.NewReader(out))
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		var ci containerInfo
+		if err := json.Unmarshal([]byte(line), &ci); err != nil {
+			continue // skip malformed lines
+		}
+		if ci.Names != "" {
+			names = append(names, ci.Names)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+	if len(names) == 0 {
+		return nil, nil
+	}
+	inspectArgs := append([]string{"inspect", "--type=container", "--"}, names...)
+	raw, err := c.runStdout(ctx, inspectArgs...)
+	if err != nil {
+		return nil, fmt.Errorf("inspect containers: %w", err)
+	}
+	var results []ContainerInspectResult
+	if err := json.Unmarshal(bytes.TrimSpace(raw), &results); err != nil {
+		return nil, fmt.Errorf("parse container inspect: %w", err)
+	}
+	ev := classifyMeshEvictions(results, netName)
+	if len(ev.Unmanaged) > 0 {
+		slog.Warn("nerdctl: unmanaged containers are attached to the stale mesh network; remove them manually so it can be rebuilt",
+			"network", netName, "containers", ev.Unmanaged)
+	}
+	for _, name := range ev.Remove {
+		slog.Info("nerdctl: evicting container from stale mesh network", "container", name, "network", netName)
+		if err := c.RemoveContainer(ctx, name); err != nil {
+			return nil, fmt.Errorf("remove container %q: %w", name, err)
+		}
+	}
+	return ev.Projects, nil
+}
+
+// patchMeshConflist injects the mesh-CIDR route into name's generated CNI
+// conflist (see injectMeshRoute), writing via a same-directory temp file +
+// rename so a concurrent container start never reads a half-written file.
+func (c *Client) patchMeshConflist(ctx context.Context, name, meshCIDR, gw string) error {
+	native, err := c.NetworkNative(ctx, name)
+	if err != nil {
+		return err
+	}
+	if native.File == "" {
+		return fmt.Errorf("native inspect reported no conflist file")
+	}
+	raw, err := os.ReadFile(native.File)
+	if err != nil {
+		return err
+	}
+	patched, changed, err := injectMeshRoute(raw, meshCIDR, gw)
+	if err != nil || !changed {
+		return err
+	}
+	tmp := native.File + ".tmp"
+	if err := os.WriteFile(tmp, patched, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, native.File)
+}
+
+// composeUpExisting re-runs `compose up -d` for a stack from its materialized
+// compose file exactly as ComposeUp last wrote it (ports rewritten, mesh
+// network and secret volumes injected, .env alongside when secrets/configs
+// were resolved). Used after a mesh-network rebuild to restart evicted
+// compose services without needing the original spec.
+func (c *Client) composeUpExisting(ctx context.Context, stackName string) error {
+	dir, err := c.composeDir(stackName)
+	if err != nil {
+		return err
+	}
+	composeFile := filepath.Join(dir, "docker-compose.yml")
+	if _, err := os.Stat(composeFile); err != nil {
+		return fmt.Errorf("no materialized compose file for stack %q: %w", stackName, err)
+	}
+	args := []string{"compose", "-f", composeFile, "--project-name", stackName}
+	if envFile := filepath.Join(dir, ".env"); fileExists(envFile) {
+		args = append(args, "--env-file", envFile)
+	}
+	args = append(args, "up", "-d")
+	_, err = c.run(ctx, args...)
+	return err
+}
+
+// fileExists reports whether path exists (as any file type).
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// buildEnsureMeshNetworkArgs assembles the `nerdctl network create` argument
+// list for the mesh network. Pure (no exec) so it can be unit-tested.
+func buildEnsureMeshNetworkArgs(name, subnet, gateway string, mtu int) []string {
 	args := []string{
 		"network", "create",
+		"--internal",
 		"--subnet", subnet,
 		"--gateway", gateway,
 		"--label", meshNetworkLabel + "=" + subnet,
@@ -1122,12 +1372,7 @@ func (c *Client) EnsureMeshNetwork(ctx context.Context, name, subnet, gateway st
 	if mtu > 0 {
 		args = append(args, "--opt", fmt.Sprintf("com.docker.network.driver.mtu=%d", mtu))
 	}
-	args = append(args, name)
-	if _, err := c.run(ctx, args...); err != nil {
-		return fmt.Errorf("create mesh network %q (%s): %w", name, subnet, err)
-	}
-	slog.Info("nerdctl: mesh network ready", "name", name, "subnet", subnet, "gateway", gateway, "mtu", mtu)
-	return nil
+	return append(args, name)
 }
 
 // networkMatches reports whether detail's IPAM already declares subnet.
@@ -1138,6 +1383,78 @@ func networkMatches(detail *NetworkDetail, subnet string) bool {
 		}
 	}
 	return false
+}
+
+// networkNativePlugin is the subset of a native-mode `nerdctl network
+// inspect` bridge plugin entry this package cares about.
+type networkNativePlugin struct {
+	Type      string `json:"type"`
+	Bridge    string `json:"bridge"`
+	IsGateway bool   `json:"isGateway"`
+	IPMasq    bool   `json:"ipMasq"`
+	IPAM      struct {
+		Routes []IPAMRoute `json:"routes"`
+	} `json:"ipam"`
+}
+
+type networkNativeDetail struct {
+	CNI struct {
+		Plugins []networkNativePlugin `json:"plugins"`
+	} `json:"CNI"`
+	File string `json:"File"`
+}
+
+// NativeNetworkInfo is the parsed fields this package needs from the native
+// (CNI conflist) view of a network: the real host bridge device name
+// (nerdctl does not name it after the network's logical name — see
+// generateCNIConfig in nerdctl's netutil package), whether it was created
+// --internal, the ipam routes the bridge plugin will install into containers,
+// and the conflist file path (patched in place by patchMeshConflist).
+type NativeNetworkInfo struct {
+	BridgeDevice string
+	Internal     bool
+	Routes       []IPAMRoute
+	File         string
+}
+
+// NetworkNative runs `nerdctl network inspect --mode native` on name and
+// extracts the bridge device name and internal-ness from its CNI plugin
+// chain. Works for any network, not just the mesh one — e.g. it's also how
+// the network troubleshooter checks "bridge" itself.
+func (c *Client) NetworkNative(ctx context.Context, name string) (*NativeNetworkInfo, error) {
+	if err := validateName(name); err != nil {
+		return nil, err
+	}
+	out, err := c.runStdout(ctx, "network", "inspect", "--mode", "native", "--", name)
+	if err != nil {
+		return nil, err
+	}
+	return parseNetworkNative(out)
+}
+
+// parseNetworkNative parses the JSON output of `nerdctl network inspect
+// --mode native` for a single network. Separated from the exec call so it can
+// be unit-tested against a fixture.
+func parseNetworkNative(raw []byte) (*NativeNetworkInfo, error) {
+	var results []networkNativeDetail
+	if err := json.Unmarshal(bytes.TrimSpace(raw), &results); err != nil {
+		return nil, fmt.Errorf("parse native network inspect: %w", err)
+	}
+	if len(results) == 0 {
+		return nil, fmt.Errorf("network not found")
+	}
+	for _, p := range results[0].CNI.Plugins {
+		if p.Type != "bridge" {
+			continue
+		}
+		return &NativeNetworkInfo{
+			BridgeDevice: p.Bridge,
+			Internal:     !p.IsGateway && !p.IPMasq,
+			Routes:       p.IPAM.Routes,
+			File:         results[0].File,
+		}, nil
+	}
+	return nil, fmt.Errorf("no bridge plugin in network config")
 }
 
 // ListNetworks returns all networks in the orchestrator namespace.

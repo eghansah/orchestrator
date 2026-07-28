@@ -8,8 +8,10 @@ CTL_SRCS             := $(shell find cmd/ctl internal pkg -name '*.go') go.mod g
 INGRESSD_SRCS        := $(shell find cmd/ingressd internal pkg -name '*.go') go.mod go.sum
 PROXYD_SRCS          := $(shell find cmd/proxyd internal pkg -name '*.go') go.mod go.sum
 MESHROUTERD_SRCS     := $(shell find cmd/meshrouterd internal pkg -name '*.go') go.mod go.sum
+NETTEST_SRCS         := $(shell find cmd/nettest internal pkg -name '*.go') go.mod go.sum
 INGRESSD_IMAGE       := internal/localregistry/images/ingressd.tar
 MESHROUTERD_IMAGE    := internal/localregistry/images/meshrouterd.tar
+NETTEST_IMAGE        := internal/localregistry/images/nettest.tar
 # Backwards-compat alias used by release targets
 REGISTRY_IMAGE       := $(INGRESSD_IMAGE)
 
@@ -34,22 +36,22 @@ NERDCTL_FULL_ARM64  := nerdctl-full-$(NERDCTL_VERSION)-linux-arm64.tar.gz
 VENDOR_DIR          := $(DIST)/vendor
 include mk/nerdctl-checksums.mk
 
-.PHONY: all build web registry-image meshrouterd-image release vendor-nerdctl offline-release clean
+.PHONY: all build web registry-image meshrouterd-image nettest-image release vendor-nerdctl offline-release clean
 
 # ── Local build ───────────────────────────────────────────────────────────────
 
 all: build
 
-build: $(DIST)/orchestrator $(DIST)/ctl $(DIST)/ingressd $(DIST)/proxyd $(DIST)/meshrouterd $(DIST)/orchestrator-full
+build: $(DIST)/orchestrator $(DIST)/ctl $(DIST)/ingressd $(DIST)/proxyd $(DIST)/meshrouterd $(DIST)/nettest $(DIST)/orchestrator-full
 
 $(DIST)/orchestrator: $(ORCHESTRATOR_SRCS) $(WEBUI_DIST)
 	@mkdir -p $(DIST)
 	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o $@ ./cmd/orchestrator
 
-$(DIST)/orchestrator-full: $(ORCHESTRATOR_SRCS) $(WEBUI_DIST) $(INGRESSD_IMAGE) $(MESHROUTERD_IMAGE)
+$(DIST)/orchestrator-full: $(ORCHESTRATOR_SRCS) $(WEBUI_DIST) $(INGRESSD_IMAGE) $(MESHROUTERD_IMAGE) $(NETTEST_IMAGE)
 	@mkdir -p $(DIST)
 	CGO_ENABLED=0 go build \
-	  -tags with_ingressd_image,with_meshrouterd_image \
+	  -tags with_ingressd_image,with_meshrouterd_image,with_nettest_image \
 	  -ldflags "$(LDFLAGS)" -o $@ ./cmd/orchestrator
 
 $(DIST)/ctl: $(CTL_SRCS)
@@ -67,6 +69,10 @@ $(DIST)/proxyd: $(PROXYD_SRCS)
 $(DIST)/meshrouterd: $(MESHROUTERD_SRCS)
 	@mkdir -p $(DIST)
 	CGO_ENABLED=0 GOOS=linux go build -ldflags "$(LDFLAGS)" -o $@ ./cmd/meshrouterd
+
+$(DIST)/nettest: $(NETTEST_SRCS)
+	@mkdir -p $(DIST)
+	CGO_ENABLED=0 GOOS=linux go build -ldflags "$(LDFLAGS)" -o $@ ./cmd/nettest
 
 # ── Web UI ────────────────────────────────────────────────────────────────────
 
@@ -102,6 +108,23 @@ $(MESHROUTERD_IMAGE): $(MESHROUTERD_SRCS)
 
 meshrouterd-image: $(MESHROUTERD_IMAGE)
 
+# nettest image: scratch base, the throwaway connectivity-test probe run by
+# the network troubleshooter. No bind-mount targets needed (no data volumes).
+$(NETTEST_IMAGE): $(NETTEST_SRCS)
+	@mkdir -p $(DIST)
+	CGO_ENABLED=0 GOOS=linux go build -ldflags "$(LDFLAGS)" -o $(DIST)/nettest ./cmd/nettest
+	go run ./cmd/build-image \
+	  --binary $(DIST)/nettest \
+	  --base scratch \
+	  --binary-dest /nettest \
+	  --entrypoint /nettest \
+	  --files etc/passwd,etc/group \
+	  --tag nettest:$(VERSION) \
+	  --output $(NETTEST_IMAGE)
+	@echo "nettest image saved to $(NETTEST_IMAGE)"
+
+nettest-image: $(NETTEST_IMAGE)
+
 # ── Release ───────────────────────────────────────────────────────────────────
 # Produces dist/orchestrator-<version>-<os>-<arch>.tar.gz for each platform
 # plus dist/checksums.sha256.
@@ -116,10 +139,10 @@ $(DIST)/checksums.sha256: $(foreach p,$(PLATFORMS),$(DIST)/orchestrator-$(VERSIO
 	@echo ""
 	@cat $(DIST)/checksums.sha256
 
-$(DIST)/orchestrator-$(VERSION)-linux-amd64.tar.gz: $(ORCHESTRATOR_SRCS) $(CTL_SRCS) $(PROXYD_SRCS) $(WEBUI_DIST) $(INGRESSD_IMAGE) $(MESHROUTERD_IMAGE) scripts/install.sh
+$(DIST)/orchestrator-$(VERSION)-linux-amd64.tar.gz: $(ORCHESTRATOR_SRCS) $(CTL_SRCS) $(PROXYD_SRCS) $(WEBUI_DIST) $(INGRESSD_IMAGE) $(MESHROUTERD_IMAGE) $(NETTEST_IMAGE) scripts/install.sh
 	@mkdir -p $(DIST)/tmp/orchestrator-$(VERSION)-linux-amd64
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
-	  go build -tags with_ingressd_image,with_meshrouterd_image -ldflags "$(LDFLAGS)" \
+	  go build -tags with_ingressd_image,with_meshrouterd_image,with_nettest_image -ldflags "$(LDFLAGS)" \
 		-o $(DIST)/tmp/orchestrator-$(VERSION)-linux-amd64/orchestrator ./cmd/orchestrator
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags "$(LDFLAGS)" \
 		-o $(DIST)/tmp/orchestrator-$(VERSION)-linux-amd64/ctl ./cmd/ctl
@@ -145,7 +168,16 @@ $(DIST)/orchestrator-$(VERSION)-linux-arm64.tar.gz: $(ORCHESTRATOR_SRCS) $(CTL_S
 	  --tag meshrouterd:$(VERSION) \
 	  --platform linux/arm64 --output $(MESHROUTERD_IMAGE)
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
-	  go build -tags with_ingressd_image,with_meshrouterd_image -ldflags "$(LDFLAGS)" \
+	  go build -ldflags "$(LDFLAGS)" \
+	  -o $(DIST)/nettest-arm64 ./cmd/nettest
+	go run ./cmd/build-image \
+	  --binary $(DIST)/nettest-arm64 --base scratch \
+	  --binary-dest /nettest --entrypoint /nettest \
+	  --files etc/passwd,etc/group \
+	  --tag nettest:$(VERSION) \
+	  --platform linux/arm64 --output $(NETTEST_IMAGE)
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
+	  go build -tags with_ingressd_image,with_meshrouterd_image,with_nettest_image -ldflags "$(LDFLAGS)" \
 		-o $(DIST)/tmp/orchestrator-$(VERSION)-linux-arm64/orchestrator ./cmd/orchestrator
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags "$(LDFLAGS)" \
 		-o $(DIST)/tmp/orchestrator-$(VERSION)-linux-arm64/ctl ./cmd/ctl

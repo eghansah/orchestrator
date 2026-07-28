@@ -173,6 +173,48 @@ func injectSecretVolumes(input, stagingDir string, files []types.ResolvedSecretF
 	return string(out)
 }
 
+// injectLastCommandLabel rewrites a compose YAML so that every service
+// carries value under the orchestrator.last-command label, in addition to
+// whatever labels it already declares. Handles both list-form
+// ("- KEY=VALUE") and map-form (KEY: VALUE) labels; services with no
+// existing labels get list form, matching the short-form convention used
+// elsewhere in this file (e.g. injectSecretVolumes). Returns the input
+// unchanged if the YAML can't be parsed.
+func injectLastCommandLabel(input, value string) string {
+	var doc map[string]any
+	if err := yaml.Unmarshal([]byte(input), &doc); err != nil || doc == nil {
+		return input
+	}
+	services, _ := doc["services"].(map[string]any)
+	if services == nil {
+		return input
+	}
+	entry := fmt.Sprintf("%s=%s", lastCommandLabel, value)
+	for _, sv := range services {
+		svc, ok := sv.(map[string]any)
+		if !ok {
+			continue
+		}
+		if labels, ok := svc["labels"].(map[string]any); ok {
+			labels[lastCommandLabel] = value
+			continue
+		}
+		svc["labels"] = append(svcLabelEntries(svc), entry)
+	}
+	out, err := yaml.Marshal(doc)
+	if err != nil {
+		return input
+	}
+	return string(out)
+}
+
+// svcLabelEntries returns the existing list-form "labels" of a service as
+// []any (nil if absent or not list-shaped).
+func svcLabelEntries(svc map[string]any) []any {
+	v, _ := svc["labels"].([]any)
+	return v
+}
+
 // svcVolumeEntries returns the existing "volumes" list of a service as
 // []any (nil if absent or not list-shaped — the orchestrator only ever
 // injects short-form bind mounts, so long-form map entries aren't expected).

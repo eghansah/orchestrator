@@ -91,16 +91,18 @@ type config struct {
 	ingressdHTTP  string // host:port binding for ingressd HTTP  (e.g. 127.0.0.1:8080)
 	ingressdHTTPS string // host:port binding for ingressd HTTPS (e.g. 127.0.0.1:8443)
 
-	mesh            bool   // enable the WireGuard mesh overlay
-	meshListenPort  int    // local UDP port for WireGuard (>= 1024)
-	meshEndpoint    string // externally reachable WireGuard endpoint (host:port); default dataAddr:meshListenPort
-	meshBackend     string // "container" (default) or "netstack"
+	mesh           bool   // enable the WireGuard mesh overlay
+	meshListenPort int    // local UDP port for WireGuard (>= 1024)
+	meshEndpoint   string // externally reachable WireGuard endpoint (host:port); default dataAddr:meshListenPort
+	meshBackend    string // "container" (default) or "netstack"
 
 	// Derived at runtime from embedded images, not from flags.
-	ingressdImageTag      string // repo:tag the local registry serves, e.g. "ingressd:v1.4.0"
-	ingressdImageDigest   string // manifest digest of the embedded image, e.g. "sha256:…"
-	meshrouterdImageTag   string // repo:tag for the meshrouterd image
+	ingressdImageTag       string // repo:tag the local registry serves, e.g. "ingressd:v1.4.0"
+	ingressdImageDigest    string // manifest digest of the embedded image, e.g. "sha256:…"
+	meshrouterdImageTag    string // repo:tag for the meshrouterd image
 	meshrouterdImageDigest string // manifest digest of the embedded meshrouterd image
+	nettestImageTag        string // repo:tag for the nettest connectivity-probe image
+	nettestImageDigest     string // manifest digest of the embedded nettest image
 }
 
 func parseFlags() config {
@@ -250,6 +252,16 @@ func main() {
 			cfg.meshrouterdImageTag = meshTag
 			cfg.meshrouterdImageDigest = dig
 		}
+
+		// Load the nettest image (network troubleshooter's connectivity probe)
+		// into the same registry if it was embedded.
+		nettestTag := "nettest:" + sanitizeImageTag(version)
+		if dig, err := reg.Load(localregistry.NettestTar, nettestTag); err != nil {
+			slog.Warn("local registry: failed to load nettest image", "err", err)
+		} else if dig != "" {
+			cfg.nettestImageTag = nettestTag
+			cfg.nettestImageDigest = dig
+		}
 		regSrv := &http.Server{Addr: cfg.registryAddr, Handler: reg.Handler()}
 		go func() {
 			slog.Info("local registry listening", "addr", cfg.registryAddr, "images", reg.ImageCount())
@@ -312,7 +324,11 @@ func main() {
 		joinToken:  cfg.joinToken,
 		ownCertDER: ownCertDER,
 	}
-	ctrl := control.New(peer, cfg.nodeID, cfg.grpcAddr, tlsCert)
+	nettestImage := ""
+	if cfg.nettestImageTag != "" {
+		nettestImage = cfg.registryAddr + "/" + cfg.nettestImageTag
+	}
+	ctrl := control.New(peer, cfg.nodeID, cfg.grpcAddr, tlsCert, ag, cfg.dataDir, nettestImage)
 
 	// 5b. Web console (optional) ----------------------------------------------
 	if cfg.webAddr != "" {
@@ -467,7 +483,7 @@ func main() {
 					return
 				case <-time.After(3 * time.Second):
 				}
-				reconcileMeshRouterLoop(ctx, peer, cfg)
+				reconcileMeshRouterLoop(ctx, peer, nc, cfg)
 			}()
 		}
 	}
@@ -734,23 +750,38 @@ func selfRegisterLoop(ctx context.Context, peer *internraft.Peer, nodeID, grpcAd
 func meshNetworkLoop(ctx context.Context, peer *internraft.Peer, nc *nerdctl.Client, nodeID, netName string) {
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
-	var lastSubnet string
+	var lastKey string
+	var lastWarn time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 			n, ok := peer.State().Nodes[nodeID]
-			if !ok || n.MeshSubnet == "" || n.MeshSubnet == lastSubnet {
+			if !ok || n.MeshSubnet == "" {
 				continue
 			}
-			if err := nc.EnsureMeshNetwork(ctx, netName, n.MeshSubnet, n.MeshAddr, meshd.DefaultMTU); err != nil {
-				slog.Warn("ensure mesh network failed", "network", netName, "subnet", n.MeshSubnet, "err", err)
+			meshCIDR := peer.State().MeshCIDR
+			if meshCIDR == "" {
+				meshCIDR = "100.64.0.0/10"
+			}
+			key := n.MeshSubnet + "\x00" + meshCIDR
+			if key == lastKey {
+				continue
+			}
+			if err := nc.EnsureMeshNetwork(ctx, netName, n.MeshSubnet, n.MeshAddr, meshCIDR, meshd.DefaultMTU); err != nil {
+				// A persistent failure (e.g. an unmanaged container pinning a
+				// stale network) recurs every tick; warn at most once a minute.
+				if time.Since(lastWarn) >= time.Minute {
+					slog.Warn("ensure mesh network failed", "network", netName, "subnet", n.MeshSubnet, "err", err)
+					lastWarn = time.Now()
+				}
 				continue
 			}
 			nc.SetMeshNetwork(netName)
-			lastSubnet = n.MeshSubnet
-			slog.Info("mesh container network enabled", "network", netName, "subnet", n.MeshSubnet, "gateway", n.MeshAddr)
+			lastKey = key
+			slog.Info("mesh container network enabled",
+				"network", netName, "subnet", n.MeshSubnet, "gateway", n.MeshAddr, "mesh_cidr", meshCIDR)
 		}
 	}
 }
@@ -1353,13 +1384,15 @@ func reconcileIngressd(ctx context.Context, cfg config) {
 // ── meshrouterd reconciliation ───────────────────────────────────────────────
 
 type meshrouterdState struct {
-	ContainerID  string `json:"container_id"`
-	RegistryAddr string `json:"registry_addr"`
-	MeshAddr     string `json:"mesh_addr"`
-	MeshCIDR     string `json:"mesh_cidr"`
-	ListenPort   int    `json:"listen_port"`
-	ImageDigest  string `json:"image_digest"`
-	RlkPortID    int    `json:"rlk_port_id"` // rootlesskit port-mapping ID; 0 if not registered
+	ContainerID   string `json:"container_id"`
+	RegistryAddr  string `json:"registry_addr"`
+	MeshAddr      string `json:"mesh_addr"`
+	MeshCIDR      string `json:"mesh_cidr"`
+	MeshSubnet    string `json:"mesh_subnet"`
+	MeshBridgeDev string `json:"mesh_bridge_dev"`
+	ListenPort    int    `json:"listen_port"`
+	ImageDigest   string `json:"image_digest"`
+	RlkPortID     int    `json:"rlk_port_id"` // rootlesskit port-mapping ID; 0 if not registered
 }
 
 func meshrouterdStatePath(dataDir string) string {
@@ -1392,8 +1425,11 @@ func writeMeshrouterdState(dataDir string, s meshrouterdState) error {
 
 // reconcileMeshRouterLoop polls Raft state until the node gets a mesh address
 // assigned, then calls reconcileMeshRouter. Re-reconciles whenever the mesh
-// address, cluster CIDR, or embedded image digest changes.
-func reconcileMeshRouterLoop(ctx context.Context, peer *internraft.Peer, cfg config) {
+// address, subnet, cluster CIDR, or embedded image digest changes. It waits
+// for the mesh network to exist in its fixed (--internal) form before
+// starting meshrouterd: launching earlier would bake in an empty
+// --mesh-bridge-dev, and this key-gated loop would never correct it.
+func reconcileMeshRouterLoop(ctx context.Context, peer *internraft.Peer, nc *nerdctl.Client, cfg config) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	var lastKey string
@@ -1403,18 +1439,24 @@ func reconcileMeshRouterLoop(ctx context.Context, peer *internraft.Peer, cfg con
 			return
 		case <-ticker.C:
 			n, ok := peer.State().Nodes[cfg.nodeID]
-			if !ok || n.MeshAddr == "" {
+			if !ok || n.MeshAddr == "" || n.MeshSubnet == "" {
 				continue
 			}
 			meshCIDR := peer.State().MeshCIDR
 			if meshCIDR == "" {
 				meshCIDR = "100.64.0.0/10"
 			}
-			key := n.MeshAddr + "\x00" + meshCIDR + "\x00" + cfg.meshrouterdImageDigest
+			key := n.MeshAddr + "\x00" + n.MeshSubnet + "\x00" + meshCIDR + "\x00" + cfg.meshrouterdImageDigest
 			if key == lastKey {
 				continue
 			}
-			reconcileMeshRouter(ctx, cfg, n.MeshAddr, meshCIDR)
+			// lastKey only advances after reconciling with a resolved bridge
+			// device, so a not-yet-created mesh network means retry next tick.
+			native, err := nc.NetworkNative(ctx, meshNetworkName)
+			if err != nil || !native.Internal {
+				continue // mesh network absent or pre-fix; meshNetworkLoop owns rebuilding it
+			}
+			reconcileMeshRouter(ctx, cfg, n.MeshAddr, n.MeshSubnet, meshCIDR, native.BridgeDevice)
 			lastKey = key
 		}
 	}
@@ -1425,8 +1467,9 @@ func reconcileMeshRouterLoop(ctx context.Context, peer *internraft.Peer, cfg con
 // is left untouched; if config or image changed it is replaced. After a
 // successful start the WireGuard UDP port is registered with rootlesskit so
 // inbound encrypted packets reach the container.
-func reconcileMeshRouter(ctx context.Context, cfg config, meshAddr, meshCIDR string) {
+func reconcileMeshRouter(ctx context.Context, cfg config, meshAddr, meshSubnet, meshCIDR, meshBridgeDev string) {
 	const name = "meshrouterd"
+
 	tag := cfg.meshrouterdImageTag
 	if tag == "" {
 		tag = "meshrouterd:latest"
@@ -1438,6 +1481,8 @@ func reconcileMeshRouter(ctx context.Context, cfg config, meshAddr, meshCIDR str
 		prev.RegistryAddr != cfg.registryAddr ||
 		prev.MeshAddr != meshAddr ||
 		prev.MeshCIDR != meshCIDR ||
+		prev.MeshSubnet != meshSubnet ||
+		prev.MeshBridgeDev != meshBridgeDev ||
 		prev.ListenPort != cfg.meshListenPort ||
 		prev.ImageDigest != cfg.meshrouterdImageDigest
 
@@ -1497,6 +1542,8 @@ func reconcileMeshRouter(ctx context.Context, cfg config, meshAddr, meshCIDR str
 		image,
 		"--mesh-addr", meshAddr,
 		"--mesh-cidr", meshCIDR,
+		"--mesh-subnet", meshSubnet,
+		"--mesh-bridge-dev", meshBridgeDev,
 		"--listen-port", fmt.Sprintf("%d", cfg.meshListenPort),
 		"--private-key-file", "/data/mesh/private.key",
 		"--config", "/data/mesh/peers.conf",
@@ -1519,13 +1566,15 @@ func reconcileMeshRouter(ctx context.Context, cfg config, meshAddr, meshCIDR str
 	}
 
 	_ = writeMeshrouterdState(cfg.dataDir, meshrouterdState{
-		ContainerID:  containerID,
-		RegistryAddr: cfg.registryAddr,
-		MeshAddr:     meshAddr,
-		MeshCIDR:     meshCIDR,
-		ListenPort:   cfg.meshListenPort,
-		ImageDigest:  cfg.meshrouterdImageDigest,
-		RlkPortID:    portID,
+		ContainerID:   containerID,
+		RegistryAddr:  cfg.registryAddr,
+		MeshAddr:      meshAddr,
+		MeshCIDR:      meshCIDR,
+		MeshSubnet:    meshSubnet,
+		MeshBridgeDev: meshBridgeDev,
+		ListenPort:    cfg.meshListenPort,
+		ImageDigest:   cfg.meshrouterdImageDigest,
+		RlkPortID:     portID,
 	})
 }
 

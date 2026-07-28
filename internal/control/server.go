@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"encoding/json"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"google.golang.org/grpc"
@@ -12,8 +14,10 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/status"
 
+	"github.com/eghansah/orchestrator/internal/agent"
 	"github.com/eghansah/orchestrator/internal/baoclient"
 	gen "github.com/eghansah/orchestrator/internal/grpc/gen"
+	"github.com/eghansah/orchestrator/internal/nettroubleshoot"
 	internraft "github.com/eghansah/orchestrator/internal/raft"
 	"github.com/eghansah/orchestrator/internal/tlsutil"
 	"github.com/eghansah/orchestrator/pkg/types"
@@ -21,17 +25,25 @@ import (
 
 // Server implements ControlServiceServer. All mutating RPCs require the node
 // to be the current Raft leader; reads are served from local FSM state.
+// RunNetworkTroubleshoot is the one exception — it's node-local diagnostics,
+// not a Raft mutation, and always runs on whichever node receives it.
 type Server struct {
 	gen.UnimplementedControlServiceServer
-	peer     *internraft.Peer
-	nodeID   string
-	grpcAddr string // this node's own gRPC address
-	ownCert  tls.Certificate
-	bao      *baoclient.Session // caches/renews the OpenBao AppRole login (no-op for static-token configs)
+	peer         *internraft.Peer
+	nodeID       string
+	grpcAddr     string // this node's own gRPC address
+	ownCert      tls.Certificate
+	bao          *baoclient.Session // caches/renews the OpenBao AppRole login (no-op for static-token configs)
+	agent        *agent.Agent
+	dataDir      string // for persisting RunNetworkTroubleshoot's report log
+	nettestImage string // e.g. "127.0.0.1:PORT/nettest:v1.2.3"; empty if not embedded
 }
 
-func New(peer *internraft.Peer, nodeID, grpcAddr string, ownCert tls.Certificate) *Server {
-	return &Server{peer: peer, nodeID: nodeID, grpcAddr: grpcAddr, ownCert: ownCert, bao: &baoclient.Session{}}
+func New(peer *internraft.Peer, nodeID, grpcAddr string, ownCert tls.Certificate, ag *agent.Agent, dataDir, nettestImage string) *Server {
+	return &Server{
+		peer: peer, nodeID: nodeID, grpcAddr: grpcAddr, ownCert: ownCert, bao: &baoclient.Session{},
+		agent: ag, dataDir: dataDir, nettestImage: nettestImage,
+	}
 }
 
 // baoClient returns a baoclient.Client configured from the current Raft state,
@@ -59,6 +71,21 @@ func (s *Server) BaoClient(ctx context.Context) (*baoclient.Client, error) {
 // testing a new config before SetOpenBaoConfig commits it to Raft.
 func (s *Server) BaoSession() *baoclient.Session {
 	return s.bao
+}
+
+// DataDir exposes this node's data directory to callers outside this package
+// (e.g. the web UI) that need to persist their own artifacts alongside it,
+// such as the network troubleshooter's report log.
+func (s *Server) DataDir() string {
+	return s.dataDir
+}
+
+// NettestImage exposes the network troubleshooter's connectivity-probe image
+// reference (e.g. "127.0.0.1:PORT/nettest:v1.2.3") to callers outside this
+// package. Empty if this node's orchestrator build has no embedded nettest
+// image.
+func (s *Server) NettestImage() string {
+	return s.nettestImage
 }
 
 func newID() string {
@@ -849,6 +876,48 @@ func (s *Server) UnsealBao(ctx context.Context, req *gen.UnsealBaoRequest) (*gen
 		Sealed:    st.Sealed,
 		Progress:  int32(st.Progress),
 		Threshold: int32(st.Threshold),
+	}, nil
+}
+
+// RunNetworkTroubleshoot analyzes this node's nerdctl networking setup and,
+// if req.Target is set, also runs throwaway connectivity tests from each
+// network to it. Deliberately does not call requireLeader — this is
+// node-local diagnostics (routes, bridges, and ephemeral test containers
+// only make sense on the node that's actually asked), not a Raft mutation.
+func (s *Server) RunNetworkTroubleshoot(ctx context.Context, req *gen.RunNetworkTroubleshootRequest) (*gen.RunNetworkTroubleshootResponse, error) {
+	if s.agent == nil {
+		return nil, status.Error(codes.Unavailable, "network troubleshooter is not available on this node")
+	}
+	report, err := s.agent.AnalyzeNetworks(ctx)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "analyze networks: %v", err)
+	}
+
+	if req.Target != "" {
+		if s.nettestImage == "" {
+			return nil, status.Error(codes.FailedPrecondition, "connectivity testing is unavailable: this node's orchestrator build has no embedded nettest probe image")
+		}
+		combos := nettroubleshoot.DefaultNetworkCombos(report)
+		results, err := s.agent.TestNetworkConnectivity(ctx, s.nettestImage, req.Target, combos, 3*time.Second)
+		if err != nil {
+			return nil, status.Errorf(codes.Internal, "test connectivity: %v", err)
+		}
+		report.ConnTests = results
+	}
+
+	reportJSON, err := json.Marshal(report)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "marshal report: %v", err)
+	}
+	logPath, err := report.WriteLog(s.dataDir)
+	if err != nil {
+		slog.Warn("network troubleshoot: failed to persist report log", "err", err)
+	}
+
+	return &gen.RunNetworkTroubleshootResponse{
+		ReportJson: string(reportJSON),
+		ReportText: report.String(),
+		LogPath:    logPath,
 	}, nil
 }
 

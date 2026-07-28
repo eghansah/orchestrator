@@ -3,6 +3,8 @@ package webui
 import (
 	"fmt"
 	"net"
+
+	"github.com/eghansah/orchestrator/internal/nettroubleshoot"
 )
 
 // checkMeshCIDROverlap warns if the cluster's configured mesh overlay CIDR
@@ -41,7 +43,7 @@ func checkMeshCIDROverlap(meshCIDR string) []string {
 			if !ok || ipNet.IP.To4() == nil || ipNet.IP.IsLoopback() {
 				continue
 			}
-			if !cidrsOverlap(meshNet, ipNet) {
+			if !nettroubleshoot.CIDRsOverlap(meshNet, ipNet) {
 				continue
 			}
 			warnings = append(warnings, fmt.Sprintf(
@@ -57,12 +59,4 @@ func checkMeshCIDROverlap(meshCIDR string) []string {
 		}
 	}
 	return warnings
-}
-
-// cidrsOverlap reports whether a and b share any address. CIDR-aligned
-// blocks never partially overlap — if they intersect at all, one is a subset
-// of the other — so checking each network's base address against the other
-// is sufficient.
-func cidrsOverlap(a, b *net.IPNet) bool {
-	return a.Contains(b.IP) || b.Contains(a.IP)
 }

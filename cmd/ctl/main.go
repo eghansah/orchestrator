@@ -94,6 +94,8 @@ doneFlags:
 		configCmd(server, rest)
 	case "bao":
 		baoCmd(server, rest)
+	case "network":
+		networkCmd(server, rest)
 	case "export":
 		exportCmd(webBase, rest)
 	case "import":
@@ -127,6 +129,7 @@ Commands:
   service Manage named service endpoints (DNS + TCP proxy)
   secret  Manage cluster secrets
   bao     Check OpenBao seal status and submit unseal key shares
+  network Analyze this node's container networking and test connectivity
   export  Download a portable YAML cluster configuration bundle
   import  Apply a YAML cluster configuration bundle
   version Print the ctl version
