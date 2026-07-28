@@ -12,6 +12,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -36,6 +37,8 @@ func main() {
 	var (
 		meshAddr       = flag.String("mesh-addr", "", "node's own mesh gateway IP (e.g. 100.64.3.1); used for logging/validation")
 		meshCIDR       = flag.String("mesh-cidr", "100.64.0.0/10", "full mesh CIDR; route added via wg0")
+		meshSubnet     = flag.String("mesh-subnet", "", "this node's mesh /24 (e.g. 100.64.3.0/24); prefix length for --mesh-addr on the bridge device")
+		meshBridgeDev  = flag.String("mesh-bridge-dev", "", "host mesh0 bridge device name (e.g. br-xxxxxxxxxxxx); gateway address is assigned onto it")
 		listenPort     = flag.Int("listen-port", 51820, "WireGuard UDP listen port (≥1024, host-forwarded by rootlesskit)")
 		peersConf      = flag.String("config", "/data/mesh/peers.conf", "path to peers.conf; mtime-polled for peer updates")
 		privateKeyFile = flag.String("private-key-file", "/data/mesh/private.key", "path to base64 WireGuard private key file")
@@ -52,17 +55,32 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
-	if err := run(ctx, *tunName, *meshAddr, *meshCIDR, *listenPort, *mtu, *privateKeyFile, *peersConf); err != nil {
+	if err := run(ctx, *tunName, *meshAddr, *meshCIDR, *meshSubnet, *meshBridgeDev, *listenPort, *mtu, *privateKeyFile, *peersConf); err != nil {
 		slog.Error("meshrouterd fatal", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, tunName, meshAddr, meshCIDR string, listenPort, mtu int, privKeyPath, peersPath string) error {
+func run(ctx context.Context, tunName, meshAddr, meshCIDR, meshSubnet, meshBridgeDev string, listenPort, mtu int, privKeyPath, peersPath string) error {
 	// Enable IP forwarding so the kernel forwards packets between mesh0 and wg0
 	// inside this netns. This sysctl is namespaced; no host-root required.
 	if err := os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1"), 0o644); err != nil {
 		slog.Warn("could not enable ip_forward (may already be on)", "err", err)
+	}
+
+	// mesh0 is created --internal (see EnsureMeshNetwork) so nerdctl doesn't
+	// auto-assign the gateway address onto its bridge device — that would also
+	// bring back the competing default route --internal exists to avoid. We
+	// assign the gateway address ourselves instead, since we already have
+	// namespaced NET_ADMIN in this netns and mesh0 lives here alongside wg0.
+	// This runs as a maintain loop rather than a one-shot: CNI only creates
+	// the bridge device when the first container attaches to the network, so
+	// it may not exist yet at startup, and a later mesh-network rebuild tears
+	// the device (and its address) down while this daemon keeps running.
+	if meshBridgeDev != "" && meshSubnet != "" {
+		go maintainGatewayAddress(ctx, meshBridgeDev, meshAddr, meshSubnet)
+	} else {
+		slog.Warn("mesh-bridge-dev/mesh-subnet not set; skipping gateway address assignment (cross-node mesh routing will not work)")
 	}
 
 	// Load the node's WireGuard private key.
@@ -133,6 +151,83 @@ func setupInterface(tunName, meshCIDR string) error {
 	}
 	slog.Debug("interface ready", "tun", tunName, "route", meshCIDR)
 	return nil
+}
+
+// gatewayAddr builds the netlink address to assign onto the mesh bridge
+// device: meshAddr (a bare IP, e.g. 100.64.3.1) combined with the prefix
+// length taken from meshSubnet (e.g. 100.64.3.0/24). Pure (no syscalls), so it
+// can be unit-tested without a netlink socket.
+func gatewayAddr(meshAddr, meshSubnet string) (*netlink.Addr, error) {
+	_, subnet, err := net.ParseCIDR(meshSubnet)
+	if err != nil {
+		return nil, fmt.Errorf("parse mesh subnet %q: %w", meshSubnet, err)
+	}
+	ones, _ := subnet.Mask.Size()
+	addr, err := netlink.ParseAddr(fmt.Sprintf("%s/%d", meshAddr, ones))
+	if err != nil {
+		return nil, fmt.Errorf("parse gateway address %s/%d: %w", meshAddr, ones, err)
+	}
+	return addr, nil
+}
+
+// assignGatewayAddress assigns meshAddr (the node's mesh gateway IP, e.g.
+// 100.64.3.1) onto bridgeDev, using the prefix length from meshSubnet (e.g.
+// 100.64.3.0/24). This replaces nerdctl's own gateway-assignment, which is
+// suppressed by creating mesh0 --internal (see EnsureMeshNetwork). Idempotent:
+// tolerates the address already being present so it's safe to call on every
+// meshrouterd restart while the bridge device persists.
+func assignGatewayAddress(bridgeDev, meshAddr, meshSubnet string) error {
+	addr, err := gatewayAddr(meshAddr, meshSubnet)
+	if err != nil {
+		return err
+	}
+	link, err := netlink.LinkByName(bridgeDev)
+	if err != nil {
+		return fmt.Errorf("get link %s: %w", bridgeDev, err)
+	}
+	if err := netlink.LinkSetUp(link); err != nil {
+		return fmt.Errorf("link set %s up: %w", bridgeDev, err)
+	}
+	if err := netlink.AddrAdd(link, addr); err != nil {
+		if errors.Is(err, syscall.EEXIST) {
+			return nil // already assigned; stay quiet so the maintain loop doesn't spam
+		}
+		return fmt.Errorf("add address %s dev %s: %w", addr, bridgeDev, err)
+	}
+	slog.Info("mesh gateway address assigned", "bridge", bridgeDev, "addr", addr)
+	return nil
+}
+
+// maintainGatewayAddress re-asserts the gateway address on the mesh bridge
+// device on every poll tick until ctx ends. assignGatewayAddress is
+// idempotent, so repeated success is a no-op; failure is expected until the
+// bridge device appears (first container attach) and is logged at Debug,
+// escalating to a single Warn only when a previously held address is lost.
+func maintainGatewayAddress(ctx context.Context, bridgeDev, meshAddr, meshSubnet string) {
+	ticker := time.NewTicker(pollInterval)
+	defer ticker.Stop()
+	assigned := false
+	assign := func() {
+		err := assignGatewayAddress(bridgeDev, meshAddr, meshSubnet)
+		switch {
+		case err == nil:
+			assigned = true
+		case assigned:
+			slog.Warn("mesh gateway address lost; retrying", "bridge", bridgeDev, "err", err)
+			assigned = false
+		default:
+			slog.Debug("mesh gateway address not yet assignable", "bridge", bridgeDev, "err", err)
+		}
+	}
+	assign()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			assign()
+		}
+	}
 }
 
 // applyPeers reads peersPath and feeds it to the WireGuard device via IpcSet.

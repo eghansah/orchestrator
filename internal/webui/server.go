@@ -36,6 +36,7 @@ import (
 	"github.com/eghansah/orchestrator/internal/baoclient"
 	"github.com/eghansah/orchestrator/internal/control"
 	gen "github.com/eghansah/orchestrator/internal/grpc/gen"
+	"github.com/eghansah/orchestrator/internal/nerdctl"
 	internraft "github.com/eghansah/orchestrator/internal/raft"
 	"github.com/eghansah/orchestrator/internal/registry"
 	"github.com/eghansah/orchestrator/pkg/export"
@@ -201,6 +202,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/containers/{name}/logs", a(s.handleContainerLogs))
 	mux.Handle("GET /api/containers/{name}/inspect", a(s.handleInspectContainer))
 	mux.Handle("POST /api/containers/{name}/restart", a(s.handleRestartContainer))
+	mux.Handle("GET /api/stacks/{name}/compose-file", a(s.handleComposeFile))
 	mux.Handle("GET /api/registries/{id}/catalog", a(s.handleRegistryCatalog))
 	mux.Handle("GET /api/registries/{id}/tags", a(s.handleRegistryTags))
 	mux.Handle("GET /api/registries/{id}/env", a(s.handleRegistryEnv))
@@ -233,6 +235,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/system/services/{name}/stop", a(s.handleSystemServiceStop))
 	mux.Handle("GET /api/system/changelog", a(s.handleChangelog))
 	mux.Handle("GET /api/system/diagnostics", a(s.handleSystemDiagnostics))
+	mux.Handle("GET /api/system/network-troubleshoot", a(s.handleNetworkTroubleshoot))
+	mux.Handle("POST /api/system/network-troubleshoot", a(s.handleNetworkTroubleshoot))
 
 	// SPA: serve embedded dist/ with index.html fallback for client-side routing.
 	sub, _ := fs.Sub(distFS, "dist")
@@ -2048,32 +2052,34 @@ func (s *Server) handleInspectContainer(w http.ResponseWriter, r *http.Request) 
 		RW          bool   `json:"rw"`
 	}
 	type resp struct {
-		ID           string                   `json:"id"`
-		Name         string                   `json:"name"`
-		Status       string                   `json:"status"`
-		Running      bool                     `json:"running"`
-		Pid          int                      `json:"pid"`
-		StartedAt    string                   `json:"started_at"`
-		Image        string                   `json:"image"`
-		Env          []string                 `json:"env"`
-		PortBindings map[string][]portBinding `json:"port_bindings"`
-		Networks     []networkEntry           `json:"networks"`
-		Mounts       []mountEntry             `json:"mounts"`
-		LastCommand  string                   `json:"last_command"`
+		ID             string                   `json:"id"`
+		Name           string                   `json:"name"`
+		Status         string                   `json:"status"`
+		Running        bool                     `json:"running"`
+		Pid            int                      `json:"pid"`
+		StartedAt      string                   `json:"started_at"`
+		Image          string                   `json:"image"`
+		Env            []string                 `json:"env"`
+		PortBindings   map[string][]portBinding `json:"port_bindings"`
+		Networks       []networkEntry           `json:"networks"`
+		Mounts         []mountEntry             `json:"mounts"`
+		LastCommand    string                   `json:"last_command"`
+		ComposeProject string                   `json:"compose_project"`
 	}
 
 	out := resp{
-		ID:          detail.ID,
-		Name:        strings.TrimPrefix(detail.Name, "/"),
-		Status:      detail.State.Status,
-		Running:     detail.State.Running,
-		Pid:         detail.State.Pid,
-		StartedAt:   detail.State.StartedAt,
-		Image:       detail.Config.Image,
-		Env:         detail.Config.Env,
-		Mounts:      []mountEntry{},
-		Networks:    []networkEntry{},
-		LastCommand: detail.LastCommand,
+		ID:             detail.ID,
+		Name:           strings.TrimPrefix(detail.Name, "/"),
+		Status:         detail.State.Status,
+		Running:        detail.State.Running,
+		Pid:            detail.State.Pid,
+		StartedAt:      detail.State.StartedAt,
+		Image:          detail.Config.Image,
+		Env:            detail.Config.Env,
+		Mounts:         []mountEntry{},
+		Networks:       []networkEntry{},
+		LastCommand:    detail.LastCommand,
+		ComposeProject: detail.Config.Labels[nerdctl.ComposeProjectLabel],
 	}
 
 	out.PortBindings = make(map[string][]portBinding, len(detail.HostConfig.PortBindings))
@@ -2104,6 +2110,21 @@ func (s *Server) handleInspectContainer(w http.ResponseWriter, r *http.Request) 
 	}
 
 	writeJSON(w, out)
+}
+
+// handleComposeFile returns the materialized docker-compose.yml for a stack
+// exactly as nerdctl compose loaded it — ports rewritten, mesh network and
+// secret-volume mounts injected, last-command label set. Deliberately never
+// touches the stack's .env file (see Client.ComposeFileContents): that's
+// where resolved secret plaintext lives, and it's not served by any handler.
+func (s *Server) handleComposeFile(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	content, err := s.agent.ComposeFileContents(name)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "read compose file: "+err.Error())
+		return
+	}
+	writeJSON(w, map[string]string{"content": content})
 }
 
 func (s *Server) handleRestartContainer(w http.ResponseWriter, r *http.Request) {

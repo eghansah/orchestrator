@@ -358,6 +358,7 @@ export interface ContainerInspectResult {
   networks: { name: string; ip_address: string; gateway: string; mac_address: string }[];
   mounts: { type: string; name: string; source: string; destination: string; mode: string; rw: boolean }[];
   last_command: string;
+  compose_project: string;
 }
 
 export interface NetworkListEntry {
@@ -415,6 +416,43 @@ export interface SystemServiceInfo {
 
 export interface SystemDiagnostics {
   warnings: string[];
+}
+
+export interface NetworkTroubleshootNetwork {
+  name: string;
+  subnet: string;
+  gateway: string;
+  bridge_device: string;
+  internal: boolean;
+}
+
+export interface NetworkTroubleshootOverlap {
+  network: string;
+  network_subnet: string;
+  interface: string;
+  interface_cidr: string;
+}
+
+export interface NetworkTroubleshootConnResult {
+  networks: string[];
+  target: string;
+  success: boolean;
+  latency_ms?: number;
+  error?: string;
+  addrs?: string[];
+  routes?: string[];
+}
+
+export interface NetworkTroubleshootReport {
+  generated_at: string;
+  networks: NetworkTroubleshootNetwork[];
+  overlaps: NetworkTroubleshootOverlap[];
+  conn_tests?: NetworkTroubleshootConnResult[];
+}
+
+export interface NetworkTroubleshootResponse {
+  report: NetworkTroubleshootReport;
+  log_path: string;
 }
 
 // ── Auth token ────────────────────────────────────────────────────────────────
@@ -598,6 +636,8 @@ export const api = {
     request<ContainerInspectResult>("GET", `/api/containers/${encodeURIComponent(name)}/inspect`),
   restartContainer: (name: string) =>
     request<{ ok: boolean }>("POST", `/api/containers/${encodeURIComponent(name)}/restart`),
+  getComposeFile: (stackName: string) =>
+    request<{ content: string }>("GET", `/api/stacks/${encodeURIComponent(stackName)}/compose-file`),
   getRegistryCatalog: (id: string, search?: string) =>
     request<{ repos: string[] }>(
       "GET",
@@ -650,6 +690,10 @@ export const api = {
   getChangelog: () => request<ChangelogRelease[]>("GET", "/api/system/changelog"),
   listSystemServices: () => request<SystemServiceInfo[]>("GET", "/api/system/services"),
   getSystemDiagnostics: () => request<SystemDiagnostics>("GET", "/api/system/diagnostics"),
+  analyzeNetworks: () =>
+    request<NetworkTroubleshootResponse>("GET", "/api/system/network-troubleshoot"),
+  troubleshootNetwork: (target: string) =>
+    request<NetworkTroubleshootResponse>("POST", "/api/system/network-troubleshoot", { target }),
   startSystemService: (name: string) =>
     request<{ ok: boolean }>("POST", `/api/system/services/${encodeURIComponent(name)}/start`),
   stopSystemService: (name: string) =>

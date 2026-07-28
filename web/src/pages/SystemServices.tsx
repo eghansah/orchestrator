@@ -7,6 +7,7 @@ import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import Table from "@cloudscape-design/components/table";
 import { api, SystemServiceInfo } from "../api";
 import SystemWarnings from "../components/SystemWarnings";
+import NetworkTroubleshoot from "../components/NetworkTroubleshoot";
 
 function statusIndicator(s: SystemServiceInfo["status"]) {
   switch (s) {
@@ -159,6 +160,7 @@ export default function SystemServices() {
       {error && (
         <Box color="text-status-error">{error}</Box>
       )}
+      <NetworkTroubleshoot />
     </SpaceBetween>
   );
 }

@@ -27,6 +27,115 @@ func TestNetworkMatches(t *testing.T) {
 	}
 }
 
+func TestBuildEnsureMeshNetworkArgs(t *testing.T) {
+	args := buildEnsureMeshNetworkArgs("mesh0", "100.64.3.0/24", "100.64.3.1", 1380)
+	joined := strings.Join(args, " ")
+	for _, want := range []string{
+		"network create",
+		"--internal",
+		"--subnet 100.64.3.0/24",
+		"--gateway 100.64.3.1",
+		"--label orchestrator.mesh=100.64.3.0/24",
+		"--opt com.docker.network.driver.mtu=1380",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("args missing %q in: %s", want, joined)
+		}
+	}
+	if args[len(args)-1] != "mesh0" {
+		t.Errorf("network name should be the final arg: %v", args)
+	}
+
+	// mtu <= 0 omits the --opt flag entirely.
+	noMTU := buildEnsureMeshNetworkArgs("mesh0", "100.64.3.0/24", "100.64.3.1", 0)
+	if strings.Contains(strings.Join(noMTU, " "), "--opt") {
+		t.Errorf("did not expect --opt when mtu <= 0: %v", noMTU)
+	}
+}
+
+// nativeBridgeFixture mirrors real `nerdctl network inspect --mode native`
+// output (captured locally against nerdctl v2.3.1) for a bridge-plugin-first
+// CNI conflist, with isGateway/ipMasq/routes toggled per case.
+func nativeBridgeFixture(bridge string, isGateway, ipMasq bool, routes string) string {
+	gw := "false"
+	if isGateway {
+		gw = "true"
+	}
+	masq := "false"
+	if ipMasq {
+		masq = "true"
+	}
+	ipamRoutes := ""
+	if routes != "" {
+		ipamRoutes = `"routes":` + routes + `,`
+	}
+	return `[{"CNI":{"cniVersion":"1.0.0","name":"mesh0","plugins":[` +
+		`{"type":"bridge","bridge":"` + bridge + `","isGateway":` + gw + `,"ipMasq":` + masq + `,` +
+		`"ipam":{"type":"host-local",` + ipamRoutes + `"ranges":[[{"subnet":"100.64.3.0/24","gateway":"100.64.3.1"}]]}},` +
+		`{"type":"portmap"},{"type":"firewall"},{"type":"tuning"}]},` +
+		`"File":"/home/u/.config/cni/net.d/orchestrator/nerdctl-mesh0.conflist"}]`
+}
+
+func TestParseNetworkNative(t *testing.T) {
+	// Non-internal network (isGateway+ipMasq true): what a pre-fix mesh0
+	// looked like, and what "bridge" itself looks like today.
+	nonInternal := nativeBridgeFixture("nerdctl0", true, true, `[{"dst":"0.0.0.0/0"}]`)
+	got, err := parseNetworkNative([]byte(nonInternal))
+	if err != nil {
+		t.Fatalf("parseNetworkNative: %v", err)
+	}
+	if got.BridgeDevice != "nerdctl0" {
+		t.Errorf("BridgeDevice = %q, want nerdctl0", got.BridgeDevice)
+	}
+	if got.Internal {
+		t.Error("expected Internal=false for isGateway+ipMasq true")
+	}
+	if len(got.Routes) != 1 || got.Routes[0].Dst != "0.0.0.0/0" || got.Routes[0].GW != "" {
+		t.Errorf("Routes = %+v, want single 0.0.0.0/0 with no gw", got.Routes)
+	}
+	if got.File != "/home/u/.config/cni/net.d/orchestrator/nerdctl-mesh0.conflist" {
+		t.Errorf("File = %q, want the fixture's conflist path", got.File)
+	}
+
+	// Internal network (isGateway+ipMasq false/absent): what EnsureMeshNetwork
+	// now creates — no ipam routes until patchMeshConflist injects the mesh one.
+	internal := nativeBridgeFixture("br-97e2870148d4", false, false, "")
+	got, err = parseNetworkNative([]byte(internal))
+	if err != nil {
+		t.Fatalf("parseNetworkNative: %v", err)
+	}
+	if got.BridgeDevice != "br-97e2870148d4" {
+		t.Errorf("BridgeDevice = %q, want br-97e2870148d4", got.BridgeDevice)
+	}
+	if !got.Internal {
+		t.Error("expected Internal=true for isGateway+ipMasq false")
+	}
+	if len(got.Routes) != 0 {
+		t.Errorf("Routes = %+v, want none for a fresh internal network", got.Routes)
+	}
+
+	// Patched internal network: the mesh route is visible to the staleness check.
+	patched := nativeBridgeFixture("br-97e2870148d4", false, false,
+		`[{"dst":"100.64.0.0/10","gw":"100.64.3.1"}]`)
+	got, err = parseNetworkNative([]byte(patched))
+	if err != nil {
+		t.Fatalf("parseNetworkNative: %v", err)
+	}
+	if !hasMeshRoute(got.Routes, "100.64.0.0/10", "100.64.3.1") {
+		t.Errorf("hasMeshRoute = false for patched fixture, routes = %+v", got.Routes)
+	}
+	if hasMeshRoute(got.Routes, "100.64.0.0/10", "100.64.9.1") {
+		t.Error("hasMeshRoute matched a different gateway")
+	}
+
+	if _, err := parseNetworkNative([]byte("[]")); err == nil {
+		t.Error("expected error for empty results")
+	}
+	if _, err := parseNetworkNative([]byte("not json")); err == nil {
+		t.Error("expected error for invalid JSON")
+	}
+}
+
 func TestBuildRunArgs_MeshAttach(t *testing.T) {
 	spec := types.ContainerSpec{Name: "web", Image: "nginx:latest"}
 	pas := []types.PortAllocation{{ContainerPort: 80, AllocatedPort: 41000, Protocol: "tcp"}}

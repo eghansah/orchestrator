@@ -83,6 +83,14 @@ service ControlService {
   // UnsealBao submits one Shamir unseal key share to OpenBao. Call it once
   // per key share until the returned status reports sealed = false.
   rpc UnsealBao(UnsealBaoRequest) returns (UnsealBaoResponse);
+
+  // RunNetworkTroubleshoot analyzes this node's nerdctl networking setup
+  // (network subnets vs. real host interfaces) and, if target is set, also
+  // runs throwaway connectivity tests from each network to target. Unlike
+  // other RPCs in this service, this one is node-local diagnostics, not a
+  // Raft mutation — it always runs on whichever node receives it, never
+  // forwarded to or requiring the leader.
+  rpc RunNetworkTroubleshoot(RunNetworkTroubleshootRequest) returns (RunNetworkTroubleshootResponse);
 }
 
 message SubmitContainerRequest {
@@ -307,4 +315,25 @@ message ListConfigValuesRequest {}
 
 message ListConfigValuesResponse {
   repeated ConfigValue config_values = 1; // includes plaintext values
+}
+
+message RunNetworkTroubleshootRequest {
+  // target, if set, is a "host:port" TCP-dialed from inside each of this
+  // node's nerdctl networks. If empty, only the static network/subnet
+  // analysis runs (no ephemeral test containers).
+  string target = 1;
+}
+
+message RunNetworkTroubleshootResponse {
+  // report_json is the JSON encoding of nettroubleshoot.Report — reused
+  // as-is rather than mirrored field-by-field into protobuf messages, to
+  // keep this addition small.
+  string report_json = 1;
+  // report_text is the same report, pre-rendered as the human-readable text
+  // ctl prints directly.
+  string report_text = 2;
+  // log_path is where this node persisted the report
+  // (<dataDir>/system/troubleshoot-<ts>.log), so it survives after this RPC
+  // returns.
+  string log_path = 3;
 }

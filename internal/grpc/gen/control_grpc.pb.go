@@ -19,30 +19,31 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ControlService_SubmitContainer_FullMethodName   = "/orchestrator.ControlService/SubmitContainer"
-	ControlService_SubmitStack_FullMethodName       = "/orchestrator.ControlService/SubmitStack"
-	ControlService_RemoveWorkload_FullMethodName    = "/orchestrator.ControlService/RemoveWorkload"
-	ControlService_ListWorkloads_FullMethodName     = "/orchestrator.ControlService/ListWorkloads"
-	ControlService_ListNodes_FullMethodName         = "/orchestrator.ControlService/ListNodes"
-	ControlService_DrainNode_FullMethodName         = "/orchestrator.ControlService/DrainNode"
-	ControlService_GetClusterState_FullMethodName   = "/orchestrator.ControlService/GetClusterState"
-	ControlService_CreateIngress_FullMethodName     = "/orchestrator.ControlService/CreateIngress"
-	ControlService_DeleteIngress_FullMethodName     = "/orchestrator.ControlService/DeleteIngress"
-	ControlService_ListIngress_FullMethodName       = "/orchestrator.ControlService/ListIngress"
-	ControlService_CreateService_FullMethodName     = "/orchestrator.ControlService/CreateService"
-	ControlService_DeleteService_FullMethodName     = "/orchestrator.ControlService/DeleteService"
-	ControlService_ListService_FullMethodName       = "/orchestrator.ControlService/ListService"
-	ControlService_CreateSecret_FullMethodName      = "/orchestrator.ControlService/CreateSecret"
-	ControlService_DeleteSecret_FullMethodName      = "/orchestrator.ControlService/DeleteSecret"
-	ControlService_ListSecrets_FullMethodName       = "/orchestrator.ControlService/ListSecrets"
-	ControlService_CreateConfigValue_FullMethodName = "/orchestrator.ControlService/CreateConfigValue"
-	ControlService_UpdateConfigValue_FullMethodName = "/orchestrator.ControlService/UpdateConfigValue"
-	ControlService_DeleteConfigValue_FullMethodName = "/orchestrator.ControlService/DeleteConfigValue"
-	ControlService_ListConfigValues_FullMethodName  = "/orchestrator.ControlService/ListConfigValues"
-	ControlService_SetOpenBaoConfig_FullMethodName  = "/orchestrator.ControlService/SetOpenBaoConfig"
-	ControlService_GetOpenBaoStatus_FullMethodName  = "/orchestrator.ControlService/GetOpenBaoStatus"
-	ControlService_GetBaoSealStatus_FullMethodName  = "/orchestrator.ControlService/GetBaoSealStatus"
-	ControlService_UnsealBao_FullMethodName         = "/orchestrator.ControlService/UnsealBao"
+	ControlService_SubmitContainer_FullMethodName        = "/orchestrator.ControlService/SubmitContainer"
+	ControlService_SubmitStack_FullMethodName            = "/orchestrator.ControlService/SubmitStack"
+	ControlService_RemoveWorkload_FullMethodName         = "/orchestrator.ControlService/RemoveWorkload"
+	ControlService_ListWorkloads_FullMethodName          = "/orchestrator.ControlService/ListWorkloads"
+	ControlService_ListNodes_FullMethodName              = "/orchestrator.ControlService/ListNodes"
+	ControlService_DrainNode_FullMethodName              = "/orchestrator.ControlService/DrainNode"
+	ControlService_GetClusterState_FullMethodName        = "/orchestrator.ControlService/GetClusterState"
+	ControlService_CreateIngress_FullMethodName          = "/orchestrator.ControlService/CreateIngress"
+	ControlService_DeleteIngress_FullMethodName          = "/orchestrator.ControlService/DeleteIngress"
+	ControlService_ListIngress_FullMethodName            = "/orchestrator.ControlService/ListIngress"
+	ControlService_CreateService_FullMethodName          = "/orchestrator.ControlService/CreateService"
+	ControlService_DeleteService_FullMethodName          = "/orchestrator.ControlService/DeleteService"
+	ControlService_ListService_FullMethodName            = "/orchestrator.ControlService/ListService"
+	ControlService_CreateSecret_FullMethodName           = "/orchestrator.ControlService/CreateSecret"
+	ControlService_DeleteSecret_FullMethodName           = "/orchestrator.ControlService/DeleteSecret"
+	ControlService_ListSecrets_FullMethodName            = "/orchestrator.ControlService/ListSecrets"
+	ControlService_CreateConfigValue_FullMethodName      = "/orchestrator.ControlService/CreateConfigValue"
+	ControlService_UpdateConfigValue_FullMethodName      = "/orchestrator.ControlService/UpdateConfigValue"
+	ControlService_DeleteConfigValue_FullMethodName      = "/orchestrator.ControlService/DeleteConfigValue"
+	ControlService_ListConfigValues_FullMethodName       = "/orchestrator.ControlService/ListConfigValues"
+	ControlService_SetOpenBaoConfig_FullMethodName       = "/orchestrator.ControlService/SetOpenBaoConfig"
+	ControlService_GetOpenBaoStatus_FullMethodName       = "/orchestrator.ControlService/GetOpenBaoStatus"
+	ControlService_GetBaoSealStatus_FullMethodName       = "/orchestrator.ControlService/GetBaoSealStatus"
+	ControlService_UnsealBao_FullMethodName              = "/orchestrator.ControlService/UnsealBao"
+	ControlService_RunNetworkTroubleshoot_FullMethodName = "/orchestrator.ControlService/RunNetworkTroubleshoot"
 )
 
 // ControlServiceClient is the client API for ControlService service.
@@ -103,6 +104,13 @@ type ControlServiceClient interface {
 	// UnsealBao submits one Shamir unseal key share to OpenBao. Call it once
 	// per key share until the returned status reports sealed = false.
 	UnsealBao(ctx context.Context, in *UnsealBaoRequest, opts ...grpc.CallOption) (*UnsealBaoResponse, error)
+	// RunNetworkTroubleshoot analyzes this node's nerdctl networking setup
+	// (network subnets vs. real host interfaces) and, if target is set, also
+	// runs throwaway connectivity tests from each network to target. Unlike
+	// other RPCs in this service, this one is node-local diagnostics, not a
+	// Raft mutation — it always runs on whichever node receives it, never
+	// forwarded to or requiring the leader.
+	RunNetworkTroubleshoot(ctx context.Context, in *RunNetworkTroubleshootRequest, opts ...grpc.CallOption) (*RunNetworkTroubleshootResponse, error)
 }
 
 type controlServiceClient struct {
@@ -353,6 +361,16 @@ func (c *controlServiceClient) UnsealBao(ctx context.Context, in *UnsealBaoReque
 	return out, nil
 }
 
+func (c *controlServiceClient) RunNetworkTroubleshoot(ctx context.Context, in *RunNetworkTroubleshootRequest, opts ...grpc.CallOption) (*RunNetworkTroubleshootResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RunNetworkTroubleshootResponse)
+	err := c.cc.Invoke(ctx, ControlService_RunNetworkTroubleshoot_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ControlServiceServer is the server API for ControlService service.
 // All implementations must embed UnimplementedControlServiceServer
 // for forward compatibility.
@@ -411,6 +429,13 @@ type ControlServiceServer interface {
 	// UnsealBao submits one Shamir unseal key share to OpenBao. Call it once
 	// per key share until the returned status reports sealed = false.
 	UnsealBao(context.Context, *UnsealBaoRequest) (*UnsealBaoResponse, error)
+	// RunNetworkTroubleshoot analyzes this node's nerdctl networking setup
+	// (network subnets vs. real host interfaces) and, if target is set, also
+	// runs throwaway connectivity tests from each network to target. Unlike
+	// other RPCs in this service, this one is node-local diagnostics, not a
+	// Raft mutation — it always runs on whichever node receives it, never
+	// forwarded to or requiring the leader.
+	RunNetworkTroubleshoot(context.Context, *RunNetworkTroubleshootRequest) (*RunNetworkTroubleshootResponse, error)
 	mustEmbedUnimplementedControlServiceServer()
 }
 
@@ -492,6 +517,9 @@ func (UnimplementedControlServiceServer) GetBaoSealStatus(context.Context, *GetB
 }
 func (UnimplementedControlServiceServer) UnsealBao(context.Context, *UnsealBaoRequest) (*UnsealBaoResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method UnsealBao not implemented")
+}
+func (UnimplementedControlServiceServer) RunNetworkTroubleshoot(context.Context, *RunNetworkTroubleshootRequest) (*RunNetworkTroubleshootResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RunNetworkTroubleshoot not implemented")
 }
 func (UnimplementedControlServiceServer) mustEmbedUnimplementedControlServiceServer() {}
 func (UnimplementedControlServiceServer) testEmbeddedByValue()                        {}
@@ -946,6 +974,24 @@ func _ControlService_UnsealBao_Handler(srv interface{}, ctx context.Context, dec
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ControlService_RunNetworkTroubleshoot_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RunNetworkTroubleshootRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).RunNetworkTroubleshoot(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_RunNetworkTroubleshoot_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).RunNetworkTroubleshoot(ctx, req.(*RunNetworkTroubleshootRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ControlService_ServiceDesc is the grpc.ServiceDesc for ControlService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1048,6 +1094,10 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "UnsealBao",
 			Handler:    _ControlService_UnsealBao_Handler,
+		},
+		{
+			MethodName: "RunNetworkTroubleshoot",
+			Handler:    _ControlService_RunNetworkTroubleshoot_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -9,6 +9,7 @@ import (
 
 	gen "github.com/eghansah/orchestrator/internal/grpc/gen"
 	"github.com/eghansah/orchestrator/internal/nerdctl"
+	"github.com/eghansah/orchestrator/internal/nettroubleshoot"
 	internraft "github.com/eghansah/orchestrator/internal/raft"
 	"github.com/eghansah/orchestrator/pkg/types"
 	"google.golang.org/grpc/codes"
@@ -153,6 +154,11 @@ func (a *Agent) InspectContainer(ctx context.Context, name string) (*nerdctl.Con
 	return a.nc.InspectContainer(ctx, name)
 }
 
+// ComposeFileContents returns the materialized docker-compose.yml for stackName.
+func (a *Agent) ComposeFileContents(stackName string) (string, error) {
+	return a.nc.ComposeFileContents(stackName)
+}
+
 // RestartContainer restarts the named container.
 func (a *Agent) RestartContainer(ctx context.Context, name string) error {
 	return a.nc.RestartContainer(ctx, name)
@@ -186,6 +192,19 @@ func (a *Agent) ListVolumes(ctx context.Context) ([]nerdctl.VolumeInfo, error) {
 // InspectVolume returns full details for a single volume by name.
 func (a *Agent) InspectVolume(ctx context.Context, name string) (*nerdctl.VolumeDetail, error) {
 	return a.nc.InspectVolume(ctx, name)
+}
+
+// AnalyzeNetworks enumerates this node's nerdctl networks and flags any
+// whose subnet collides with a real host interface.
+func (a *Agent) AnalyzeNetworks(ctx context.Context) (*nettroubleshoot.Report, error) {
+	return nettroubleshoot.Analyze(ctx, a.nc)
+}
+
+// TestNetworkConnectivity runs the nettest probe image (pulled from image,
+// the node's local registry reference) once per entry in networkCombos,
+// TCP-dialing target from inside each.
+func (a *Agent) TestNetworkConnectivity(ctx context.Context, image, target string, networkCombos [][]string, dialTimeout time.Duration) ([]nettroubleshoot.ConnResult, error) {
+	return nettroubleshoot.TestConnectivity(ctx, a.nc, image, target, networkCombos, dialTimeout)
 }
 
 // State returns this node's last observed actual state.
