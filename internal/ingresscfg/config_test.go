@@ -1,0 +1,125 @@
+package ingresscfg
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/eghansah/orchestrator/internal/meshidx"
+	internraft "github.com/eghansah/orchestrator/internal/raft"
+	"github.com/eghansah/orchestrator/pkg/types"
+)
+
+func minimalIngressState() internraft.ClusterState {
+	return internraft.ClusterState{
+		Workloads: map[string]types.Workload{
+			"wl-1": {
+				ID:        "wl-1",
+				Container: &types.ContainerSpec{Name: "web"},
+				NodeID:    "node-1",
+			},
+		},
+		Nodes: map[string]types.Node{
+			"node-1": {ID: "node-1", DataIP: "10.0.0.5"},
+		},
+		IngressRules: map[string]types.IngressRule{
+			"rule-1": {
+				ID:            "rule-1",
+				ContainerFQDN: "web",
+				ContainerPort: 8080,
+				SystemPort:    43000,
+			},
+		},
+		Domains: map[string]types.Domain{},
+	}
+}
+
+func writeAndLoad(t *testing.T, state internraft.ClusterState, meshEntries []meshidx.MeshEntry) Config {
+	t.Helper()
+	dir := t.TempDir()
+	if err := Write(dir, state, meshEntries); err != nil {
+		t.Fatalf("Write failed: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "ingress", "config.json"))
+	if err != nil {
+		t.Fatalf("reading written config: %v", err)
+	}
+	var cfg Config
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		t.Fatalf("unmarshal written config: %v", err)
+	}
+	return cfg
+}
+
+// TestWriteMeshIPsPopulatedOnMatch confirms that when meshEntries contains an
+// entry whose Name matches the workload's mesh-index name (GroupName, or
+// Name() for non-replicated workloads), the resulting Backend carries the
+// mesh IPs and ContainerPort.
+func TestWriteMeshIPsPopulatedOnMatch(t *testing.T) {
+	state := minimalIngressState()
+	meshEntries := []meshidx.MeshEntry{
+		{Name: "web", MeshIPs: []string{"100.64.1.2", "100.64.1.3"}},
+	}
+
+	cfg := writeAndLoad(t, state, meshEntries)
+
+	if len(cfg.Backends) != 1 {
+		t.Fatalf("expected 1 backend, got %d: %+v", len(cfg.Backends), cfg.Backends)
+	}
+	b := cfg.Backends[0]
+	if b.ContainerPort != 8080 {
+		t.Errorf("ContainerPort = %d, want 8080", b.ContainerPort)
+	}
+	want := []string{"100.64.1.2", "100.64.1.3"}
+	if len(b.MeshIPs) != len(want) {
+		t.Fatalf("MeshIPs = %v, want %v", b.MeshIPs, want)
+	}
+	for i, ip := range want {
+		if b.MeshIPs[i] != ip {
+			t.Errorf("MeshIPs[%d] = %q, want %q", i, b.MeshIPs[i], ip)
+		}
+	}
+	// The always-present fallback fields must still be populated.
+	if b.NodeDataIP != "10.0.0.5" || b.SystemPort != 43000 {
+		t.Errorf("fallback fields not preserved: NodeDataIP=%q SystemPort=%d", b.NodeDataIP, b.SystemPort)
+	}
+}
+
+// TestWriteMeshIPsEmptyOnNoMatch confirms that when meshEntries is non-nil but
+// contains no entry for this workload's name, MeshIPs stays empty.
+func TestWriteMeshIPsEmptyOnNoMatch(t *testing.T) {
+	state := minimalIngressState()
+	meshEntries := []meshidx.MeshEntry{
+		{Name: "some-other-workload", MeshIPs: []string{"100.64.9.9"}},
+	}
+
+	cfg := writeAndLoad(t, state, meshEntries)
+
+	if len(cfg.Backends) != 1 {
+		t.Fatalf("expected 1 backend, got %d: %+v", len(cfg.Backends), cfg.Backends)
+	}
+	if len(cfg.Backends[0].MeshIPs) != 0 {
+		t.Errorf("MeshIPs = %v, want empty (no name match)", cfg.Backends[0].MeshIPs)
+	}
+}
+
+// TestWriteMeshIPsEmptyOnNilMeshEntries confirms the cold-start / pre-mesh-poll
+// case: a nil meshEntries slice must not populate MeshIPs, forcing the
+// fallback (NodeDataIP/SystemPort) path in ingressd.
+func TestWriteMeshIPsEmptyOnNilMeshEntries(t *testing.T) {
+	state := minimalIngressState()
+
+	cfg := writeAndLoad(t, state, nil)
+
+	if len(cfg.Backends) != 1 {
+		t.Fatalf("expected 1 backend, got %d: %+v", len(cfg.Backends), cfg.Backends)
+	}
+	b := cfg.Backends[0]
+	if len(b.MeshIPs) != 0 {
+		t.Errorf("MeshIPs = %v, want empty (nil meshEntries)", b.MeshIPs)
+	}
+	if b.NodeDataIP != "10.0.0.5" || b.SystemPort != 43000 {
+		t.Errorf("fallback fields not preserved: NodeDataIP=%q SystemPort=%d", b.NodeDataIP, b.SystemPort)
+	}
+}

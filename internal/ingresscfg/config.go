@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/eghansah/orchestrator/internal/meshidx"
 	internraft "github.com/eghansah/orchestrator/internal/raft"
 	"github.com/eghansah/orchestrator/pkg/types"
 )
@@ -13,14 +14,16 @@ import (
 // Backend describes one ingress route — the data ingressd needs to generate
 // an HAProxy frontend ACL + backend stanza.
 type Backend struct {
-	ID          string `json:"id"`           // ingress rule ID; used to name HAProxy objects
-	Host        string `json:"host"`         // virtual host to match; empty = catch-all
-	PathPrefix  string `json:"path_prefix"`  // URL path prefix; empty treated as "/"
-	StripPrefix bool   `json:"strip_prefix"` // strip path prefix before forwarding
-	NodeDataIP  string `json:"node_data_ip"` // data-plane IP of the node running the workload
-	SystemPort  uint32 `json:"system_port"`  // proxyd-bound well-known port on that node
-	TLSCert     string `json:"tls_cert"`     // PEM cert chain; empty = HTTP-only backend
-	TLSKey      string `json:"tls_key"`      // PEM private key
+	ID            string   `json:"id"`             // ingress rule ID; used to name HAProxy objects
+	Host          string   `json:"host"`           // virtual host to match; empty = catch-all
+	PathPrefix    string   `json:"path_prefix"`    // URL path prefix; empty treated as "/"
+	StripPrefix   bool     `json:"strip_prefix"`   // strip path prefix before forwarding
+	NodeDataIP    string   `json:"node_data_ip"`   // data-plane IP of the node running the workload
+	SystemPort    uint32   `json:"system_port"`    // proxyd-bound well-known port on that node
+	TLSCert       string   `json:"tls_cert"`       // PEM cert chain; empty = HTTP-only backend
+	TLSKey        string   `json:"tls_key"`        // PEM private key
+	ContainerPort uint32   `json:"container_port"` // port the container listens on; paired with MeshIPs
+	MeshIPs       []string `json:"mesh_ips,omitempty"`
 }
 
 // Config is the full contents of <dataDir>/ingress/config.json.
@@ -40,8 +43,21 @@ func parseFQDN(fqdn string) string {
 // Write atomically rewrites <dataDir>/ingress/config.json from current cluster state.
 // Rules whose workload is unresolvable or unscheduled are omitted.
 // Each IngressRule has its own SystemPort (allocated by the Raft FSM); no TCP Service required.
-func Write(dataDir string, state internraft.ClusterState) error {
+//
+// meshEntries carries the current mesh IPs known for each workload/replica-group
+// (nil at cold start, before mesh IP discovery has run a poll cycle — this is
+// intentional and forces callers to fall back to NodeDataIP/SystemPort). Write
+// itself doesn't decide the fallback; it just carries both the mesh IPs (if any)
+// and the always-present NodeDataIP/SystemPort so the consumer (ingressd) can
+// decide at render time.
+func Write(dataDir string, state internraft.ClusterState, meshEntries []meshidx.MeshEntry) error {
 	var cfg Config
+
+	// name (workload or replica-group) → mesh IPs, built once for this write.
+	meshByName := make(map[string][]string, len(meshEntries))
+	for _, me := range meshEntries {
+		meshByName[me.Name] = me.MeshIPs
+	}
 
 	for _, rule := range state.IngressRules {
 		if rule.SystemPort == 0 {
@@ -71,14 +87,16 @@ func Write(dataDir string, state internraft.ClusterState) error {
 		}
 
 		cfg.Backends = append(cfg.Backends, Backend{
-			ID:          rule.ID,
-			Host:        host,
-			PathPrefix:  rule.PathPrefix,
-			StripPrefix: rule.StripPrefix,
-			NodeDataIP:  node.DataIP,
-			SystemPort:  rule.SystemPort,
-			TLSCert:     tlsCert,
-			TLSKey:      tlsKey,
+			ID:            rule.ID,
+			Host:          host,
+			PathPrefix:    rule.PathPrefix,
+			StripPrefix:   rule.StripPrefix,
+			NodeDataIP:    node.DataIP,
+			SystemPort:    rule.SystemPort,
+			TLSCert:       tlsCert,
+			TLSKey:        tlsKey,
+			ContainerPort: rule.ContainerPort,
+			MeshIPs:       meshByName[meshidx.GroupNameForWorkload(wl)],
 		})
 	}
 

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/eghansah/orchestrator/internal/meshidx"
 	internraft "github.com/eghansah/orchestrator/internal/raft"
 	"github.com/eghansah/orchestrator/pkg/types"
 )
@@ -14,27 +15,31 @@ import (
 // Entry describes one service endpoint — the data proxyd needs to serve DNS
 // and (for local entries) bind a TCP listener.
 type Entry struct {
-	ServiceName   string `json:"service_name"`
-	SystemPort    uint32 `json:"system_port"`
-	AllocatedPort uint32 `json:"allocated_port"` // loopback port nerdctl bound
-	NodeID        string `json:"node_id"`
-	NodeDataIP    string `json:"node_data_ip"`
+	ServiceName   string   `json:"service_name"`
+	SystemPort    uint32   `json:"system_port"`
+	AllocatedPort uint32   `json:"allocated_port"` // loopback port nerdctl bound
+	NodeID        string   `json:"node_id"`
+	NodeDataIP    string   `json:"node_data_ip"`
+	ContainerPort uint32   `json:"container_port"` // port the container listens on; paired with MeshIPs
+	MeshIPs       []string `json:"mesh_ips,omitempty"`
 }
 
 // MeshEntry maps a workload name (or replica group name) to the mesh IPs of
 // all its live container instances across all nodes.
-type MeshEntry struct {
-	Name    string   `json:"name"`     // workload name, e.g. "web"
-	MeshIPs []string `json:"mesh_ips"` // one IP per live container instance
-}
+//
+// This is an alias for meshidx.MeshEntry — the type now lives in internal/meshidx
+// so ingresscfg can share it without introducing a proxycfg<->ingresscfg coupling.
+// Kept here so existing callers (e.g. cmd/proxyd/main.go's proxycfg.MeshEntry
+// usage) keep compiling unchanged.
+type MeshEntry = meshidx.MeshEntry
 
 // Config is the full contents of <dataDir>/proxy/config.json.
 type Config struct {
-	LocalNodeID  string       `json:"local_node_id"`
-	DataIP       string       `json:"data_ip"`
-	DNSAddr      string       `json:"dns_addr"`
-	Entries      []Entry      `json:"entries"`
-	MeshEntries  []MeshEntry  `json:"mesh_entries,omitempty"`
+	LocalNodeID string      `json:"local_node_id"`
+	DataIP      string      `json:"data_ip"`
+	DNSAddr     string      `json:"dns_addr"`
+	Entries     []Entry     `json:"entries"`
+	MeshEntries []MeshEntry `json:"mesh_entries,omitempty"`
 }
 
 // parseFQDN extracts the workload name from a container FQDN.
@@ -48,40 +53,11 @@ func parseFQDN(fqdn string) string {
 
 // BuildMeshEntries aggregates mesh IPs for each workload (or replica group) from
 // all nodes' actual state. The returned slice is ready to write into Config.MeshEntries.
+//
+// Delegates to meshidx.BuildMeshEntries; kept here for backward compatibility
+// with existing callers.
 func BuildMeshEntries(allStates map[string]types.ActualWorkloadState, raftState internraft.ClusterState) []MeshEntry {
-	// Map group-name (or workload name for non-replicated) → []mesh IPs.
-	byName := map[string][]string{}
-	for _, nodeState := range allStates {
-		for _, c := range nodeState.Containers {
-			if c.MeshIP == "" {
-				continue
-			}
-			name := groupNameFor(c.WorkloadID, raftState)
-			if name == "" {
-				continue
-			}
-			byName[name] = append(byName[name], c.MeshIP)
-		}
-	}
-	entries := make([]MeshEntry, 0, len(byName))
-	for name, ips := range byName {
-		entries = append(entries, MeshEntry{Name: name, MeshIPs: ips})
-	}
-	return entries
-}
-
-// groupNameFor returns the DNS name to use for a workload in mesh DNS. Replicas
-// use their GroupName (which equals the parent workload name); singletons use
-// their own workload name.
-func groupNameFor(workloadID string, state internraft.ClusterState) string {
-	wl, ok := state.Workloads[workloadID]
-	if !ok {
-		return ""
-	}
-	if wl.GroupName != "" {
-		return wl.GroupName
-	}
-	return wl.Name()
+	return meshidx.BuildMeshEntries(allStates, raftState)
 }
 
 // Write atomically rewrites <dataDir>/proxy/config.json from current cluster state.
@@ -98,6 +74,12 @@ func WriteWithMesh(dataDir, localNodeID, dataIP, dnsAddr string, state internraf
 		DataIP:      dataIP,
 		DNSAddr:     dnsAddr,
 		MeshEntries: meshEntries,
+	}
+
+	// name (workload or replica-group) → mesh IPs, built once for this write.
+	meshByName := make(map[string][]string, len(meshEntries))
+	for _, me := range meshEntries {
+		meshByName[me.Name] = me.MeshIPs
 	}
 
 	for _, svc := range state.Services {
@@ -135,6 +117,8 @@ func WriteWithMesh(dataDir, localNodeID, dataIP, dnsAddr string, state internraf
 			AllocatedPort: allocPort,
 			NodeID:        wl.NodeID,
 			NodeDataIP:    node.DataIP,
+			ContainerPort: svc.ContainerPort,
+			MeshIPs:       meshByName[meshidx.GroupNameForWorkload(wl)],
 		})
 	}
 
@@ -177,6 +161,8 @@ func WriteWithMesh(dataDir, localNodeID, dataIP, dnsAddr string, state internraf
 			AllocatedPort: allocPort,
 			NodeID:        wl.NodeID,
 			NodeDataIP:    node.DataIP,
+			ContainerPort: rule.ContainerPort,
+			MeshIPs:       meshByName[meshidx.GroupNameForWorkload(wl)],
 		})
 	}
 

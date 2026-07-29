@@ -36,6 +36,7 @@ import (
 	"github.com/eghansah/orchestrator/internal/ingresscfg"
 	"github.com/eghansah/orchestrator/internal/localregistry"
 	"github.com/eghansah/orchestrator/internal/meshd"
+	"github.com/eghansah/orchestrator/internal/meshidx"
 	"github.com/eghansah/orchestrator/internal/nerdctl"
 	"github.com/eghansah/orchestrator/internal/proxycfg"
 	internraft "github.com/eghansah/orchestrator/internal/raft"
@@ -400,8 +401,8 @@ func main() {
 
 	// 5e. Ingress config writer ------------------------------------------------
 	// Write <dataDir>/ingress/config.json; ingressd watches this file and drives HAProxy.
-	_ = ingresscfg.Write(cfg.dataDir, peer.State())
-	go ingresscfgWriteLoop(ctx, peer, cfg.dataDir)
+	_ = ingresscfg.Write(cfg.dataDir, peer.State(), nil) // no mesh data at cold start — intentional
+	go ingresscfgWriteLoop(ctx, peer, ag, cfg.dataDir)
 
 	// 5f. Mesh overlay (optional) ---------------------------------------------
 	// The node owns its WireGuard identity and publishes its public key + endpoint
@@ -1167,11 +1168,11 @@ func proxycfgWriteLoop(ctx context.Context, peer *internraft.Peer, ag *agent.Age
 			return
 		case <-ticker.C:
 			state := peer.State()
-			h := stateHash(state)
+			meshEntries := proxycfg.BuildMeshEntries(ag.AllStates(), state)
+			h := stateHash(state) ^ meshEntriesHash(meshEntries)
 			if h == lastHash {
 				continue
 			}
-			meshEntries := proxycfg.BuildMeshEntries(ag.AllStates(), state)
 			if err := proxycfg.WriteWithMesh(dataDir, nodeID, dataIP, dnsAddr, state, meshEntries); err != nil {
 				slog.Warn("proxycfg write failed", "err", err)
 				continue
@@ -1182,6 +1183,13 @@ func proxycfgWriteLoop(ctx context.Context, peer *internraft.Peer, ag *agent.Age
 }
 
 // stateHash returns a cheap summary of the parts of ClusterState that affect the proxy config.
+//
+// Note: this deliberately does NOT cover mesh IPs — those live entirely in the
+// leader-local, non-Raft agent.AllStates() cache, not in ClusterState. Callers
+// that write mesh-aware config (proxycfgWriteLoop, ingresscfgWriteLoop) must
+// XOR in meshEntriesHash(meshEntries) as well, or a container's mesh IP
+// becoming known after Raft state has already stabilized will never trigger
+// a config rewrite.
 func stateHash(state internraft.ClusterState) uint64 {
 	var h uint64
 	for _, svc := range state.Services {
@@ -1198,6 +1206,22 @@ func stateHash(state internraft.ClusterState) uint64 {
 	}
 	for _, n := range state.Nodes {
 		h ^= fnvStr(n.DataIP) ^ fnvStr(n.ID)
+	}
+	return h
+}
+
+// meshEntriesHash returns a cheap summary of []meshidx.MeshEntry, mirroring the
+// fnvStr-based XOR style of stateHash/ingressStateHash. Folded into both hashes
+// so that mesh IP data becoming known (or changing) after Raft state has
+// already stabilized still triggers a config rewrite — see the prerequisite
+// fix documented on stateHash.
+func meshEntriesHash(entries []meshidx.MeshEntry) uint64 {
+	var h uint64
+	for _, e := range entries {
+		h ^= fnvStr(e.Name)
+		for _, ip := range e.MeshIPs {
+			h ^= fnvStr(ip)
+		}
 	}
 	return h
 }
@@ -1677,7 +1701,7 @@ func sanitizeImageTag(v string) string {
 
 // ingresscfgWriteLoop polls Raft state every 2 seconds and rewrites the ingressd config file
 // whenever ingress-relevant state changes. ingressd watches the file and reloads HAProxy.
-func ingresscfgWriteLoop(ctx context.Context, peer *internraft.Peer, dataDir string) {
+func ingresscfgWriteLoop(ctx context.Context, peer *internraft.Peer, ag *agent.Agent, dataDir string) {
 	var lastHash uint64
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
@@ -1687,14 +1711,15 @@ func ingresscfgWriteLoop(ctx context.Context, peer *internraft.Peer, dataDir str
 			return
 		case <-ticker.C:
 			state := peer.State()
-			h := ingressStateHash(state)
+			meshEntries := meshidx.BuildMeshEntries(ag.AllStates(), state)
+			h := ingressStateHash(state) ^ meshEntriesHash(meshEntries)
 			if h == lastHash {
 				continue
 			}
 			// ingressd polls this file by mtime and reloads HAProxy in place, so
 			// publishing a new HTTP service takes effect without restarting the
 			// container — no dropped connections.
-			if err := ingresscfg.Write(dataDir, state); err != nil {
+			if err := ingresscfg.Write(dataDir, state, meshEntries); err != nil {
 				slog.Warn("ingresscfg write failed", "err", err)
 				continue
 			}
