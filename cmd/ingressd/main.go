@@ -385,7 +385,16 @@ func (d *daemon) generateHAProxyCfg(cfg ingresscfg.Config) string {
 			// ^/prefix/?(.*)$ → /\1 handles /prefix, /prefix/, and /prefix/anything.
 			fmt.Fprintf(&sb, "    http-request replace-path ^%s/?(.*)$ /\\1\n", rePathEscape(prefix))
 		}
-		fmt.Fprintf(&sb, "    server primary %s:%d check\n", b.NodeDataIP, b.SystemPort)
+		if len(b.MeshIPs) > 0 {
+			if len(b.MeshIPs) > 1 {
+				sb.WriteString("    balance roundrobin\n")
+			}
+			for i, ip := range b.MeshIPs {
+				fmt.Fprintf(&sb, "    server mesh%d %s:%d check\n", i, ip, b.ContainerPort)
+			}
+		} else {
+			fmt.Fprintf(&sb, "    server primary %s:%d check\n", b.NodeDataIP, b.SystemPort)
+		}
 		sb.WriteString("\n")
 	}
 

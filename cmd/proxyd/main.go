@@ -9,8 +9,10 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -62,14 +64,16 @@ type daemon struct {
 }
 
 type desiredEntry struct {
-	entry       proxycfg.Entry
-	backendAddr string // "127.0.0.1:allocatedPort" (local) or "nodeDataIP:systemPort" (remote)
+	entry    proxycfg.Entry
+	backends []string // dial candidates: mesh IPs if known, else the single local/remote fallback address
 }
 
 type listenerEntry struct {
-	cancel      func()
-	entry       proxycfg.Entry
-	backendAddr string
+	cancel   func()
+	entry    proxycfg.Entry
+	backends []string
+	next     *uint64 // round-robin cursor; persists across reloads since listenerEntry
+	// is only replaced when entry/backends actually change, not reset every tick
 }
 
 // watchConfig uses fsnotify to detect config file changes and reloads on each write.
@@ -148,6 +152,9 @@ func (d *daemon) apply(cfg proxycfg.Config) {
 	// Build desired listeners for ALL services — local and remote.
 	// Local: forward to the container's loopback port.
 	// Remote: forward to the remote node's proxyd (which handles the final hop).
+	// Mesh: forward directly to the container's mesh IP(s), bypassing both —
+	// this is checked first by resolveBackends and, once known, makes the
+	// local/remote distinction irrelevant.
 	desired := make(map[string]desiredEntry)
 	for _, e := range cfg.Entries {
 		if e.SystemPort == 0 {
@@ -155,28 +162,22 @@ func (d *daemon) apply(cfg proxycfg.Config) {
 		}
 		listenAddr := fmt.Sprintf("%s:%d", cfg.DataIP, e.SystemPort)
 
-		var backendAddr string
-		if e.NodeID == d.nodeID {
-			if e.AllocatedPort == 0 {
+		backends := resolveBackends(e, d.nodeID)
+		if len(backends) == 0 {
+			if len(e.MeshIPs) == 0 && e.NodeID == d.nodeID && e.AllocatedPort == 0 {
 				slog.Warn("skipping service: no allocated port — ensure the workload declares this container port",
 					"service", e.ServiceName, "system_port", e.SystemPort)
-				continue
 			}
-			backendAddr = fmt.Sprintf("127.0.0.1:%d", e.AllocatedPort)
-		} else {
-			if e.NodeDataIP == "" {
-				continue // remote node not yet known
-			}
-			backendAddr = fmt.Sprintf("%s:%d", e.NodeDataIP, e.SystemPort)
+			continue // e.g. remote node not yet known
 		}
 
-		desired[listenAddr] = desiredEntry{entry: e, backendAddr: backendAddr}
+		desired[listenAddr] = desiredEntry{entry: e, backends: backends}
 	}
 
 	// Stop listeners for removed or changed entries.
 	for addr, le := range d.listeners {
 		want, ok := desired[addr]
-		if !ok || want.entry != le.entry || want.backendAddr != le.backendAddr {
+		if !ok || !entryEqual(want.entry, le.entry) || !slices.Equal(want.backends, le.backends) {
 			le.cancel()
 			delete(d.listeners, addr)
 		}
@@ -195,16 +196,18 @@ func (d *daemon) apply(cfg proxycfg.Config) {
 			continue
 		}
 		stop := make(chan struct{})
-		backendAddr := de.backendAddr
+		backends := de.backends
+		next := new(uint64)
 		go func() {
-			proxyAccept(ln, backendAddr, stop)
+			proxyAccept(ln, backends, next, stop)
 		}()
 		d.listeners[addr] = listenerEntry{
-			cancel:      func() { close(stop) },
-			entry:       de.entry,
-			backendAddr: de.backendAddr,
+			cancel:   func() { close(stop) },
+			entry:    de.entry,
+			backends: de.backends,
+			next:     next,
 		}
-		slog.Info("proxy listener started", "addr", addr, "backend", de.backendAddr,
+		slog.Info("proxy listener started", "addr", addr, "backends", de.backends,
 			"service", de.entry.ServiceName, "local", de.entry.NodeID == d.nodeID)
 	}
 
@@ -224,9 +227,39 @@ func (d *daemon) apply(cfg proxycfg.Config) {
 	slog.Info("config applied", "services", len(desired), "dns", cfg.DNSAddr)
 }
 
+// resolveBackends computes the dial candidates for a proxycfg.Entry. Mesh IPs
+// (paired with ContainerPort) are preferred whenever known; otherwise this
+// falls back to today's behavior: the container's loopback port if the
+// workload runs on this node, or the remote node's proxyd (which handles the
+// final hop) otherwise. Returns nil if no viable backend can be resolved yet
+// (e.g. the remote node's data IP is not yet known, or a local workload has
+// no allocated port).
+func resolveBackends(e proxycfg.Entry, localNodeID string) []string {
+	if len(e.MeshIPs) > 0 {
+		backends := make([]string, len(e.MeshIPs))
+		for i, ip := range e.MeshIPs {
+			backends[i] = fmt.Sprintf("%s:%d", ip, e.ContainerPort)
+		}
+		return backends
+	}
+
+	if e.NodeID == localNodeID {
+		if e.AllocatedPort == 0 {
+			return nil
+		}
+		return []string{fmt.Sprintf("127.0.0.1:%d", e.AllocatedPort)}
+	}
+
+	if e.NodeDataIP == "" {
+		return nil // remote node not yet known
+	}
+	return []string{fmt.Sprintf("%s:%d", e.NodeDataIP, e.SystemPort)}
+}
+
 // proxyAccept accepts connections on an already-bound listener and forwards
-// each to backendAddr. Closes ln when stop is closed.
-func proxyAccept(ln net.Listener, backendAddr string, stop <-chan struct{}) {
+// each to one of backends, round-robining across them per accepted
+// connection via the shared next cursor. Closes ln when stop is closed.
+func proxyAccept(ln net.Listener, backends []string, next *uint64, stop <-chan struct{}) {
 	go func() {
 		<-stop
 		_ = ln.Close()
@@ -236,7 +269,8 @@ func proxyAccept(ln net.Listener, backendAddr string, stop <-chan struct{}) {
 		if err != nil {
 			return // stop channel closed or fatal error
 		}
-		go handleConn(conn, backendAddr)
+		idx := atomic.AddUint64(next, 1) % uint64(len(backends))
+		go handleConn(conn, backends[idx])
 	}
 }
 
@@ -474,6 +508,19 @@ func dirOf(path string) string {
 	return "."
 }
 
+// entryEqual compares two proxycfg.Entry values field by field. proxycfg.Entry
+// is no longer comparable with ==/!= now that it carries a MeshIPs []string
+// field, so this replaces the direct comparisons previously used here.
+func entryEqual(a, b proxycfg.Entry) bool {
+	return a.ServiceName == b.ServiceName &&
+		a.SystemPort == b.SystemPort &&
+		a.AllocatedPort == b.AllocatedPort &&
+		a.NodeID == b.NodeID &&
+		a.NodeDataIP == b.NodeDataIP &&
+		a.ContainerPort == b.ContainerPort &&
+		slices.Equal(a.MeshIPs, b.MeshIPs)
+}
+
 func entriesEqual(a, b []proxycfg.Entry) bool {
 	if len(a) != len(b) {
 		return false
@@ -483,7 +530,8 @@ func entriesEqual(a, b []proxycfg.Entry) bool {
 		m[e.ServiceName] = e
 	}
 	for _, e := range b {
-		if m[e.ServiceName] != e {
+		v, ok := m[e.ServiceName]
+		if !ok || !entryEqual(v, e) {
 			return false
 		}
 	}
