@@ -272,17 +272,10 @@ func main() {
 		}()
 		defer regSrv.Shutdown(context.Background()) //nolint:errcheck
 
-		// Auto-deploy the ingressd container after a short settle delay so the
-		// registry is accepting connections before nerdctl tries to pull.
+		// Auto-deploy the ingressd container, retrying until mesh0 is ready
+		// to attach it to — see reconcileIngressdLoop.
 		if cfg.ingressdHTTP != "" {
-			go func() {
-				select {
-				case <-ctx.Done():
-					return
-				case <-time.After(3 * time.Second):
-				}
-				reconcileIngressd(ctx, cfg)
-			}()
+			go reconcileIngressdLoop(ctx, nc, cfg)
 		}
 	}
 
@@ -1233,7 +1226,8 @@ type ingressdState struct {
 	RegistryAddr string `json:"registry_addr"`
 	HTTPBind     string `json:"http_bind"`
 	HTTPSBind    string `json:"https_bind"`
-	ImageDigest  string `json:"image_digest"` // manifest digest of the image this container runs
+	ImageDigest  string `json:"image_digest"`  // manifest digest of the image this container runs
+	MeshAttached bool   `json:"mesh_attached"` // whether the running container was started with --network mesh0
 }
 
 func ingressdStatePath(dataDir string) string {
@@ -1311,8 +1305,12 @@ func runningImageDigest(ctx context.Context, bin, namespace, sockAddr, name stri
 
 // reconcileIngressd ensures the ingressd container is running with the ports
 // specified in cfg. If the container exists with different settings it is stopped
-// and restarted. Called once on startup after the local registry is up.
-func reconcileIngressd(ctx context.Context, cfg config) {
+// and restarted. meshReady indicates whether the mesh0 network exists and is
+// ready to attach to (see reconcileIngressdLoop, which supplies this and
+// retries until it goes true); ingressd needs to be on mesh0, in addition to
+// the default bridge network, to dial containers' mesh addresses directly
+// (see docs/mesh-network.md and buildRunArgs in internal/nerdctl/client.go).
+func reconcileIngressd(ctx context.Context, cfg config, meshReady bool) {
 	const name = "ingressd"
 	tag := cfg.ingressdImageTag
 	if tag == "" {
@@ -1325,11 +1323,16 @@ func reconcileIngressd(ctx context.Context, cfg config) {
 	// image content changes. The version tag is for human readability; the
 	// digest is the source of truth, so a rebuilt image (even one reusing the
 	// same version string, e.g. a dirty dev build) is still detected here.
+	// Also replace once mesh0 becomes ready if the running container predates
+	// it (started bridge-only); we never downgrade the other way (a
+	// momentarily-unready mesh network shouldn't tear down a working mesh
+	// attachment).
 	stale := !hasPrev ||
 		prev.RegistryAddr != cfg.registryAddr ||
 		prev.HTTPBind != cfg.ingressdHTTP ||
 		prev.HTTPSBind != cfg.ingressdHTTPS ||
-		prev.ImageDigest != cfg.ingressdImageDigest
+		prev.ImageDigest != cfg.ingressdImageDigest ||
+		(meshReady && !prev.MeshAttached)
 
 	// Check whether the container is currently running.
 	inspectOut, err := nerdctlCmd(ctx, cfg.nerdctlBin, cfg.namespace, cfg.containerdAddr,
@@ -1379,9 +1382,19 @@ func reconcileIngressd(ctx context.Context, cfg config) {
 		"run", "-d", "--name", name,
 		"--restart", "always",
 		"--insecure-registry",
-		"-v", filepath.Join(cfg.dataDir, "ingress") + ":/data/ingress",
-		"-p", cfg.ingressdHTTP + ":80",
 	}
+	if meshReady {
+		// Keep bridge alongside mesh0: a bare "--network mesh0" would make the
+		// mesh network ingressd's only network, so its own egress and the
+		// -p port publishing below would depend on the mesh network's NAT
+		// path rather than the bridge's. See buildRunArgs in
+		// internal/nerdctl/client.go for the identical rationale.
+		args = append(args, "--network", "bridge", "--network", meshNetworkName)
+	}
+	args = append(args,
+		"-v", filepath.Join(cfg.dataDir, "ingress")+":/data/ingress",
+		"-p", cfg.ingressdHTTP+":80",
+	)
 	if cfg.ingressdHTTPS != "" {
 		args = append(args, "-p", cfg.ingressdHTTPS+":443")
 	}
@@ -1394,7 +1407,7 @@ func reconcileIngressd(ctx context.Context, cfg config) {
 	}
 	containerID := strings.TrimSpace(string(out))
 	slog.Info("ingressd container started", "id", containerID,
-		"http", cfg.ingressdHTTP, "https", cfg.ingressdHTTPS)
+		"http", cfg.ingressdHTTP, "https", cfg.ingressdHTTPS, "mesh_attached", meshReady)
 
 	_ = writeIngressdState(cfg.dataDir, ingressdState{
 		ContainerID:  containerID,
@@ -1402,7 +1415,51 @@ func reconcileIngressd(ctx context.Context, cfg config) {
 		HTTPBind:     cfg.ingressdHTTP,
 		HTTPSBind:    cfg.ingressdHTTPS,
 		ImageDigest:  cfg.ingressdImageDigest,
+		MeshAttached: meshReady,
 	})
+}
+
+// reconcileIngressdLoop reconciles ingressd once at startup (after a short
+// settle delay so the local registry is accepting connections before nerdctl
+// tries to pull), matching the original one-shot behavior for clusters
+// without mesh. If mesh0 isn't ready yet at that point — the common case,
+// since it depends on this node's Raft-assigned mesh subnet and a completed
+// WireGuard handshake, both slower than 3s — it then polls
+// nc.NetworkNative (the same readiness check reconcileMeshRouterLoop uses
+// for the same network) until mesh0 becomes ready, reconciles once more to
+// attach it, and exits. It never calls reconcileIngressd on a timer
+// indefinitely, to avoid log noise once settled.
+func reconcileIngressdLoop(ctx context.Context, nc *nerdctl.Client, cfg config) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(3 * time.Second):
+	}
+
+	meshReady := func() bool {
+		native, err := nc.NetworkNative(ctx, meshNetworkName)
+		return err == nil && native.Internal
+	}
+
+	attached := meshReady()
+	reconcileIngressd(ctx, cfg, attached)
+	if attached {
+		return
+	}
+
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		if meshReady() {
+			reconcileIngressd(ctx, cfg, true)
+			return
+		}
+	}
 }
 
 // ── meshrouterd reconciliation ───────────────────────────────────────────────
