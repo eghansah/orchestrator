@@ -1303,6 +1303,16 @@ func runningImageDigest(ctx context.Context, bin, namespace, sockAddr, name stri
 	return ""
 }
 
+// containerRunning reports whether a container by this name is currently in
+// the "running" state, treating "absent" and any inspect error the same as
+// "not running" — used both by the reconcile functions and by the reconcile
+// loops' periodic liveness checks.
+func containerRunning(ctx context.Context, cfg config, name string) bool {
+	out, err := nerdctlCmd(ctx, cfg.nerdctlBin, cfg.namespace, cfg.containerdAddr,
+		"inspect", "--format", "{{.State.Status}}", name).Output()
+	return err == nil && strings.TrimSpace(string(out)) == "running"
+}
+
 // reconcileIngressd ensures the ingressd container is running with the ports
 // specified in cfg. If the container exists with different settings it is stopped
 // and restarted. meshReady indicates whether the mesh0 network exists and is
@@ -1335,9 +1345,7 @@ func reconcileIngressd(ctx context.Context, cfg config, meshReady bool) {
 		(meshReady && !prev.MeshAttached)
 
 	// Check whether the container is currently running.
-	inspectOut, err := nerdctlCmd(ctx, cfg.nerdctlBin, cfg.namespace, cfg.containerdAddr,
-		"inspect", "--format", "{{.State.Status}}", name).Output()
-	running := err == nil && strings.TrimSpace(string(inspectOut)) == "running"
+	running := containerRunning(ctx, cfg, name)
 
 	// Our own bookkeeping can say "unchanged" while the running container is
 	// actually serving different content (stale/missing/pre-digest state
@@ -1424,11 +1432,16 @@ func reconcileIngressd(ctx context.Context, cfg config, meshReady bool) {
 // tries to pull), matching the original one-shot behavior for clusters
 // without mesh. If mesh0 isn't ready yet at that point — the common case,
 // since it depends on this node's Raft-assigned mesh subnet and a completed
-// WireGuard handshake, both slower than 3s — it then polls
-// nc.NetworkNative (the same readiness check reconcileMeshRouterLoop uses
-// for the same network) until mesh0 becomes ready, reconciles once more to
-// attach it, and exits. It never calls reconcileIngressd on a timer
-// indefinitely, to avoid log noise once settled.
+// WireGuard handshake, both slower than 3s — it then polls nc.NetworkNative
+// (the same readiness check reconcileMeshRouterLoop uses for the same
+// network) until mesh0 becomes ready and reconciles once more to attach it.
+// After that it keeps polling on the same ticker, but only as a liveness
+// check: --restart always covers ordinary crashes, but not e.g. someone
+// running `nerdctl rm -f ingressd`, or the restart supervisor itself failing
+// to come back — those leave the container simply absent, which nothing
+// else in the orchestrator would otherwise notice. reconcileIngressd is only
+// called (and only logs) when the container is actually found not running,
+// to avoid log noise while settled.
 func reconcileIngressdLoop(ctx context.Context, nc *nerdctl.Client, cfg config) {
 	select {
 	case <-ctx.Done():
@@ -1443,9 +1456,6 @@ func reconcileIngressdLoop(ctx context.Context, nc *nerdctl.Client, cfg config) 
 
 	attached := meshReady()
 	reconcileIngressd(ctx, cfg, attached)
-	if attached {
-		return
-	}
 
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
@@ -1455,9 +1465,14 @@ func reconcileIngressdLoop(ctx context.Context, nc *nerdctl.Client, cfg config) 
 			return
 		case <-ticker.C:
 		}
-		if meshReady() {
+		if !attached && meshReady() {
 			reconcileIngressd(ctx, cfg, true)
-			return
+			attached = true
+			continue
+		}
+		if !containerRunning(ctx, cfg, "ingressd") {
+			slog.Warn("ingressd container is not running, redeploying")
+			reconcileIngressd(ctx, cfg, attached)
 		}
 	}
 }
@@ -1506,8 +1521,13 @@ func writeMeshrouterdState(dataDir string, s meshrouterdState) error {
 
 // reconcileMeshRouterLoop polls Raft state until the node gets a mesh address
 // assigned, then calls reconcileMeshRouter. Re-reconciles whenever the mesh
-// address, subnet, cluster CIDR, or embedded image digest changes. It waits
-// for the mesh network to exist in its fixed (--internal) form before
+// address, subnet, cluster CIDR, or embedded image digest changes, *or* when
+// the container is simply found not running with an unchanged config —
+// --restart always covers ordinary crashes, but not e.g. someone running
+// `nerdctl rm -f meshrouterd`, or the restart supervisor itself failing to
+// come back; without this liveness check, an unchanged key would make the
+// loop skip reconciling forever and leave meshrouterd gone for good. It
+// waits for the mesh network to exist in its fixed (--internal) form before
 // starting meshrouterd: launching earlier would bake in an empty
 // --mesh-bridge-dev, and this key-gated loop would never correct it.
 func reconcileMeshRouterLoop(ctx context.Context, peer *internraft.Peer, nc *nerdctl.Client, cfg config) {
@@ -1528,7 +1548,8 @@ func reconcileMeshRouterLoop(ctx context.Context, peer *internraft.Peer, nc *ner
 				meshCIDR = "100.64.0.0/10"
 			}
 			key := n.MeshAddr + "\x00" + n.MeshSubnet + "\x00" + meshCIDR + "\x00" + cfg.meshrouterdImageDigest
-			if key == lastKey {
+			configChanged := key != lastKey
+			if !configChanged && containerRunning(ctx, cfg, "meshrouterd") {
 				continue
 			}
 			// lastKey only advances after reconciling with a resolved bridge
@@ -1536,6 +1557,9 @@ func reconcileMeshRouterLoop(ctx context.Context, peer *internraft.Peer, nc *ner
 			native, err := nc.NetworkNative(ctx, meshNetworkName)
 			if err != nil || !native.Internal {
 				continue // mesh network absent or pre-fix; meshNetworkLoop owns rebuilding it
+			}
+			if !configChanged {
+				slog.Warn("meshrouterd container is not running, redeploying")
 			}
 			reconcileMeshRouter(ctx, cfg, n.MeshAddr, n.MeshSubnet, meshCIDR, native.BridgeDevice)
 			lastKey = key
@@ -1567,9 +1591,7 @@ func reconcileMeshRouter(ctx context.Context, cfg config, meshAddr, meshSubnet, 
 		prev.ListenPort != cfg.meshListenPort ||
 		prev.ImageDigest != cfg.meshrouterdImageDigest
 
-	inspectOut, err := nerdctlCmd(ctx, cfg.nerdctlBin, cfg.namespace, cfg.containerdAddr,
-		"inspect", "--format", "{{.State.Status}}", name).Output()
-	running := err == nil && strings.TrimSpace(string(inspectOut)) == "running"
+	running := containerRunning(ctx, cfg, name)
 
 	// Our own bookkeeping can say "unchanged" while the running container is
 	// actually serving different content (stale/missing/pre-digest state

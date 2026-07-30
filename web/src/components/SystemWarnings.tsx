@@ -26,7 +26,7 @@ export default function SystemWarnings() {
   return (
     <SpaceBetween size="s">
       {warnings.map((w, i) => (
-        <Alert key={i} type="warning" header="Ingress conflict detected">
+        <Alert key={i} type="warning" header="System warning">
           {w}
         </Alert>
       ))}

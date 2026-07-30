@@ -89,8 +89,27 @@ func detectK3s() bool {
 func (s *Server) handleSystemDiagnostics(w http.ResponseWriter, _ *http.Request) {
 	warnings := checkPort443Conflict()
 	warnings = append(warnings, checkMeshCIDROverlap(s.peer.State().MeshCIDR)...)
+	warnings = append(warnings, checkProxydRunning()...)
 	if warnings == nil {
 		warnings = []string{}
 	}
 	writeJSON(w, map[string][]string{"warnings": warnings})
+}
+
+// checkProxydRunning warns when proxyd isn't running on this node. proxyd is
+// a systemd-managed sibling process, not something the orchestrator starts
+// or stops — this only reports what's already true (isHostProcessRunning is
+// also used by the System Services status page), so services that depend on
+// it (svc.local / mesh DNS, TCP proxying) don't silently look healthy while
+// actually being unreachable.
+func checkProxydRunning() []string {
+	if isHostProcessRunning("proxyd") {
+		return nil
+	}
+	return []string{
+		"proxyd is not running on this node. proxyd handles svc.local/mesh DNS resolution and TCP service " +
+			"proxying — while it's down, Services and any DNS-based routing on this node will fail even though " +
+			"the orchestrator and its workloads appear healthy. Start it with `systemctl --user start proxyd` " +
+			"(see docs/proxyd.service).",
+	}
 }
