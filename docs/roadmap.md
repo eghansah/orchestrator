@@ -50,29 +50,24 @@ instead of `localhost` and reach each other directly across nodes.
   `--vip`); NAT traversal / relay for nodes behind routers (deferred); MTU
   default (~1380); kernel-WireGuard fast path when the module is present.
 
-## 🟡 crond — distributed cron service
+## 🟢 crond — distributed cron service
 
-Master schedules cron jobs onto any available node (not leader-only
-execution). Deferred for later implementation; notes only, no design doc yet.
+Scheduled, image-based jobs ("pull this image and run it at 03:00, on
+whichever node has room") coordinated through the cluster's existing Raft log
+instead of a new database — a job firing is just another Raft-committed state
+transition, so the FSM's own conflict rejection gives the exactly-once
+guarantee that was previously going to require Postgres.
 
-- **Requirements:**
-  - Master/leader decides placement; jobs can run on any available node, not
-    just the leader.
-  - Jobs are tagged per-job as **at-least-once** or **at-most-once** delivery
-    semantics.
-  - Node downtime must affect job execution accordingly — i.e. failure/absence
-    of the node a job would run on has to be accounted for (missed run,
-    reschedule elsewhere, or reported as failed depending on the at-least/
-    at-most-once tag), not silently ignored.
-  - Need a way to view a record of job run status/history (success/failure,
-    which node, timing).
-  - Open question: use Temporal for scheduling/execution/workflow tracking
-    instead of hand-rolling it, vs. the earlier DB-unique-constraint design
-    (see prior notes) — needs re-evaluation against the any-node-placement and
-    at-least/at-most-once requirements.
-- **Needs:** design doc; decide whether the schedule store is Raft state or an
-  external Postgres (or Temporal); retry/missed-run policy; job status query
-  API/UI.
+- **Design:** [`crond-design.md`](crond-design.md)
+- **Settled:** no separate `crond` binary and no external DB/Temporal — cron is
+  a subsystem of the orchestrator, reusing Raft consensus + existing node
+  liveness + existing `pickNodeExcluding` placement.
+- **Covers:** any-node placement, per-job at-least-once/at-most-once delivery
+  tags, failover-aware rescheduling on node loss, concurrency policy
+  (Allow/Forbid/Replace), catch-up window for missed schedules, bounded firing
+  history, and a `CronJobs`/`CronJobDetail` web UI pair for creating jobs and
+  watching firings.
+- **Needs:** implementation, following the rollout order in the design doc.
 
 ## 🟡 OpenBao secret rotation policies
 
@@ -98,6 +93,67 @@ shipped. What remains is the per-secret rotation policy system:
   rolling restart requires the replica work in [`mesh-network.md`](mesh-network.md) — until
   replicas land, `restart`/`cutover` are a brief single-instance blip rather than rolling.
 - **Needs:** design doc; depends on replica/mesh work for true rolling restarts.
+
+## 🔴 Network isolation (per-workload network segmentation)
+
+Let a user create named networks and assign a workload to one at creation
+time, so unrelated workloads aren't reachable from each other by default.
+
+- **Current state:** no isolation exists. Every container that joins `mesh0`
+  shares one flat cluster-wide overlay; compose stacks only get whatever
+  default network `nerdctl compose` creates per project (unmanaged).
+- **Split into two different problems:**
+  - Local isolation (a workload not on `mesh0`, or on a second nerdctl bridge
+    network) is cheap: a `Network` field on `ContainerSpec`/`ComposeStackSpec`
+    plus `nerdctl network create`.
+  - Cross-node isolation is the hard part — rootless mode has no
+    iptables/`CAP_NET_ADMIN`, so segmenting the WireGuard overlay itself means
+    either per-network mesh subnets/keys or an allow-list layer in
+    `meshrouterd`, not just a flag.
+- **Needs:** decide scope (local-only first vs. full mesh segmentation);
+  design doc once scoped.
+
+## 🟢 Log forwarding (live)
+
+Ship each workload's log lines, as produced, to a cluster-configured
+destination — Grafana/Loki, syslog, or a generic webhook — instead of the
+current per-node, on-demand `nerdctl logs` fetch.
+
+- **Design:** [`log-forwarding-design.md`](log-forwarding-design.md)
+- **Settled:** agent-local `nerdctl logs -f` tail per forwarding-enabled
+  container, best-effort delivery (never blocks the container), three sink
+  types (`syslog`, `webhook`, `loki` — `loki` direct-pushes to Grafana's
+  usual log backend without needing Promtail/Alloy as a middle hop).
+  Directly relevant to [crond](crond-design.md), whose firing history
+  currently only stores a captured stderr/stdout *tail* per firing.
+- **Scope note:** explicitly live-forwarding only. Long-term/archival storage
+  (e.g. rotating per-workload-per-day files periodically copied somewhere
+  like SharePoint) is a **separate** future problem with a different
+  reliability bar — see the next entry.
+- **Needs:** implementation, following the rollout order in the design doc.
+
+## 🔴 Log archival (long-term retention)
+
+Durable, queryable-later storage of logs beyond what a live log-forwarding
+destination (e.g. Loki) retains — e.g. rotating flat files per workload/day,
+uploaded to external document/object storage once closed out.
+
+- **Why separate from live forwarding:** archival wants completeness (don't
+  lose data); live forwarding is explicitly best-effort (never block the
+  container). Conflating the two would drag live forwarding's reliability
+  bar up for no benefit, or archival's down to something unsafe to rely on.
+- **Notes from initial discussion:** open-source log stores (Loki,
+  VictoriaLogs, OpenSearch) all use internal chunk/index formats, not
+  human-readable per-source files — none of them are natively "copyable" to
+  something like SharePoint. A real archival path likely means a distinct
+  rotating-file sink plus a periodic upload job (a natural fit for
+  [crond](crond-design.md) once it exists) rather than exporting from the
+  live log store after the fact. SharePoint itself isn't a supported backend
+  for any of those log stores (no S3/GCS/Blob-compatible API) — if the goal
+  is "keep it in Microsoft's cloud," Azure Blob Storage is the actual fit,
+  not SharePoint.
+- **Needs:** scoping — what "long-term" means (retention window, compliance
+  driver?), design doc once scoped.
 
 ---
 
