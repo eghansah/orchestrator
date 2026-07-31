@@ -126,6 +126,51 @@ export interface CreateIngressRequest {
   container_port: number;
 }
 
+export interface CronJob {
+  id: string;
+  name: string;
+  schedule: string;
+  image: string;
+  command: string[];
+  env: string[];
+  networks: string[];
+  insecure_registry: boolean;
+  timeout_seconds: number;
+  delivery_tag: "at_least_once" | "at_most_once";
+  paused: boolean;
+  created_at: number; // unix seconds
+  updated_at: number; // unix seconds
+  next_run_at?: number; // unix seconds; 0/absent if paused or unparseable
+}
+
+export interface CreateCronJobRequest {
+  name: string;
+  schedule: string;
+  image: string;
+  command?: string[];
+  env?: string[];
+  networks?: string[];
+  insecure_registry?: boolean;
+  timeout_seconds: number;
+  delivery_tag: "at_least_once" | "at_most_once";
+}
+
+export interface CronFiring {
+  id: string;
+  job_id: string;
+  node_id: string;
+  scheduled_at: number; // unix seconds
+  status: "claimed" | "running" | "succeeded" | "failed" | "lost";
+  attempt: number;
+  claimed_at: number; // unix seconds
+  started_at: number; // unix seconds; 0 = not yet started
+  finished_at: number; // unix seconds; 0 = not yet finished
+  exit_code: number;
+  duration_ms: number;
+  output_tail: string;
+  error: string;
+}
+
 export interface Service {
   id: string;
   name: string;
@@ -568,6 +613,16 @@ export const api = {
     request<IngressRule>("POST", `/api/ingress/${id}/update`, req),
   deleteIngress: (id: string) =>
     request<MutationResult>("POST", `/api/ingress/${id}/delete`),
+  listCronJobs: () => request<CronJob[]>("GET", "/api/cron"),
+  createCronJob: (req: CreateCronJobRequest) =>
+    request<{ job_id: string; accepted: boolean; reason?: string }>("POST", "/api/cron", req),
+  deleteCronJob: (id: string) =>
+    request<MutationResult>("POST", `/api/cron/${id}/delete`),
+  setCronJobPaused: (id: string, paused: boolean) =>
+    request<MutationResult>("POST", `/api/cron/${id}/pause`, { paused }),
+  runCronJobNow: (id: string) =>
+    request<{ firing_id: string; accepted: boolean; reason?: string }>("POST", `/api/cron/${id}/run-now`),
+  listCronFirings: (id: string) => request<CronFiring[]>("GET", `/api/cron/${id}/firings`),
   listServices: () => request<Service[]>("GET", "/api/services"),
   createService: (req: CreateServiceRequest) =>
     request<{ service_id: string; system_port: number; accepted: boolean; reason?: string }>(

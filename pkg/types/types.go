@@ -280,6 +280,102 @@ type ConfigValue struct {
 	UpdatedAt time.Time
 }
 
+// DeliveryTag is a per-cron-job choice of what happens when a firing's
+// outcome is ambiguous (e.g. the node it was claimed on went unreachable
+// mid-execution): AtLeastOnce retries, AtMostOnce accepts a missed run
+// rather than risk a duplicate.
+type DeliveryTag int32
+
+const (
+	DeliveryUnspecified DeliveryTag = iota
+	AtLeastOnce
+	AtMostOnce
+)
+
+func (d DeliveryTag) String() string {
+	switch d {
+	case AtLeastOnce:
+		return "at-least-once"
+	case AtMostOnce:
+		return "at-most-once"
+	default:
+		return "unspecified"
+	}
+}
+
+// FiringStatus is the lifecycle state of one CronFiring.
+type FiringStatus int32
+
+const (
+	FiringStatusUnspecified FiringStatus = iota
+	FiringClaimed
+	FiringRunning
+	FiringSucceeded
+	FiringFailed
+	FiringLost
+)
+
+func (s FiringStatus) String() string {
+	switch s {
+	case FiringClaimed:
+		return "claimed"
+	case FiringRunning:
+		return "running"
+	case FiringSucceeded:
+		return "succeeded"
+	case FiringFailed:
+		return "failed"
+	case FiringLost:
+		return "lost"
+	default:
+		return "unknown"
+	}
+}
+
+// CronJobSpec is a scheduled, image-based one-shot job definition — Raft
+// desired state, replicated the same way as ContainerSpec/ComposeStackSpec.
+type CronJobSpec struct {
+	ID               string
+	Name             string // unique cluster-wide label
+	Schedule         string // standard 5-field cron expression, parsed with cron.ParseStandard
+	Image            string
+	Command          []string
+	Env              []string // KEY=VALUE, same convention as ContainerSpec.Env
+	Networks         []string // extra nerdctl networks to attach, in addition to the default bridge
+	InsecureRegistry bool
+	Timeout          time.Duration // hard execution timeout; must be >0
+	DeliveryTag      DeliveryTag
+	Paused           bool
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+}
+
+// CronFiring is one attempt to run a CronJobSpec at a specific scheduled
+// time. Stored in a flat map keyed by ID (ClusterState.CronFirings), not
+// nested inside CronJobSpec — a job's history is a linear scan filtering by
+// JobID, same idiom used elsewhere for cross-referencing flat maps.
+//
+// (JobID, ScheduledAt) is the logical uniqueness key enforced by the FSM: a
+// new claim for the same key is rejected only while an existing firing for
+// it is Claimed, Running, or Succeeded. A prior Lost or Failed firing does
+// not block a new claim — that is how at-least-once retry works, without a
+// separate "attempt number" being part of the uniqueness key itself.
+type CronFiring struct {
+	ID          string
+	JobID       string
+	NodeID      string
+	ScheduledAt time.Time
+	Status      FiringStatus
+	Attempt     int // display-only; computed by the FSM at claim time
+	ClaimedAt   time.Time
+	StartedAt   time.Time // zero until Running
+	FinishedAt  time.Time // zero until terminal
+	ExitCode    int32     // valid once Status is Succeeded or Failed
+	DurationMS  int64
+	OutputTail  string // bounded combined stdout+stderr tail
+	Error       string // dial/RPC/agent-rejection reason; empty when the exit code is the whole story
+}
+
 // OpenBaoConfig holds the connection parameters for the cluster's OpenBao instance.
 // All nodes read this from Raft state to resolve secrets at placement time.
 //

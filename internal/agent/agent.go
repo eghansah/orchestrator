@@ -279,6 +279,40 @@ func (a *Agent) PlaceWorkload(ctx context.Context, req *gen.PlaceWorkloadRequest
 	return &gen.PlaceWorkloadResponse{Accepted: true}, nil
 }
 
+// ExecuteCronFiring runs one cron job firing to completion and blocks until
+// it finishes or times out. Unlike PlaceWorkload, this is a one-shot call —
+// no lifecycle is tracked in a.workloads, since the container removes
+// itself (--rm) and there is no later RemoveWorkload call for it.
+func (a *Agent) ExecuteCronFiring(ctx context.Context, req *gen.ExecuteCronFiringRequest) (*gen.ExecuteCronFiringResponse, error) {
+	if req.Image == "" {
+		return nil, status.Error(codes.InvalidArgument, "image is required")
+	}
+	timeout := time.Duration(req.TimeoutSeconds) * time.Second
+	if timeout <= 0 {
+		timeout = 5 * time.Minute // defensive fallback; the leader always sets this from job.Timeout, which CreateCronJob validates as >0
+	}
+
+	var registryCABundle string
+	if a.peer != nil {
+		registryCABundle = types.RegistryTrustBundle(a.peer.State().TrustedCAs)
+	}
+
+	exitCode, outputTail, durationMS, timedOut, err := a.nc.RunCronJob(
+		ctx, req.FiringId, req.Image, req.Command, req.Env, req.Networks,
+		req.InsecureRegistry, registryCABundle, timeout,
+	)
+	if err != nil {
+		return &gen.ExecuteCronFiringResponse{Accepted: false, Reason: err.Error()}, nil
+	}
+	return &gen.ExecuteCronFiringResponse{
+		Accepted:   true,
+		ExitCode:   exitCode,
+		TimedOut:   timedOut,
+		DurationMs: durationMS,
+		OutputTail: outputTail,
+	}, nil
+}
+
 func (a *Agent) RemoveWorkload(ctx context.Context, req *gen.RemoveWorkloadRequest) (*gen.RemoveWorkloadResponse, error) {
 	if req.WorkloadId == "" {
 		return nil, status.Error(codes.InvalidArgument, "workload_id is required")

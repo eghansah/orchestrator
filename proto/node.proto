@@ -23,6 +23,12 @@ service NodeService {
   // RemoveWorkload instructs the agent to stop and remove a workload.
   rpc RemoveWorkload(RemoveWorkloadRequest) returns (RemoveWorkloadResponse);
 
+  // ExecuteCronFiring runs one cron job firing to completion (pull, run
+  // --rm, capture exit code + output) and blocks until it finishes or times
+  // out. Unlike PlaceWorkload, this is a one-shot call with no separate
+  // removal step and no long-running lifecycle tracked in agent state.
+  rpc ExecuteCronFiring(ExecuteCronFiringRequest) returns (ExecuteCronFiringResponse);
+
   // ForwardHTTP tunnels an HTTP request to a container on this node.
   // Used by the ingress proxy on a remote node to reach a locally-bound container.
   rpc ForwardHTTP(ForwardHTTPRequest) returns (ForwardHTTPResponse);
@@ -85,6 +91,26 @@ message PlaceWorkloadRequest {
 message PlaceWorkloadResponse {
   bool   accepted = 1;
   string reason   = 2; // non-empty on rejection
+}
+
+message ExecuteCronFiringRequest {
+  string firing_id            = 1;
+  string job_id                = 2;
+  string image                 = 3;
+  repeated string command     = 4;
+  repeated string env          = 5;
+  repeated string networks    = 6;
+  bool insecure_registry      = 7;
+  int64 timeout_seconds       = 8;
+}
+
+message ExecuteCronFiringResponse {
+  bool   accepted    = 1; // false = agent rejected before/without running (bad request, pull failure) — a definite outcome, maps to Failed not Lost
+  string reason      = 2;
+  int32  exit_code   = 3; // valid when accepted && !timed_out
+  bool   timed_out   = 4;
+  int64  duration_ms = 5;
+  string output_tail = 6;
 }
 
 message ForwardTCPRequest {

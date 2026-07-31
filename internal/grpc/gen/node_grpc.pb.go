@@ -19,12 +19,13 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	NodeService_Heartbeat_FullMethodName      = "/orchestrator.NodeService/Heartbeat"
-	NodeService_ReportState_FullMethodName    = "/orchestrator.NodeService/ReportState"
-	NodeService_PlaceWorkload_FullMethodName  = "/orchestrator.NodeService/PlaceWorkload"
-	NodeService_RemoveWorkload_FullMethodName = "/orchestrator.NodeService/RemoveWorkload"
-	NodeService_ForwardHTTP_FullMethodName    = "/orchestrator.NodeService/ForwardHTTP"
-	NodeService_ForwardTCP_FullMethodName     = "/orchestrator.NodeService/ForwardTCP"
+	NodeService_Heartbeat_FullMethodName         = "/orchestrator.NodeService/Heartbeat"
+	NodeService_ReportState_FullMethodName       = "/orchestrator.NodeService/ReportState"
+	NodeService_PlaceWorkload_FullMethodName     = "/orchestrator.NodeService/PlaceWorkload"
+	NodeService_RemoveWorkload_FullMethodName    = "/orchestrator.NodeService/RemoveWorkload"
+	NodeService_ExecuteCronFiring_FullMethodName = "/orchestrator.NodeService/ExecuteCronFiring"
+	NodeService_ForwardHTTP_FullMethodName       = "/orchestrator.NodeService/ForwardHTTP"
+	NodeService_ForwardTCP_FullMethodName        = "/orchestrator.NodeService/ForwardTCP"
 )
 
 // NodeServiceClient is the client API for NodeService service.
@@ -44,6 +45,11 @@ type NodeServiceClient interface {
 	PlaceWorkload(ctx context.Context, in *PlaceWorkloadRequest, opts ...grpc.CallOption) (*PlaceWorkloadResponse, error)
 	// RemoveWorkload instructs the agent to stop and remove a workload.
 	RemoveWorkload(ctx context.Context, in *RemoveWorkloadRequest, opts ...grpc.CallOption) (*RemoveWorkloadResponse, error)
+	// ExecuteCronFiring runs one cron job firing to completion (pull, run
+	// --rm, capture exit code + output) and blocks until it finishes or times
+	// out. Unlike PlaceWorkload, this is a one-shot call with no separate
+	// removal step and no long-running lifecycle tracked in agent state.
+	ExecuteCronFiring(ctx context.Context, in *ExecuteCronFiringRequest, opts ...grpc.CallOption) (*ExecuteCronFiringResponse, error)
 	// ForwardHTTP tunnels an HTTP request to a container on this node.
 	// Used by the ingress proxy on a remote node to reach a locally-bound container.
 	ForwardHTTP(ctx context.Context, in *ForwardHTTPRequest, opts ...grpc.CallOption) (*ForwardHTTPResponse, error)
@@ -100,6 +106,16 @@ func (c *nodeServiceClient) RemoveWorkload(ctx context.Context, in *RemoveWorklo
 	return out, nil
 }
 
+func (c *nodeServiceClient) ExecuteCronFiring(ctx context.Context, in *ExecuteCronFiringRequest, opts ...grpc.CallOption) (*ExecuteCronFiringResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ExecuteCronFiringResponse)
+	err := c.cc.Invoke(ctx, NodeService_ExecuteCronFiring_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *nodeServiceClient) ForwardHTTP(ctx context.Context, in *ForwardHTTPRequest, opts ...grpc.CallOption) (*ForwardHTTPResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ForwardHTTPResponse)
@@ -140,6 +156,11 @@ type NodeServiceServer interface {
 	PlaceWorkload(context.Context, *PlaceWorkloadRequest) (*PlaceWorkloadResponse, error)
 	// RemoveWorkload instructs the agent to stop and remove a workload.
 	RemoveWorkload(context.Context, *RemoveWorkloadRequest) (*RemoveWorkloadResponse, error)
+	// ExecuteCronFiring runs one cron job firing to completion (pull, run
+	// --rm, capture exit code + output) and blocks until it finishes or times
+	// out. Unlike PlaceWorkload, this is a one-shot call with no separate
+	// removal step and no long-running lifecycle tracked in agent state.
+	ExecuteCronFiring(context.Context, *ExecuteCronFiringRequest) (*ExecuteCronFiringResponse, error)
 	// ForwardHTTP tunnels an HTTP request to a container on this node.
 	// Used by the ingress proxy on a remote node to reach a locally-bound container.
 	ForwardHTTP(context.Context, *ForwardHTTPRequest) (*ForwardHTTPResponse, error)
@@ -167,6 +188,9 @@ func (UnimplementedNodeServiceServer) PlaceWorkload(context.Context, *PlaceWorkl
 }
 func (UnimplementedNodeServiceServer) RemoveWorkload(context.Context, *RemoveWorkloadRequest) (*RemoveWorkloadResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RemoveWorkload not implemented")
+}
+func (UnimplementedNodeServiceServer) ExecuteCronFiring(context.Context, *ExecuteCronFiringRequest) (*ExecuteCronFiringResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ExecuteCronFiring not implemented")
 }
 func (UnimplementedNodeServiceServer) ForwardHTTP(context.Context, *ForwardHTTPRequest) (*ForwardHTTPResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ForwardHTTP not implemented")
@@ -267,6 +291,24 @@ func _NodeService_RemoveWorkload_Handler(srv interface{}, ctx context.Context, d
 	return interceptor(ctx, in, info, handler)
 }
 
+func _NodeService_ExecuteCronFiring_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ExecuteCronFiringRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeServiceServer).ExecuteCronFiring(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeService_ExecuteCronFiring_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeServiceServer).ExecuteCronFiring(ctx, req.(*ExecuteCronFiringRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _NodeService_ForwardHTTP_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ForwardHTTPRequest)
 	if err := dec(in); err != nil {
@@ -314,6 +356,10 @@ var NodeService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RemoveWorkload",
 			Handler:    _NodeService_RemoveWorkload_Handler,
+		},
+		{
+			MethodName: "ExecuteCronFiring",
+			Handler:    _NodeService_ExecuteCronFiring_Handler,
 		},
 		{
 			MethodName: "ForwardHTTP",

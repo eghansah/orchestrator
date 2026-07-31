@@ -92,6 +92,8 @@ doneFlags:
 		secretCmd(server, rest)
 	case "config":
 		configCmd(server, rest)
+	case "cron":
+		cronCmd(server, rest)
 	case "bao":
 		baoCmd(server, rest)
 	case "network":
@@ -128,6 +130,7 @@ Commands:
   ingress Manage ingress routing rules
   service Manage named service endpoints (DNS + TCP proxy)
   secret  Manage cluster secrets
+  cron    Manage scheduled cron jobs
   bao     Check OpenBao seal status and submit unseal key shares
   network Analyze this node's container networking and test connectivity
   export  Download a portable YAML cluster configuration bundle

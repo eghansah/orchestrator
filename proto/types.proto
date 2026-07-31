@@ -72,6 +72,53 @@ message ConfigValue {
   int64  updated_at = 5; // unix seconds
 }
 
+enum DeliveryTag {
+  DELIVERY_TAG_UNSPECIFIED = 0;
+  AT_LEAST_ONCE            = 1;
+  AT_MOST_ONCE             = 2;
+}
+
+enum FiringStatus {
+  FIRING_STATUS_UNSPECIFIED = 0;
+  FIRING_CLAIMED            = 1;
+  FIRING_RUNNING            = 2;
+  FIRING_SUCCEEDED          = 3;
+  FIRING_FAILED             = 4;
+  FIRING_LOST               = 5;
+}
+
+message CronJobSpec {
+  string id                  = 1;
+  string name                = 2; // unique cluster-wide label
+  string schedule             = 3; // standard 5-field cron expression
+  string image                = 4;
+  repeated string command    = 5;
+  repeated string env         = 6;
+  repeated string networks   = 7;
+  bool insecure_registry     = 8;
+  int64 timeout_seconds      = 9;
+  DeliveryTag delivery_tag    = 10;
+  bool paused                = 11;
+  int64 created_at           = 12; // unix seconds
+  int64 updated_at           = 13; // unix seconds
+}
+
+message CronFiring {
+  string id           = 1;
+  string job_id        = 2;
+  string node_id       = 3;
+  int64 scheduled_at  = 4; // unix seconds; + job_id is the uniqueness key
+  FiringStatus status  = 5;
+  int32 attempt        = 6; // display-only
+  int64 claimed_at    = 7; // unix seconds
+  int64 started_at    = 8; // unix seconds; 0 = not yet started
+  int64 finished_at   = 9; // unix seconds; 0 = not yet finished
+  int32 exit_code      = 10;
+  int64 duration_ms   = 11;
+  string output_tail   = 12; // bounded combined stdout+stderr tail
+  string error         = 13; // dial/RPC/agent-rejection reason
+}
+
 // OpenBaoConfig holds connection parameters for the cluster's OpenBao instance.
 // Stored in Raft so all nodes can resolve secrets at placement time.
 // The token is a service token scoped to KV read/write on <mount>/data/orchestrator/*.

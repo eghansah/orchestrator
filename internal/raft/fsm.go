@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/netip"
+	"sort"
 	"sync"
 
 	"github.com/hashicorp/raft"
@@ -39,7 +40,17 @@ const (
 	cmdRemoveTrustedCA                  // remove a trusted CA certificate
 	cmdApplyConfigValue                 // add or update a config value
 	cmdRemoveConfigValue                // remove a config value
+	cmdApplyCronJob                     // add or update a cron job (also used for pause/resume)
+	cmdRemoveCronJob                    // remove a cron job
+	cmdClaimCronFiring                  // claim a (job, scheduled_at) firing — the uniqueness gate
+	cmdMarkCronFiringRunning            // Claimed -> Running transition
+	cmdApplyCronFiringResult            // -> terminal status (Succeeded/Failed/Lost) + prunes history
 )
+
+// cmdType values are persisted in the Raft log and in snapshots — new consts
+// must always be appended at the end of this block, never inserted in the
+// middle, or existing log entries would be replayed with the wrong meaning
+// after an upgrade.
 
 type command struct {
 	Type cmdType         `json:"t"`
@@ -54,6 +65,12 @@ const (
 	ingressPortPoolStart uint32 = 43000
 	ingressPortPoolEnd   uint32 = 45767
 )
+
+// maxCronHistory bounds how many terminal (Succeeded/Failed/Lost) firing
+// records are kept per cron job — enforced inline whenever a
+// cmdApplyCronFiringResult is applied, since nothing prunes ClusterState
+// maps automatically and every snapshot round-trips the whole struct.
+const maxCronHistory = 50
 
 // defaultMeshCIDR is the cluster-wide mesh address range from which the leader
 // carves a /24 per node. 100.64.0.0/10 (RFC 6598, carrier-grade NAT) is chosen
@@ -74,6 +91,8 @@ type ClusterState struct {
 	Secrets         map[string]types.Secret           `json:"secrets"`
 	ConfigValues    map[string]types.ConfigValue      `json:"config_values"`
 	TrustedCAs      map[string]types.TrustedCA        `json:"trusted_cas"`
+	CronJobs        map[string]types.CronJobSpec      `json:"cron_jobs"`
+	CronFirings     map[string]types.CronFiring       `json:"cron_firings"`
 	OpenBaoConfig   *types.OpenBaoConfig              `json:"openbao_config,omitempty"`
 	NextPort        uint32                            `json:"next_port"`         // container port pool
 	NextServicePort uint32                            `json:"next_service_port"` // service port pool
@@ -95,6 +114,8 @@ func newClusterState() ClusterState {
 		Secrets:         make(map[string]types.Secret),
 		ConfigValues:    make(map[string]types.ConfigValue),
 		TrustedCAs:      make(map[string]types.TrustedCA),
+		CronJobs:        make(map[string]types.CronJobSpec),
+		CronFirings:     make(map[string]types.CronFiring),
 		MeshCIDR:        defaultMeshCIDR,
 	}
 }
@@ -527,6 +548,111 @@ func (f *fsm) Apply(l *raft.Log) any {
 			return err
 		}
 		delete(f.state.ConfigValues, id)
+
+	case cmdApplyCronJob:
+		var job types.CronJobSpec
+		if err := json.Unmarshal(cmd.Data, &job); err != nil {
+			return err
+		}
+		if f.state.CronJobs == nil {
+			f.state.CronJobs = make(map[string]types.CronJobSpec)
+		}
+		for _, existing := range f.state.CronJobs {
+			if existing.Name == job.Name && existing.ID != job.ID {
+				return fmt.Errorf("cron job name %q already exists", job.Name)
+			}
+		}
+		f.state.CronJobs[job.ID] = job
+
+	case cmdRemoveCronJob:
+		var id string
+		if err := json.Unmarshal(cmd.Data, &id); err != nil {
+			return err
+		}
+		// Existing CronFirings for this job are left in place as historical
+		// record rather than cascade-deleted — harmless if orphaned, and
+		// simplest.
+		delete(f.state.CronJobs, id)
+
+	case cmdClaimCronFiring:
+		var fr types.CronFiring
+		if err := json.Unmarshal(cmd.Data, &fr); err != nil {
+			return err
+		}
+		if f.state.CronFirings == nil {
+			f.state.CronFirings = make(map[string]types.CronFiring)
+		}
+		// A prior Lost or Failed firing for the same (JobID, ScheduledAt)
+		// does not block a new claim — that's how at-least-once retry
+		// works. Only an existing Claimed/Running/Succeeded firing for the
+		// same key is a real conflict.
+		attempt := 1
+		for _, existing := range f.state.CronFirings {
+			if existing.JobID != fr.JobID || !existing.ScheduledAt.Equal(fr.ScheduledAt) || existing.ID == fr.ID {
+				continue
+			}
+			attempt++
+			switch existing.Status {
+			case types.FiringClaimed, types.FiringRunning, types.FiringSucceeded:
+				return fmt.Errorf("firing for job %q at %s already claimed, running, or succeeded", fr.JobID, fr.ScheduledAt)
+			}
+		}
+		fr.Attempt = attempt
+		f.state.CronFirings[fr.ID] = fr
+
+	case cmdMarkCronFiringRunning:
+		var payload types.CronFiring
+		if err := json.Unmarshal(cmd.Data, &payload); err != nil {
+			return err
+		}
+		existing, ok := f.state.CronFirings[payload.ID]
+		if !ok {
+			return fmt.Errorf("cron firing %q not found", payload.ID)
+		}
+		existing.Status = types.FiringRunning
+		existing.StartedAt = payload.StartedAt
+		f.state.CronFirings[existing.ID] = existing
+
+	case cmdApplyCronFiringResult:
+		var payload types.CronFiring
+		if err := json.Unmarshal(cmd.Data, &payload); err != nil {
+			return err
+		}
+		existing, ok := f.state.CronFirings[payload.ID]
+		if !ok {
+			return fmt.Errorf("cron firing %q not found", payload.ID)
+		}
+		existing.Status = payload.Status
+		existing.ExitCode = payload.ExitCode
+		existing.DurationMS = payload.DurationMS
+		existing.OutputTail = payload.OutputTail
+		existing.Error = payload.Error
+		existing.FinishedAt = payload.FinishedAt
+		f.state.CronFirings[existing.ID] = existing
+
+		// Bounded history: gather this job's terminal firings, oldest-first
+		// by ScheduledAt, and delete the overflow beyond maxCronHistory in
+		// this same Apply pass — the first bounded/pruned history pattern
+		// in this FSM, since unbounded growth here would make every
+		// snapshot bigger and slower to marshal/unmarshal.
+		var terminal []types.CronFiring
+		for _, fr := range f.state.CronFirings {
+			if fr.JobID != existing.JobID {
+				continue
+			}
+			switch fr.Status {
+			case types.FiringSucceeded, types.FiringFailed, types.FiringLost:
+				terminal = append(terminal, fr)
+			}
+		}
+		if len(terminal) > maxCronHistory {
+			sort.Slice(terminal, func(i, j int) bool {
+				return terminal[i].ScheduledAt.Before(terminal[j].ScheduledAt)
+			})
+			for _, victim := range terminal[:len(terminal)-maxCronHistory] {
+				delete(f.state.CronFirings, victim.ID)
+			}
+		}
 	}
 	return nil
 }

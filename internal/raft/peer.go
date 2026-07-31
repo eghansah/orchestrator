@@ -222,6 +222,35 @@ func (p *Peer) SetOpenBaoConfig(cfg types.OpenBaoConfig) error {
 	return p.apply(cmdSetOpenBaoConfig, cfg)
 }
 
+// ApplyCronJob writes a cron job definition into the Raft log (also used to
+// pause/resume, via a read-modify-write of the Paused field).
+func (p *Peer) ApplyCronJob(job types.CronJobSpec) error {
+	return p.apply(cmdApplyCronJob, job)
+}
+
+// RemoveCronJob removes a cron job from the Raft log.
+func (p *Peer) RemoveCronJob(id string) error {
+	return p.apply(cmdRemoveCronJob, id)
+}
+
+// ClaimCronFiring records a new attempt to run a cron job at a specific
+// scheduled time. Rejected by the FSM if a Claimed/Running/Succeeded firing
+// already exists for the same (JobID, ScheduledAt).
+func (p *Peer) ClaimCronFiring(f types.CronFiring) error {
+	return p.apply(cmdClaimCronFiring, f)
+}
+
+// MarkCronFiringRunning transitions a claimed firing to Running.
+func (p *Peer) MarkCronFiringRunning(firingID string, startedAt time.Time) error {
+	return p.apply(cmdMarkCronFiringRunning, types.CronFiring{ID: firingID, StartedAt: startedAt})
+}
+
+// ApplyCronFiringResult records a firing's terminal outcome and triggers
+// per-job history pruning.
+func (p *Peer) ApplyCronFiringResult(result types.CronFiring) error {
+	return p.apply(cmdApplyCronFiringResult, result)
+}
+
 // ApplyTrustedCA writes a trusted CA certificate into the Raft log.
 func (p *Peer) ApplyTrustedCA(ca types.TrustedCA) error {
 	return p.apply(cmdApplyTrustedCA, ca)

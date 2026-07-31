@@ -460,6 +460,10 @@ func main() {
 
 	go control.NewReconciler(ctrl, ag).Run(ctx)
 
+	cronSched := control.NewCronScheduler(ctrl)
+	ctrl.SetCronScheduler(cronSched)
+	go cronSched.Run(ctx)
+
 	// Once we are leader, register this node in the cluster state.
 	go selfRegisterLoop(ctx, peer, cfg.nodeID, cfg.grpcAddr, cfg.dataAddr, ownCertDER, meshPubKey, meshEndpoint)
 

@@ -70,6 +70,25 @@ service ControlService {
   // ListConfigValues returns all config values, including their plaintext values.
   rpc ListConfigValues(ListConfigValuesRequest) returns (ListConfigValuesResponse);
 
+  // CreateCronJob stores a new scheduled cron job in Raft state.
+  rpc CreateCronJob(CreateCronJobRequest) returns (CreateCronJobResponse);
+
+  // DeleteCronJob removes a cron job from Raft state.
+  rpc DeleteCronJob(DeleteCronJobRequest) returns (DeleteCronJobResponse);
+
+  // ListCronJobs returns all cron job definitions.
+  rpc ListCronJobs(ListCronJobsRequest) returns (ListCronJobsResponse);
+
+  // SetCronJobPaused pauses or resumes a cron job's scheduling.
+  rpc SetCronJobPaused(SetCronJobPausedRequest) returns (SetCronJobPausedResponse);
+
+  // RunCronJobNow claims and executes a cron job immediately, outside its
+  // regular schedule.
+  rpc RunCronJobNow(RunCronJobNowRequest) returns (RunCronJobNowResponse);
+
+  // ListCronFirings returns the bounded firing history for one cron job.
+  rpc ListCronFirings(ListCronFiringsRequest) returns (ListCronFiringsResponse);
+
   // SetOpenBaoConfig stores the OpenBao connection configuration in cluster state.
   rpc SetOpenBaoConfig(SetOpenBaoConfigRequest) returns (SetOpenBaoConfigResponse);
 
@@ -315,6 +334,67 @@ message ListConfigValuesRequest {}
 
 message ListConfigValuesResponse {
   repeated ConfigValue config_values = 1; // includes plaintext values
+}
+
+message CreateCronJobRequest {
+  string name                 = 1;
+  string schedule              = 2; // standard 5-field cron expression
+  string image                 = 3;
+  repeated string command     = 4;
+  repeated string env          = 5;
+  repeated string networks    = 6;
+  bool insecure_registry      = 7;
+  int64 timeout_seconds       = 8;
+  DeliveryTag delivery_tag     = 9;
+}
+
+message CreateCronJobResponse {
+  string job_id  = 1;
+  bool   accepted = 2;
+  string reason   = 3;
+}
+
+message DeleteCronJobRequest {
+  string job_id = 1;
+}
+
+message DeleteCronJobResponse {
+  bool   accepted = 1;
+  string reason   = 2;
+}
+
+message ListCronJobsRequest {}
+
+message ListCronJobsResponse {
+  repeated CronJobSpec jobs = 1;
+}
+
+message SetCronJobPausedRequest {
+  string job_id = 1;
+  bool   paused = 2;
+}
+
+message SetCronJobPausedResponse {
+  bool   accepted = 1;
+  string reason   = 2;
+}
+
+message RunCronJobNowRequest {
+  string job_id = 1;
+}
+
+message RunCronJobNowResponse {
+  string firing_id = 1;
+  bool   accepted  = 2;
+  string reason    = 3;
+}
+
+message ListCronFiringsRequest {
+  string job_id = 1;
+}
+
+message ListCronFiringsResponse {
+  repeated CronFiring firings = 1;
 }
 
 message RunNetworkTroubleshootRequest {

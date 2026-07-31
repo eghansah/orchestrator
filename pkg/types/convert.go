@@ -200,6 +200,152 @@ func ConfigValueFromProto(pc *gen.ConfigValue) ConfigValue {
 	}
 }
 
+func deliveryTagToProto(d DeliveryTag) gen.DeliveryTag {
+	switch d {
+	case AtLeastOnce:
+		return gen.DeliveryTag_AT_LEAST_ONCE
+	case AtMostOnce:
+		return gen.DeliveryTag_AT_MOST_ONCE
+	default:
+		return gen.DeliveryTag_DELIVERY_TAG_UNSPECIFIED
+	}
+}
+
+func deliveryTagFromProto(d gen.DeliveryTag) DeliveryTag {
+	switch d {
+	case gen.DeliveryTag_AT_LEAST_ONCE:
+		return AtLeastOnce
+	case gen.DeliveryTag_AT_MOST_ONCE:
+		return AtMostOnce
+	default:
+		return DeliveryUnspecified
+	}
+}
+
+func firingStatusToProto(s FiringStatus) gen.FiringStatus {
+	switch s {
+	case FiringClaimed:
+		return gen.FiringStatus_FIRING_CLAIMED
+	case FiringRunning:
+		return gen.FiringStatus_FIRING_RUNNING
+	case FiringSucceeded:
+		return gen.FiringStatus_FIRING_SUCCEEDED
+	case FiringFailed:
+		return gen.FiringStatus_FIRING_FAILED
+	case FiringLost:
+		return gen.FiringStatus_FIRING_LOST
+	default:
+		return gen.FiringStatus_FIRING_STATUS_UNSPECIFIED
+	}
+}
+
+func firingStatusFromProto(s gen.FiringStatus) FiringStatus {
+	switch s {
+	case gen.FiringStatus_FIRING_CLAIMED:
+		return FiringClaimed
+	case gen.FiringStatus_FIRING_RUNNING:
+		return FiringRunning
+	case gen.FiringStatus_FIRING_SUCCEEDED:
+		return FiringSucceeded
+	case gen.FiringStatus_FIRING_FAILED:
+		return FiringFailed
+	case gen.FiringStatus_FIRING_LOST:
+		return FiringLost
+	default:
+		return FiringStatusUnspecified
+	}
+}
+
+func CronJobSpecToProto(j CronJobSpec) *gen.CronJobSpec {
+	return &gen.CronJobSpec{
+		Id:               j.ID,
+		Name:             j.Name,
+		Schedule:         j.Schedule,
+		Image:            j.Image,
+		Command:          j.Command,
+		Env:              j.Env,
+		Networks:         j.Networks,
+		InsecureRegistry: j.InsecureRegistry,
+		TimeoutSeconds:   int64(j.Timeout.Seconds()),
+		DeliveryTag:      deliveryTagToProto(j.DeliveryTag),
+		Paused:           j.Paused,
+		CreatedAt:        j.CreatedAt.Unix(),
+		UpdatedAt:        j.UpdatedAt.Unix(),
+	}
+}
+
+func CronJobSpecFromProto(pj *gen.CronJobSpec) CronJobSpec {
+	return CronJobSpec{
+		ID:               pj.Id,
+		Name:             pj.Name,
+		Schedule:         pj.Schedule,
+		Image:            pj.Image,
+		Command:          pj.Command,
+		Env:              pj.Env,
+		Networks:         pj.Networks,
+		InsecureRegistry: pj.InsecureRegistry,
+		Timeout:          time.Duration(pj.TimeoutSeconds) * time.Second,
+		DeliveryTag:      deliveryTagFromProto(pj.DeliveryTag),
+		Paused:           pj.Paused,
+		CreatedAt:        time.Unix(pj.CreatedAt, 0),
+		UpdatedAt:        time.Unix(pj.UpdatedAt, 0),
+	}
+}
+
+func CronFiringToProto(f CronFiring) *gen.CronFiring {
+	return &gen.CronFiring{
+		Id:          f.ID,
+		JobId:       f.JobID,
+		NodeId:      f.NodeID,
+		ScheduledAt: f.ScheduledAt.Unix(),
+		Status:      firingStatusToProto(f.Status),
+		Attempt:     int32(f.Attempt),
+		ClaimedAt:   f.ClaimedAt.Unix(),
+		StartedAt:   unixOrZero(f.StartedAt),
+		FinishedAt:  unixOrZero(f.FinishedAt),
+		ExitCode:    f.ExitCode,
+		DurationMs:  f.DurationMS,
+		OutputTail:  f.OutputTail,
+		Error:       f.Error,
+	}
+}
+
+func CronFiringFromProto(pf *gen.CronFiring) CronFiring {
+	return CronFiring{
+		ID:          pf.Id,
+		JobID:       pf.JobId,
+		NodeID:      pf.NodeId,
+		ScheduledAt: time.Unix(pf.ScheduledAt, 0),
+		Status:      firingStatusFromProto(pf.Status),
+		Attempt:     int(pf.Attempt),
+		ClaimedAt:   time.Unix(pf.ClaimedAt, 0),
+		StartedAt:   zeroOrUnix(pf.StartedAt),
+		FinishedAt:  zeroOrUnix(pf.FinishedAt),
+		ExitCode:    pf.ExitCode,
+		DurationMS:  pf.DurationMs,
+		OutputTail:  pf.OutputTail,
+		Error:       pf.Error,
+	}
+}
+
+// unixOrZero/zeroOrUnix round-trip a time.Time that may legitimately be the
+// zero value (StartedAt/FinishedAt before a firing reaches that stage)
+// through an int64 without turning the zero value into 1970-01-01 in proto
+// form, since 0 is reserved to mean "not set yet" for these two fields.
+func unixOrZero(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.Unix()
+}
+
+func zeroOrUnix(sec int64) time.Time {
+	if sec == 0 {
+		return time.Time{}
+	}
+	return time.Unix(sec, 0)
+}
+
 func OpenBaoConfigToProto(c OpenBaoConfig) *gen.OpenBaoConfig {
 	return &gen.OpenBaoConfig{
 		Address:            c.Address,

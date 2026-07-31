@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -770,6 +771,112 @@ func buildRunEphemeralArgs(image string, networks []string, args []string) []str
 	}
 	runArgs = append(runArgs, image)
 	return append(runArgs, args...)
+}
+
+// maxCronOutputTailBytes bounds how much combined stdout+stderr a cron
+// firing's output tail keeps — enough to see what went wrong without
+// growing Raft state (the tail is stored in a CronFiring record) unbounded.
+const maxCronOutputTailBytes = 4096
+
+// RunCronJob runs `nerdctl run --rm` for one cron firing and captures the
+// exit code plus a bounded combined stdout+stderr tail. Nothing else in
+// this codebase captures exit codes today — run/runStdout/exec only ever
+// return a wrapped error — so this manages its own exec.Cmd rather than
+// going through those helpers, to get the exit code and output back as
+// separate, structured values instead of parsing them out of an error
+// string. Registry CA/insecure handling mirrors RunContainer rather than
+// doing a separate explicit Pull step first: `nerdctl run` auto-pulls, the
+// same way RunContainer already relies on.
+func (c *Client) RunCronJob(ctx context.Context, firingID, image string, command, env, networks []string, insecureRegistry bool, registryCABundle string, timeout time.Duration) (exitCode int32, outputTail string, durationMS int64, timedOut bool, err error) {
+	if verr := validateName(firingID); verr != nil {
+		return -1, "", 0, false, verr
+	}
+	for _, n := range networks {
+		if verr := validateName(n); verr != nil {
+			return -1, "", 0, false, verr
+		}
+	}
+
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	insecure := insecureRegistry || isLocalhostImage(image)
+	hostsDir := ""
+	if host := registryHost(image); host != "" {
+		if dir, cerr := c.materializeRegistryCA([]string{host}, registryCABundle); cerr == nil {
+			hostsDir = dir
+		} else {
+			slog.Error("nerdctl: materialize registry CA failed", "host", host, "err", cerr)
+		}
+	}
+
+	runArgs := buildCronRunArgs(firingID, image, command, env, networks)
+	global := []string{"--namespace", c.namespace}
+	if c.address != "" {
+		global = append(global, "--address", c.address)
+	}
+	if insecure {
+		global = append(global, "--insecure-registry")
+	}
+	if hostsDir != "" {
+		global = append(global, "--hosts-dir", hostsDir+","+defaultHostsDirs())
+	}
+	full := append(global, runArgs...)
+
+	cmd := exec.CommandContext(runCtx, c.binary, full...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if c.address != "" {
+		cmd.Env = append(os.Environ(), "CONTAINERD_ADDRESS="+c.address)
+	}
+	var buf bytes.Buffer
+	cmd.Stdout = &buf
+	cmd.Stderr = &buf
+
+	start := time.Now()
+	runErr := cmd.Run()
+	durationMS = time.Since(start).Milliseconds()
+	outputTail = tailString(buf.String(), maxCronOutputTailBytes)
+
+	if runCtx.Err() == context.DeadlineExceeded {
+		return -1, outputTail, durationMS, true, nil
+	}
+	if runErr == nil {
+		return 0, outputTail, durationMS, false, nil
+	}
+	var exitErr *exec.ExitError
+	if errors.As(runErr, &exitErr) {
+		return int32(exitErr.ExitCode()), outputTail, durationMS, false, nil
+	}
+	return -1, outputTail, durationMS, false, fmt.Errorf("run cron job: %w: %s", runErr, strings.TrimSpace(buf.String()))
+}
+
+// buildCronRunArgs assembles the `nerdctl run --rm` argument list for
+// RunCronJob. Pure (no exec) so it can be unit-tested, same shape as
+// buildRunEphemeralArgs.
+func buildCronRunArgs(firingID, image string, command, env, networks []string) []string {
+	// -q suppresses nerdctl's own pull-progress output (progress bars,
+	// escape codes) from the combined stdout+stderr capture — otherwise a
+	// cold pull's progress noise can push a real error message out of the
+	// bounded output tail. The image still auto-pulls; only the pull
+	// *output* is silenced, confirmed live against a real nerdctl.
+	args := []string{"run", "--rm", "-q", "--name", "cron-" + firingID}
+	for _, n := range networks {
+		args = append(args, "--network", n)
+	}
+	for _, e := range env {
+		args = append(args, "--env", e)
+	}
+	args = append(args, image)
+	return append(args, command...)
+}
+
+// tailString returns the last n bytes of s, unchanged if s is already
+// within that bound.
+func tailString(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[len(s)-n:]
 }
 
 // containerInfo matches the per-line JSON from `nerdctl ps --format '{{json .}}'`.
