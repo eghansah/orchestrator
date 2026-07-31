@@ -26,6 +26,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/robfig/cron/v3"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -214,6 +215,12 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/config-values", a(s.handleCreateConfigValue))
 	mux.Handle("POST /api/config-values/{id}/update", a(s.handleUpdateConfigValue))
 	mux.Handle("POST /api/config-values/{id}/delete", a(s.handleDeleteConfigValue))
+	mux.Handle("GET /api/cron", a(s.handleListCronJobs))
+	mux.Handle("POST /api/cron", a(s.handleCreateCronJob))
+	mux.Handle("POST /api/cron/{id}/delete", a(s.handleDeleteCronJob))
+	mux.Handle("POST /api/cron/{id}/pause", a(s.handleSetCronJobPaused))
+	mux.Handle("POST /api/cron/{id}/run-now", a(s.handleRunCronJobNow))
+	mux.Handle("GET /api/cron/{id}/firings", a(s.handleListCronFirings))
 	mux.Handle("GET /api/openbao/status", a(s.handleOpenBaoStatus))
 	mux.Handle("POST /api/openbao/config", a(s.handleSetOpenBaoConfig))
 	mux.Handle("GET /api/openbao/seal-status", a(s.handleBaoSealStatus))
@@ -2887,6 +2894,206 @@ func (s *Server) handleDeleteConfigValue(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, map[string]bool{"accepted": true})
+}
+
+// ── Cron job API handlers ────────────────────────────────────────────────────
+// Thin wrappers over the ControlService methods on s.ctrl — those hold all
+// the business logic (validation, leader gating, the RunCronJobNow
+// claim/execute sequence), so it's implemented once and serves both ctl
+// (real gRPC) and these REST handlers (in-process calls to the same Server).
+
+// cronJobJSON mirrors gen.CronJobSpec but with human-readable string enums
+// (raw proto enums serialize as bare integers via encoding/json, which is
+// what every other enum in this API deliberately avoids — see
+// nodeStatusString) plus a server-computed NextRunAt, so the web UI doesn't
+// need to duplicate cron-parsing logic in TypeScript.
+type cronJobJSON struct {
+	ID               string   `json:"id"`
+	Name             string   `json:"name"`
+	Schedule         string   `json:"schedule"`
+	Image            string   `json:"image"`
+	Command          []string `json:"command"`
+	Env              []string `json:"env"`
+	Networks         []string `json:"networks"`
+	InsecureRegistry bool     `json:"insecure_registry"`
+	TimeoutSeconds   int64    `json:"timeout_seconds"`
+	DeliveryTag      string   `json:"delivery_tag"` // "at_least_once" | "at_most_once"
+	Paused           bool     `json:"paused"`
+	CreatedAt        int64    `json:"created_at"`
+	UpdatedAt        int64    `json:"updated_at"`
+	NextRunAt        int64    `json:"next_run_at,omitempty"` // 0 if paused or unparseable
+}
+
+func cronDeliveryTagString(d gen.DeliveryTag) string {
+	if d == gen.DeliveryTag_AT_MOST_ONCE {
+		return "at_most_once"
+	}
+	return "at_least_once"
+}
+
+func cronFiringStatusString(s gen.FiringStatus) string {
+	switch s {
+	case gen.FiringStatus_FIRING_CLAIMED:
+		return "claimed"
+	case gen.FiringStatus_FIRING_RUNNING:
+		return "running"
+	case gen.FiringStatus_FIRING_SUCCEEDED:
+		return "succeeded"
+	case gen.FiringStatus_FIRING_FAILED:
+		return "failed"
+	case gen.FiringStatus_FIRING_LOST:
+		return "lost"
+	default:
+		return "unknown"
+	}
+}
+
+func cronJobToJSON(job *gen.CronJobSpec) cronJobJSON {
+	out := cronJobJSON{
+		ID: job.Id, Name: job.Name, Schedule: job.Schedule, Image: job.Image,
+		Command: job.Command, Env: job.Env, Networks: job.Networks,
+		InsecureRegistry: job.InsecureRegistry, TimeoutSeconds: job.TimeoutSeconds,
+		DeliveryTag: cronDeliveryTagString(job.DeliveryTag), Paused: job.Paused,
+		CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt,
+	}
+	if !job.Paused {
+		if sched, err := cron.ParseStandard(job.Schedule); err == nil {
+			out.NextRunAt = sched.Next(time.Now()).Unix()
+		}
+	}
+	return out
+}
+
+func cronFiringToJSON(fr *gen.CronFiring) cronFiringJSON {
+	return cronFiringJSON{
+		ID: fr.Id, JobID: fr.JobId, NodeID: fr.NodeId, ScheduledAt: fr.ScheduledAt,
+		Status: cronFiringStatusString(fr.Status), Attempt: fr.Attempt,
+		ClaimedAt: fr.ClaimedAt, StartedAt: fr.StartedAt, FinishedAt: fr.FinishedAt,
+		ExitCode: fr.ExitCode, DurationMS: fr.DurationMs,
+		OutputTail: fr.OutputTail, Error: fr.Error,
+	}
+}
+
+type cronFiringJSON struct {
+	ID          string `json:"id"`
+	JobID       string `json:"job_id"`
+	NodeID      string `json:"node_id"`
+	ScheduledAt int64  `json:"scheduled_at"`
+	Status      string `json:"status"` // "claimed" | "running" | "succeeded" | "failed" | "lost"
+	Attempt     int32  `json:"attempt"`
+	ClaimedAt   int64  `json:"claimed_at"`
+	StartedAt   int64  `json:"started_at"`
+	FinishedAt  int64  `json:"finished_at"`
+	ExitCode    int32  `json:"exit_code"`
+	DurationMS  int64  `json:"duration_ms"`
+	OutputTail  string `json:"output_tail"`
+	Error       string `json:"error"`
+}
+
+func (s *Server) handleListCronJobs(w http.ResponseWriter, r *http.Request) {
+	resp, err := s.ctrl.ListCronJobs(r.Context(), &gen.ListCronJobsRequest{})
+	if err != nil {
+		st, _ := status.FromError(err)
+		writeError(w, grpcHTTPStatus(st.Code()), st.Message())
+		return
+	}
+	out := make([]cronJobJSON, 0, len(resp.Jobs))
+	for _, job := range resp.Jobs {
+		out = append(out, cronJobToJSON(job))
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	writeJSON(w, out)
+}
+
+func (s *Server) handleCreateCronJob(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name             string   `json:"name"`
+		Schedule         string   `json:"schedule"`
+		Image            string   `json:"image"`
+		Command          []string `json:"command"`
+		Env              []string `json:"env"`
+		Networks         []string `json:"networks"`
+		InsecureRegistry bool     `json:"insecure_registry"`
+		TimeoutSeconds   int64    `json:"timeout_seconds"`
+		DeliveryTag      string   `json:"delivery_tag"` // "at_least_once" | "at_most_once"
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	deliveryTag := gen.DeliveryTag_AT_LEAST_ONCE
+	if req.DeliveryTag == "at_most_once" {
+		deliveryTag = gen.DeliveryTag_AT_MOST_ONCE
+	}
+	resp, err := s.ctrl.CreateCronJob(r.Context(), &gen.CreateCronJobRequest{
+		Name:             req.Name,
+		Schedule:         req.Schedule,
+		Image:            req.Image,
+		Command:          req.Command,
+		Env:              req.Env,
+		Networks:         req.Networks,
+		InsecureRegistry: req.InsecureRegistry,
+		TimeoutSeconds:   req.TimeoutSeconds,
+		DeliveryTag:      deliveryTag,
+	})
+	if err != nil {
+		st, _ := status.FromError(err)
+		writeError(w, grpcHTTPStatus(st.Code()), st.Message())
+		return
+	}
+	writeJSON(w, resp)
+}
+
+func (s *Server) handleDeleteCronJob(w http.ResponseWriter, r *http.Request) {
+	resp, err := s.ctrl.DeleteCronJob(r.Context(), &gen.DeleteCronJobRequest{JobId: r.PathValue("id")})
+	if err != nil {
+		st, _ := status.FromError(err)
+		writeError(w, grpcHTTPStatus(st.Code()), st.Message())
+		return
+	}
+	writeJSON(w, resp)
+}
+
+func (s *Server) handleSetCronJobPaused(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Paused bool `json:"paused"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	resp, err := s.ctrl.SetCronJobPaused(r.Context(), &gen.SetCronJobPausedRequest{JobId: r.PathValue("id"), Paused: req.Paused})
+	if err != nil {
+		st, _ := status.FromError(err)
+		writeError(w, grpcHTTPStatus(st.Code()), st.Message())
+		return
+	}
+	writeJSON(w, resp)
+}
+
+func (s *Server) handleRunCronJobNow(w http.ResponseWriter, r *http.Request) {
+	resp, err := s.ctrl.RunCronJobNow(r.Context(), &gen.RunCronJobNowRequest{JobId: r.PathValue("id")})
+	if err != nil {
+		st, _ := status.FromError(err)
+		writeError(w, grpcHTTPStatus(st.Code()), st.Message())
+		return
+	}
+	writeJSON(w, resp)
+}
+
+func (s *Server) handleListCronFirings(w http.ResponseWriter, r *http.Request) {
+	resp, err := s.ctrl.ListCronFirings(r.Context(), &gen.ListCronFiringsRequest{JobId: r.PathValue("id")})
+	if err != nil {
+		st, _ := status.FromError(err)
+		writeError(w, grpcHTTPStatus(st.Code()), st.Message())
+		return
+	}
+	out := make([]cronFiringJSON, 0, len(resp.Firings))
+	for _, fr := range resp.Firings {
+		out = append(out, cronFiringToJSON(fr))
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ScheduledAt > out[j].ScheduledAt }) // most recent first
+	writeJSON(w, out)
 }
 
 // ── OpenBao API handlers ───────────────────────────────────────────────────────

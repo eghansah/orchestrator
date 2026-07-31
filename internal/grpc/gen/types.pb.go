@@ -21,6 +21,113 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type DeliveryTag int32
+
+const (
+	DeliveryTag_DELIVERY_TAG_UNSPECIFIED DeliveryTag = 0
+	DeliveryTag_AT_LEAST_ONCE            DeliveryTag = 1
+	DeliveryTag_AT_MOST_ONCE             DeliveryTag = 2
+)
+
+// Enum value maps for DeliveryTag.
+var (
+	DeliveryTag_name = map[int32]string{
+		0: "DELIVERY_TAG_UNSPECIFIED",
+		1: "AT_LEAST_ONCE",
+		2: "AT_MOST_ONCE",
+	}
+	DeliveryTag_value = map[string]int32{
+		"DELIVERY_TAG_UNSPECIFIED": 0,
+		"AT_LEAST_ONCE":            1,
+		"AT_MOST_ONCE":             2,
+	}
+)
+
+func (x DeliveryTag) Enum() *DeliveryTag {
+	p := new(DeliveryTag)
+	*p = x
+	return p
+}
+
+func (x DeliveryTag) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (DeliveryTag) Descriptor() protoreflect.EnumDescriptor {
+	return file_types_proto_enumTypes[0].Descriptor()
+}
+
+func (DeliveryTag) Type() protoreflect.EnumType {
+	return &file_types_proto_enumTypes[0]
+}
+
+func (x DeliveryTag) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use DeliveryTag.Descriptor instead.
+func (DeliveryTag) EnumDescriptor() ([]byte, []int) {
+	return file_types_proto_rawDescGZIP(), []int{0}
+}
+
+type FiringStatus int32
+
+const (
+	FiringStatus_FIRING_STATUS_UNSPECIFIED FiringStatus = 0
+	FiringStatus_FIRING_CLAIMED            FiringStatus = 1
+	FiringStatus_FIRING_RUNNING            FiringStatus = 2
+	FiringStatus_FIRING_SUCCEEDED          FiringStatus = 3
+	FiringStatus_FIRING_FAILED             FiringStatus = 4
+	FiringStatus_FIRING_LOST               FiringStatus = 5
+)
+
+// Enum value maps for FiringStatus.
+var (
+	FiringStatus_name = map[int32]string{
+		0: "FIRING_STATUS_UNSPECIFIED",
+		1: "FIRING_CLAIMED",
+		2: "FIRING_RUNNING",
+		3: "FIRING_SUCCEEDED",
+		4: "FIRING_FAILED",
+		5: "FIRING_LOST",
+	}
+	FiringStatus_value = map[string]int32{
+		"FIRING_STATUS_UNSPECIFIED": 0,
+		"FIRING_CLAIMED":            1,
+		"FIRING_RUNNING":            2,
+		"FIRING_SUCCEEDED":          3,
+		"FIRING_FAILED":             4,
+		"FIRING_LOST":               5,
+	}
+)
+
+func (x FiringStatus) Enum() *FiringStatus {
+	p := new(FiringStatus)
+	*p = x
+	return p
+}
+
+func (x FiringStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (FiringStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_types_proto_enumTypes[1].Descriptor()
+}
+
+func (FiringStatus) Type() protoreflect.EnumType {
+	return &file_types_proto_enumTypes[1]
+}
+
+func (x FiringStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use FiringStatus.Descriptor instead.
+func (FiringStatus) EnumDescriptor() ([]byte, []int) {
+	return file_types_proto_rawDescGZIP(), []int{1}
+}
+
 type WorkloadPhase int32
 
 const (
@@ -63,11 +170,11 @@ func (x WorkloadPhase) String() string {
 }
 
 func (WorkloadPhase) Descriptor() protoreflect.EnumDescriptor {
-	return file_types_proto_enumTypes[0].Descriptor()
+	return file_types_proto_enumTypes[2].Descriptor()
 }
 
 func (WorkloadPhase) Type() protoreflect.EnumType {
-	return &file_types_proto_enumTypes[0]
+	return &file_types_proto_enumTypes[2]
 }
 
 func (x WorkloadPhase) Number() protoreflect.EnumNumber {
@@ -76,7 +183,7 @@ func (x WorkloadPhase) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use WorkloadPhase.Descriptor instead.
 func (WorkloadPhase) EnumDescriptor() ([]byte, []int) {
-	return file_types_proto_rawDescGZIP(), []int{0}
+	return file_types_proto_rawDescGZIP(), []int{2}
 }
 
 type NodeStatus int32
@@ -115,11 +222,11 @@ func (x NodeStatus) String() string {
 }
 
 func (NodeStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_types_proto_enumTypes[1].Descriptor()
+	return file_types_proto_enumTypes[3].Descriptor()
 }
 
 func (NodeStatus) Type() protoreflect.EnumType {
-	return &file_types_proto_enumTypes[1]
+	return &file_types_proto_enumTypes[3]
 }
 
 func (x NodeStatus) Number() protoreflect.EnumNumber {
@@ -128,7 +235,7 @@ func (x NodeStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use NodeStatus.Descriptor instead.
 func (NodeStatus) EnumDescriptor() ([]byte, []int) {
-	return file_types_proto_rawDescGZIP(), []int{1}
+	return file_types_proto_rawDescGZIP(), []int{3}
 }
 
 type ContainerSpec struct {
@@ -654,6 +761,286 @@ func (x *ConfigValue) GetUpdatedAt() int64 {
 	return 0
 }
 
+type CronJobSpec struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Id               string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name             string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`         // unique cluster-wide label
+	Schedule         string                 `protobuf:"bytes,3,opt,name=schedule,proto3" json:"schedule,omitempty"` // standard 5-field cron expression
+	Image            string                 `protobuf:"bytes,4,opt,name=image,proto3" json:"image,omitempty"`
+	Command          []string               `protobuf:"bytes,5,rep,name=command,proto3" json:"command,omitempty"`
+	Env              []string               `protobuf:"bytes,6,rep,name=env,proto3" json:"env,omitempty"`
+	Networks         []string               `protobuf:"bytes,7,rep,name=networks,proto3" json:"networks,omitempty"`
+	InsecureRegistry bool                   `protobuf:"varint,8,opt,name=insecure_registry,json=insecureRegistry,proto3" json:"insecure_registry,omitempty"`
+	TimeoutSeconds   int64                  `protobuf:"varint,9,opt,name=timeout_seconds,json=timeoutSeconds,proto3" json:"timeout_seconds,omitempty"`
+	DeliveryTag      DeliveryTag            `protobuf:"varint,10,opt,name=delivery_tag,json=deliveryTag,proto3,enum=orchestrator.DeliveryTag" json:"delivery_tag,omitempty"`
+	Paused           bool                   `protobuf:"varint,11,opt,name=paused,proto3" json:"paused,omitempty"`
+	CreatedAt        int64                  `protobuf:"varint,12,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"` // unix seconds
+	UpdatedAt        int64                  `protobuf:"varint,13,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"` // unix seconds
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *CronJobSpec) Reset() {
+	*x = CronJobSpec{}
+	mi := &file_types_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CronJobSpec) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CronJobSpec) ProtoMessage() {}
+
+func (x *CronJobSpec) ProtoReflect() protoreflect.Message {
+	mi := &file_types_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CronJobSpec.ProtoReflect.Descriptor instead.
+func (*CronJobSpec) Descriptor() ([]byte, []int) {
+	return file_types_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *CronJobSpec) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *CronJobSpec) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CronJobSpec) GetSchedule() string {
+	if x != nil {
+		return x.Schedule
+	}
+	return ""
+}
+
+func (x *CronJobSpec) GetImage() string {
+	if x != nil {
+		return x.Image
+	}
+	return ""
+}
+
+func (x *CronJobSpec) GetCommand() []string {
+	if x != nil {
+		return x.Command
+	}
+	return nil
+}
+
+func (x *CronJobSpec) GetEnv() []string {
+	if x != nil {
+		return x.Env
+	}
+	return nil
+}
+
+func (x *CronJobSpec) GetNetworks() []string {
+	if x != nil {
+		return x.Networks
+	}
+	return nil
+}
+
+func (x *CronJobSpec) GetInsecureRegistry() bool {
+	if x != nil {
+		return x.InsecureRegistry
+	}
+	return false
+}
+
+func (x *CronJobSpec) GetTimeoutSeconds() int64 {
+	if x != nil {
+		return x.TimeoutSeconds
+	}
+	return 0
+}
+
+func (x *CronJobSpec) GetDeliveryTag() DeliveryTag {
+	if x != nil {
+		return x.DeliveryTag
+	}
+	return DeliveryTag_DELIVERY_TAG_UNSPECIFIED
+}
+
+func (x *CronJobSpec) GetPaused() bool {
+	if x != nil {
+		return x.Paused
+	}
+	return false
+}
+
+func (x *CronJobSpec) GetCreatedAt() int64 {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return 0
+}
+
+func (x *CronJobSpec) GetUpdatedAt() int64 {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return 0
+}
+
+type CronFiring struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	JobId         string                 `protobuf:"bytes,2,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	NodeId        string                 `protobuf:"bytes,3,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	ScheduledAt   int64                  `protobuf:"varint,4,opt,name=scheduled_at,json=scheduledAt,proto3" json:"scheduled_at,omitempty"` // unix seconds; + job_id is the uniqueness key
+	Status        FiringStatus           `protobuf:"varint,5,opt,name=status,proto3,enum=orchestrator.FiringStatus" json:"status,omitempty"`
+	Attempt       int32                  `protobuf:"varint,6,opt,name=attempt,proto3" json:"attempt,omitempty"`                         // display-only
+	ClaimedAt     int64                  `protobuf:"varint,7,opt,name=claimed_at,json=claimedAt,proto3" json:"claimed_at,omitempty"`    // unix seconds
+	StartedAt     int64                  `protobuf:"varint,8,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`    // unix seconds; 0 = not yet started
+	FinishedAt    int64                  `protobuf:"varint,9,opt,name=finished_at,json=finishedAt,proto3" json:"finished_at,omitempty"` // unix seconds; 0 = not yet finished
+	ExitCode      int32                  `protobuf:"varint,10,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
+	DurationMs    int64                  `protobuf:"varint,11,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	OutputTail    string                 `protobuf:"bytes,12,opt,name=output_tail,json=outputTail,proto3" json:"output_tail,omitempty"` // bounded combined stdout+stderr tail
+	Error         string                 `protobuf:"bytes,13,opt,name=error,proto3" json:"error,omitempty"`                             // dial/RPC/agent-rejection reason
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CronFiring) Reset() {
+	*x = CronFiring{}
+	mi := &file_types_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CronFiring) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CronFiring) ProtoMessage() {}
+
+func (x *CronFiring) ProtoReflect() protoreflect.Message {
+	mi := &file_types_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CronFiring.ProtoReflect.Descriptor instead.
+func (*CronFiring) Descriptor() ([]byte, []int) {
+	return file_types_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *CronFiring) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *CronFiring) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+func (x *CronFiring) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *CronFiring) GetScheduledAt() int64 {
+	if x != nil {
+		return x.ScheduledAt
+	}
+	return 0
+}
+
+func (x *CronFiring) GetStatus() FiringStatus {
+	if x != nil {
+		return x.Status
+	}
+	return FiringStatus_FIRING_STATUS_UNSPECIFIED
+}
+
+func (x *CronFiring) GetAttempt() int32 {
+	if x != nil {
+		return x.Attempt
+	}
+	return 0
+}
+
+func (x *CronFiring) GetClaimedAt() int64 {
+	if x != nil {
+		return x.ClaimedAt
+	}
+	return 0
+}
+
+func (x *CronFiring) GetStartedAt() int64 {
+	if x != nil {
+		return x.StartedAt
+	}
+	return 0
+}
+
+func (x *CronFiring) GetFinishedAt() int64 {
+	if x != nil {
+		return x.FinishedAt
+	}
+	return 0
+}
+
+func (x *CronFiring) GetExitCode() int32 {
+	if x != nil {
+		return x.ExitCode
+	}
+	return 0
+}
+
+func (x *CronFiring) GetDurationMs() int64 {
+	if x != nil {
+		return x.DurationMs
+	}
+	return 0
+}
+
+func (x *CronFiring) GetOutputTail() string {
+	if x != nil {
+		return x.OutputTail
+	}
+	return ""
+}
+
+func (x *CronFiring) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
 // OpenBaoConfig holds connection parameters for the cluster's OpenBao instance.
 // Stored in Raft so all nodes can resolve secrets at placement time.
 // The token is a service token scoped to KV read/write on <mount>/data/orchestrator/*.
@@ -672,7 +1059,7 @@ type OpenBaoConfig struct {
 
 func (x *OpenBaoConfig) Reset() {
 	*x = OpenBaoConfig{}
-	mi := &file_types_proto_msgTypes[6]
+	mi := &file_types_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -684,7 +1071,7 @@ func (x *OpenBaoConfig) String() string {
 func (*OpenBaoConfig) ProtoMessage() {}
 
 func (x *OpenBaoConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_types_proto_msgTypes[6]
+	mi := &file_types_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -697,7 +1084,7 @@ func (x *OpenBaoConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenBaoConfig.ProtoReflect.Descriptor instead.
 func (*OpenBaoConfig) Descriptor() ([]byte, []int) {
-	return file_types_proto_rawDescGZIP(), []int{6}
+	return file_types_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *OpenBaoConfig) GetAddress() string {
@@ -760,7 +1147,7 @@ type PortMapping struct {
 
 func (x *PortMapping) Reset() {
 	*x = PortMapping{}
-	mi := &file_types_proto_msgTypes[7]
+	mi := &file_types_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -772,7 +1159,7 @@ func (x *PortMapping) String() string {
 func (*PortMapping) ProtoMessage() {}
 
 func (x *PortMapping) ProtoReflect() protoreflect.Message {
-	mi := &file_types_proto_msgTypes[7]
+	mi := &file_types_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -785,7 +1172,7 @@ func (x *PortMapping) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PortMapping.ProtoReflect.Descriptor instead.
 func (*PortMapping) Descriptor() ([]byte, []int) {
-	return file_types_proto_rawDescGZIP(), []int{7}
+	return file_types_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *PortMapping) GetHostPort() uint32 {
@@ -822,7 +1209,7 @@ type VolumeMount struct {
 
 func (x *VolumeMount) Reset() {
 	*x = VolumeMount{}
-	mi := &file_types_proto_msgTypes[8]
+	mi := &file_types_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -834,7 +1221,7 @@ func (x *VolumeMount) String() string {
 func (*VolumeMount) ProtoMessage() {}
 
 func (x *VolumeMount) ProtoReflect() protoreflect.Message {
-	mi := &file_types_proto_msgTypes[8]
+	mi := &file_types_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -847,7 +1234,7 @@ func (x *VolumeMount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VolumeMount.ProtoReflect.Descriptor instead.
 func (*VolumeMount) Descriptor() ([]byte, []int) {
-	return file_types_proto_rawDescGZIP(), []int{8}
+	return file_types_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *VolumeMount) GetSource() string {
@@ -897,7 +1284,7 @@ type PortAllocation struct {
 
 func (x *PortAllocation) Reset() {
 	*x = PortAllocation{}
-	mi := &file_types_proto_msgTypes[9]
+	mi := &file_types_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -909,7 +1296,7 @@ func (x *PortAllocation) String() string {
 func (*PortAllocation) ProtoMessage() {}
 
 func (x *PortAllocation) ProtoReflect() protoreflect.Message {
-	mi := &file_types_proto_msgTypes[9]
+	mi := &file_types_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -922,7 +1309,7 @@ func (x *PortAllocation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PortAllocation.ProtoReflect.Descriptor instead.
 func (*PortAllocation) Descriptor() ([]byte, []int) {
-	return file_types_proto_rawDescGZIP(), []int{9}
+	return file_types_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *PortAllocation) GetContainerPort() uint32 {
@@ -967,7 +1354,7 @@ type Workload struct {
 
 func (x *Workload) Reset() {
 	*x = Workload{}
-	mi := &file_types_proto_msgTypes[10]
+	mi := &file_types_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -979,7 +1366,7 @@ func (x *Workload) String() string {
 func (*Workload) ProtoMessage() {}
 
 func (x *Workload) ProtoReflect() protoreflect.Message {
-	mi := &file_types_proto_msgTypes[10]
+	mi := &file_types_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -992,7 +1379,7 @@ func (x *Workload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Workload.ProtoReflect.Descriptor instead.
 func (*Workload) Descriptor() ([]byte, []int) {
-	return file_types_proto_rawDescGZIP(), []int{10}
+	return file_types_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Workload) GetId() string {
@@ -1113,7 +1500,7 @@ type Node struct {
 
 func (x *Node) Reset() {
 	*x = Node{}
-	mi := &file_types_proto_msgTypes[11]
+	mi := &file_types_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1125,7 +1512,7 @@ func (x *Node) String() string {
 func (*Node) ProtoMessage() {}
 
 func (x *Node) ProtoReflect() protoreflect.Message {
-	mi := &file_types_proto_msgTypes[11]
+	mi := &file_types_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1138,7 +1525,7 @@ func (x *Node) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Node.ProtoReflect.Descriptor instead.
 func (*Node) Descriptor() ([]byte, []int) {
-	return file_types_proto_rawDescGZIP(), []int{11}
+	return file_types_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Node) GetNodeId() string {
@@ -1234,7 +1621,7 @@ type IngressRule struct {
 
 func (x *IngressRule) Reset() {
 	*x = IngressRule{}
-	mi := &file_types_proto_msgTypes[12]
+	mi := &file_types_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1246,7 +1633,7 @@ func (x *IngressRule) String() string {
 func (*IngressRule) ProtoMessage() {}
 
 func (x *IngressRule) ProtoReflect() protoreflect.Message {
-	mi := &file_types_proto_msgTypes[12]
+	mi := &file_types_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1259,7 +1646,7 @@ func (x *IngressRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IngressRule.ProtoReflect.Descriptor instead.
 func (*IngressRule) Descriptor() ([]byte, []int) {
-	return file_types_proto_rawDescGZIP(), []int{12}
+	return file_types_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *IngressRule) GetId() string {
@@ -1335,7 +1722,7 @@ type Service struct {
 
 func (x *Service) Reset() {
 	*x = Service{}
-	mi := &file_types_proto_msgTypes[13]
+	mi := &file_types_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1347,7 +1734,7 @@ func (x *Service) String() string {
 func (*Service) ProtoMessage() {}
 
 func (x *Service) ProtoReflect() protoreflect.Message {
-	mi := &file_types_proto_msgTypes[13]
+	mi := &file_types_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1360,7 +1747,7 @@ func (x *Service) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Service.ProtoReflect.Descriptor instead.
 func (*Service) Descriptor() ([]byte, []int) {
-	return file_types_proto_rawDescGZIP(), []int{13}
+	return file_types_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Service) GetId() string {
@@ -1416,7 +1803,7 @@ type NodeResources struct {
 
 func (x *NodeResources) Reset() {
 	*x = NodeResources{}
-	mi := &file_types_proto_msgTypes[14]
+	mi := &file_types_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1428,7 +1815,7 @@ func (x *NodeResources) String() string {
 func (*NodeResources) ProtoMessage() {}
 
 func (x *NodeResources) ProtoReflect() protoreflect.Message {
-	mi := &file_types_proto_msgTypes[14]
+	mi := &file_types_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1441,7 +1828,7 @@ func (x *NodeResources) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeResources.ProtoReflect.Descriptor instead.
 func (*NodeResources) Descriptor() ([]byte, []int) {
-	return file_types_proto_rawDescGZIP(), []int{14}
+	return file_types_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *NodeResources) GetCpuCores() uint32 {
@@ -1474,7 +1861,7 @@ type RemoveWorkloadRequest struct {
 
 func (x *RemoveWorkloadRequest) Reset() {
 	*x = RemoveWorkloadRequest{}
-	mi := &file_types_proto_msgTypes[15]
+	mi := &file_types_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1486,7 +1873,7 @@ func (x *RemoveWorkloadRequest) String() string {
 func (*RemoveWorkloadRequest) ProtoMessage() {}
 
 func (x *RemoveWorkloadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_types_proto_msgTypes[15]
+	mi := &file_types_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1499,7 +1886,7 @@ func (x *RemoveWorkloadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveWorkloadRequest.ProtoReflect.Descriptor instead.
 func (*RemoveWorkloadRequest) Descriptor() ([]byte, []int) {
-	return file_types_proto_rawDescGZIP(), []int{15}
+	return file_types_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *RemoveWorkloadRequest) GetWorkloadId() string {
@@ -1519,7 +1906,7 @@ type RemoveWorkloadResponse struct {
 
 func (x *RemoveWorkloadResponse) Reset() {
 	*x = RemoveWorkloadResponse{}
-	mi := &file_types_proto_msgTypes[16]
+	mi := &file_types_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1531,7 +1918,7 @@ func (x *RemoveWorkloadResponse) String() string {
 func (*RemoveWorkloadResponse) ProtoMessage() {}
 
 func (x *RemoveWorkloadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_types_proto_msgTypes[16]
+	mi := &file_types_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1544,7 +1931,7 @@ func (x *RemoveWorkloadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveWorkloadResponse.ProtoReflect.Descriptor instead.
 func (*RemoveWorkloadResponse) Descriptor() ([]byte, []int) {
-	return file_types_proto_rawDescGZIP(), []int{16}
+	return file_types_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *RemoveWorkloadResponse) GetAccepted() bool {
@@ -1575,7 +1962,7 @@ type ActualContainer struct {
 
 func (x *ActualContainer) Reset() {
 	*x = ActualContainer{}
-	mi := &file_types_proto_msgTypes[17]
+	mi := &file_types_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1587,7 +1974,7 @@ func (x *ActualContainer) String() string {
 func (*ActualContainer) ProtoMessage() {}
 
 func (x *ActualContainer) ProtoReflect() protoreflect.Message {
-	mi := &file_types_proto_msgTypes[17]
+	mi := &file_types_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1600,7 +1987,7 @@ func (x *ActualContainer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActualContainer.ProtoReflect.Descriptor instead.
 func (*ActualContainer) Descriptor() ([]byte, []int) {
-	return file_types_proto_rawDescGZIP(), []int{17}
+	return file_types_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ActualContainer) GetWorkloadId() string {
@@ -1656,7 +2043,7 @@ type ActualStack struct {
 
 func (x *ActualStack) Reset() {
 	*x = ActualStack{}
-	mi := &file_types_proto_msgTypes[18]
+	mi := &file_types_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1668,7 +2055,7 @@ func (x *ActualStack) String() string {
 func (*ActualStack) ProtoMessage() {}
 
 func (x *ActualStack) ProtoReflect() protoreflect.Message {
-	mi := &file_types_proto_msgTypes[18]
+	mi := &file_types_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1681,7 +2068,7 @@ func (x *ActualStack) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActualStack.ProtoReflect.Descriptor instead.
 func (*ActualStack) Descriptor() ([]byte, []int) {
-	return file_types_proto_rawDescGZIP(), []int{18}
+	return file_types_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ActualStack) GetWorkloadId() string {
@@ -1717,7 +2104,7 @@ type ActualWorkloadState struct {
 
 func (x *ActualWorkloadState) Reset() {
 	*x = ActualWorkloadState{}
-	mi := &file_types_proto_msgTypes[19]
+	mi := &file_types_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1729,7 +2116,7 @@ func (x *ActualWorkloadState) String() string {
 func (*ActualWorkloadState) ProtoMessage() {}
 
 func (x *ActualWorkloadState) ProtoReflect() protoreflect.Message {
-	mi := &file_types_proto_msgTypes[19]
+	mi := &file_types_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1742,7 +2129,7 @@ func (x *ActualWorkloadState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActualWorkloadState.ProtoReflect.Descriptor instead.
 func (*ActualWorkloadState) Descriptor() ([]byte, []int) {
-	return file_types_proto_rawDescGZIP(), []int{19}
+	return file_types_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ActualWorkloadState) GetNodeId() string {
@@ -1844,7 +2231,45 @@ const file_types_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\x04 \x01(\x03R\tcreatedAt\x12\x1d\n" +
 	"\n" +
-	"updated_at\x18\x05 \x01(\x03R\tupdatedAt\"\xeb\x01\n" +
+	"updated_at\x18\x05 \x01(\x03R\tupdatedAt\"\x95\x03\n" +
+	"\vCronJobSpec\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
+	"\bschedule\x18\x03 \x01(\tR\bschedule\x12\x14\n" +
+	"\x05image\x18\x04 \x01(\tR\x05image\x12\x18\n" +
+	"\acommand\x18\x05 \x03(\tR\acommand\x12\x10\n" +
+	"\x03env\x18\x06 \x03(\tR\x03env\x12\x1a\n" +
+	"\bnetworks\x18\a \x03(\tR\bnetworks\x12+\n" +
+	"\x11insecure_registry\x18\b \x01(\bR\x10insecureRegistry\x12'\n" +
+	"\x0ftimeout_seconds\x18\t \x01(\x03R\x0etimeoutSeconds\x12<\n" +
+	"\fdelivery_tag\x18\n" +
+	" \x01(\x0e2\x19.orchestrator.DeliveryTagR\vdeliveryTag\x12\x16\n" +
+	"\x06paused\x18\v \x01(\bR\x06paused\x12\x1d\n" +
+	"\n" +
+	"created_at\x18\f \x01(\x03R\tcreatedAt\x12\x1d\n" +
+	"\n" +
+	"updated_at\x18\r \x01(\x03R\tupdatedAt\"\x91\x03\n" +
+	"\n" +
+	"CronFiring\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x15\n" +
+	"\x06job_id\x18\x02 \x01(\tR\x05jobId\x12\x17\n" +
+	"\anode_id\x18\x03 \x01(\tR\x06nodeId\x12!\n" +
+	"\fscheduled_at\x18\x04 \x01(\x03R\vscheduledAt\x122\n" +
+	"\x06status\x18\x05 \x01(\x0e2\x1a.orchestrator.FiringStatusR\x06status\x12\x18\n" +
+	"\aattempt\x18\x06 \x01(\x05R\aattempt\x12\x1d\n" +
+	"\n" +
+	"claimed_at\x18\a \x01(\x03R\tclaimedAt\x12\x1d\n" +
+	"\n" +
+	"started_at\x18\b \x01(\x03R\tstartedAt\x12\x1f\n" +
+	"\vfinished_at\x18\t \x01(\x03R\n" +
+	"finishedAt\x12\x1b\n" +
+	"\texit_code\x18\n" +
+	" \x01(\x05R\bexitCode\x12\x1f\n" +
+	"\vduration_ms\x18\v \x01(\x03R\n" +
+	"durationMs\x12\x1f\n" +
+	"\voutput_tail\x18\f \x01(\tR\n" +
+	"outputTail\x12\x14\n" +
+	"\x05error\x18\r \x01(\tR\x05error\"\xeb\x01\n" +
 	"\rOpenBaoConfig\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x14\n" +
 	"\x05token\x18\x02 \x01(\tR\x05token\x12\x14\n" +
@@ -1952,7 +2377,18 @@ const file_types_proto_rawDesc = "" +
 	"containers\x121\n" +
 	"\x06stacks\x18\x03 \x03(\v2\x19.orchestrator.ActualStackR\x06stacks\x12\x1f\n" +
 	"\vreported_at\x18\x04 \x01(\x03R\n" +
-	"reportedAt*q\n" +
+	"reportedAt*P\n" +
+	"\vDeliveryTag\x12\x1c\n" +
+	"\x18DELIVERY_TAG_UNSPECIFIED\x10\x00\x12\x11\n" +
+	"\rAT_LEAST_ONCE\x10\x01\x12\x10\n" +
+	"\fAT_MOST_ONCE\x10\x02*\x8f\x01\n" +
+	"\fFiringStatus\x12\x1d\n" +
+	"\x19FIRING_STATUS_UNSPECIFIED\x10\x00\x12\x12\n" +
+	"\x0eFIRING_CLAIMED\x10\x01\x12\x12\n" +
+	"\x0eFIRING_RUNNING\x10\x02\x12\x14\n" +
+	"\x10FIRING_SUCCEEDED\x10\x03\x12\x11\n" +
+	"\rFIRING_FAILED\x10\x04\x12\x0f\n" +
+	"\vFIRING_LOST\x10\x05*q\n" +
 	"\rWorkloadPhase\x12\x1e\n" +
 	"\x1aWORKLOAD_PHASE_UNSPECIFIED\x10\x00\x12\v\n" +
 	"\aPENDING\x10\x01\x12\r\n" +
@@ -1980,61 +2416,67 @@ func file_types_proto_rawDescGZIP() []byte {
 	return file_types_proto_rawDescData
 }
 
-var file_types_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_types_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_types_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
+var file_types_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
 var file_types_proto_goTypes = []any{
-	(WorkloadPhase)(0),             // 0: orchestrator.WorkloadPhase
-	(NodeStatus)(0),                // 1: orchestrator.NodeStatus
-	(*ContainerSpec)(nil),          // 2: orchestrator.ContainerSpec
-	(*ComposeStackSpec)(nil),       // 3: orchestrator.ComposeStackSpec
-	(*ComposeSecretMount)(nil),     // 4: orchestrator.ComposeSecretMount
-	(*ResolvedSecretFile)(nil),     // 5: orchestrator.ResolvedSecretFile
-	(*Secret)(nil),                 // 6: orchestrator.Secret
-	(*ConfigValue)(nil),            // 7: orchestrator.ConfigValue
-	(*OpenBaoConfig)(nil),          // 8: orchestrator.OpenBaoConfig
-	(*PortMapping)(nil),            // 9: orchestrator.PortMapping
-	(*VolumeMount)(nil),            // 10: orchestrator.VolumeMount
-	(*PortAllocation)(nil),         // 11: orchestrator.PortAllocation
-	(*Workload)(nil),               // 12: orchestrator.Workload
-	(*Node)(nil),                   // 13: orchestrator.Node
-	(*IngressRule)(nil),            // 14: orchestrator.IngressRule
-	(*Service)(nil),                // 15: orchestrator.Service
-	(*NodeResources)(nil),          // 16: orchestrator.NodeResources
-	(*RemoveWorkloadRequest)(nil),  // 17: orchestrator.RemoveWorkloadRequest
-	(*RemoveWorkloadResponse)(nil), // 18: orchestrator.RemoveWorkloadResponse
-	(*ActualContainer)(nil),        // 19: orchestrator.ActualContainer
-	(*ActualStack)(nil),            // 20: orchestrator.ActualStack
-	(*ActualWorkloadState)(nil),    // 21: orchestrator.ActualWorkloadState
-	nil,                            // 22: orchestrator.ContainerSpec.LabelsEntry
-	nil,                            // 23: orchestrator.ContainerSpec.SecretRefsEntry
-	nil,                            // 24: orchestrator.ContainerSpec.ConfigRefsEntry
-	nil,                            // 25: orchestrator.ComposeStackSpec.SecretRefsEntry
-	nil,                            // 26: orchestrator.ComposeStackSpec.ConfigRefsEntry
+	(DeliveryTag)(0),               // 0: orchestrator.DeliveryTag
+	(FiringStatus)(0),              // 1: orchestrator.FiringStatus
+	(WorkloadPhase)(0),             // 2: orchestrator.WorkloadPhase
+	(NodeStatus)(0),                // 3: orchestrator.NodeStatus
+	(*ContainerSpec)(nil),          // 4: orchestrator.ContainerSpec
+	(*ComposeStackSpec)(nil),       // 5: orchestrator.ComposeStackSpec
+	(*ComposeSecretMount)(nil),     // 6: orchestrator.ComposeSecretMount
+	(*ResolvedSecretFile)(nil),     // 7: orchestrator.ResolvedSecretFile
+	(*Secret)(nil),                 // 8: orchestrator.Secret
+	(*ConfigValue)(nil),            // 9: orchestrator.ConfigValue
+	(*CronJobSpec)(nil),            // 10: orchestrator.CronJobSpec
+	(*CronFiring)(nil),             // 11: orchestrator.CronFiring
+	(*OpenBaoConfig)(nil),          // 12: orchestrator.OpenBaoConfig
+	(*PortMapping)(nil),            // 13: orchestrator.PortMapping
+	(*VolumeMount)(nil),            // 14: orchestrator.VolumeMount
+	(*PortAllocation)(nil),         // 15: orchestrator.PortAllocation
+	(*Workload)(nil),               // 16: orchestrator.Workload
+	(*Node)(nil),                   // 17: orchestrator.Node
+	(*IngressRule)(nil),            // 18: orchestrator.IngressRule
+	(*Service)(nil),                // 19: orchestrator.Service
+	(*NodeResources)(nil),          // 20: orchestrator.NodeResources
+	(*RemoveWorkloadRequest)(nil),  // 21: orchestrator.RemoveWorkloadRequest
+	(*RemoveWorkloadResponse)(nil), // 22: orchestrator.RemoveWorkloadResponse
+	(*ActualContainer)(nil),        // 23: orchestrator.ActualContainer
+	(*ActualStack)(nil),            // 24: orchestrator.ActualStack
+	(*ActualWorkloadState)(nil),    // 25: orchestrator.ActualWorkloadState
+	nil,                            // 26: orchestrator.ContainerSpec.LabelsEntry
+	nil,                            // 27: orchestrator.ContainerSpec.SecretRefsEntry
+	nil,                            // 28: orchestrator.ContainerSpec.ConfigRefsEntry
+	nil,                            // 29: orchestrator.ComposeStackSpec.SecretRefsEntry
+	nil,                            // 30: orchestrator.ComposeStackSpec.ConfigRefsEntry
 }
 var file_types_proto_depIdxs = []int32{
-	9,  // 0: orchestrator.ContainerSpec.ports:type_name -> orchestrator.PortMapping
-	10, // 1: orchestrator.ContainerSpec.volumes:type_name -> orchestrator.VolumeMount
-	22, // 2: orchestrator.ContainerSpec.labels:type_name -> orchestrator.ContainerSpec.LabelsEntry
-	23, // 3: orchestrator.ContainerSpec.secret_refs:type_name -> orchestrator.ContainerSpec.SecretRefsEntry
-	24, // 4: orchestrator.ContainerSpec.config_refs:type_name -> orchestrator.ContainerSpec.ConfigRefsEntry
-	25, // 5: orchestrator.ComposeStackSpec.secret_refs:type_name -> orchestrator.ComposeStackSpec.SecretRefsEntry
-	4,  // 6: orchestrator.ComposeStackSpec.secret_mounts:type_name -> orchestrator.ComposeSecretMount
-	26, // 7: orchestrator.ComposeStackSpec.config_refs:type_name -> orchestrator.ComposeStackSpec.ConfigRefsEntry
-	2,  // 8: orchestrator.Workload.container:type_name -> orchestrator.ContainerSpec
-	3,  // 9: orchestrator.Workload.stack:type_name -> orchestrator.ComposeStackSpec
-	0,  // 10: orchestrator.Workload.phase:type_name -> orchestrator.WorkloadPhase
-	11, // 11: orchestrator.Workload.port_allocations:type_name -> orchestrator.PortAllocation
-	5,  // 12: orchestrator.Workload.resolved_secret_files:type_name -> orchestrator.ResolvedSecretFile
-	1,  // 13: orchestrator.Node.status:type_name -> orchestrator.NodeStatus
-	16, // 14: orchestrator.Node.resources:type_name -> orchestrator.NodeResources
-	19, // 15: orchestrator.ActualStack.services:type_name -> orchestrator.ActualContainer
-	19, // 16: orchestrator.ActualWorkloadState.containers:type_name -> orchestrator.ActualContainer
-	20, // 17: orchestrator.ActualWorkloadState.stacks:type_name -> orchestrator.ActualStack
-	18, // [18:18] is the sub-list for method output_type
-	18, // [18:18] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	13, // 0: orchestrator.ContainerSpec.ports:type_name -> orchestrator.PortMapping
+	14, // 1: orchestrator.ContainerSpec.volumes:type_name -> orchestrator.VolumeMount
+	26, // 2: orchestrator.ContainerSpec.labels:type_name -> orchestrator.ContainerSpec.LabelsEntry
+	27, // 3: orchestrator.ContainerSpec.secret_refs:type_name -> orchestrator.ContainerSpec.SecretRefsEntry
+	28, // 4: orchestrator.ContainerSpec.config_refs:type_name -> orchestrator.ContainerSpec.ConfigRefsEntry
+	29, // 5: orchestrator.ComposeStackSpec.secret_refs:type_name -> orchestrator.ComposeStackSpec.SecretRefsEntry
+	6,  // 6: orchestrator.ComposeStackSpec.secret_mounts:type_name -> orchestrator.ComposeSecretMount
+	30, // 7: orchestrator.ComposeStackSpec.config_refs:type_name -> orchestrator.ComposeStackSpec.ConfigRefsEntry
+	0,  // 8: orchestrator.CronJobSpec.delivery_tag:type_name -> orchestrator.DeliveryTag
+	1,  // 9: orchestrator.CronFiring.status:type_name -> orchestrator.FiringStatus
+	4,  // 10: orchestrator.Workload.container:type_name -> orchestrator.ContainerSpec
+	5,  // 11: orchestrator.Workload.stack:type_name -> orchestrator.ComposeStackSpec
+	2,  // 12: orchestrator.Workload.phase:type_name -> orchestrator.WorkloadPhase
+	15, // 13: orchestrator.Workload.port_allocations:type_name -> orchestrator.PortAllocation
+	7,  // 14: orchestrator.Workload.resolved_secret_files:type_name -> orchestrator.ResolvedSecretFile
+	3,  // 15: orchestrator.Node.status:type_name -> orchestrator.NodeStatus
+	20, // 16: orchestrator.Node.resources:type_name -> orchestrator.NodeResources
+	23, // 17: orchestrator.ActualStack.services:type_name -> orchestrator.ActualContainer
+	23, // 18: orchestrator.ActualWorkloadState.containers:type_name -> orchestrator.ActualContainer
+	24, // 19: orchestrator.ActualWorkloadState.stacks:type_name -> orchestrator.ActualStack
+	20, // [20:20] is the sub-list for method output_type
+	20, // [20:20] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_types_proto_init() }
@@ -2042,7 +2484,7 @@ func file_types_proto_init() {
 	if File_types_proto != nil {
 		return
 	}
-	file_types_proto_msgTypes[10].OneofWrappers = []any{
+	file_types_proto_msgTypes[12].OneofWrappers = []any{
 		(*Workload_Container)(nil),
 		(*Workload_Stack)(nil),
 	}
@@ -2051,8 +2493,8 @@ func file_types_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_types_proto_rawDesc), len(file_types_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   25,
+			NumEnums:      4,
+			NumMessages:   27,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

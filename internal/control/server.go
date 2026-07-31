@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/robfig/cron/v3"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -37,6 +38,20 @@ type Server struct {
 	agent        *agent.Agent
 	dataDir      string // for persisting RunNetworkTroubleshoot's report log
 	nettestImage string // e.g. "127.0.0.1:PORT/nettest:v1.2.3"; empty if not embedded
+
+	// cronScheduler is set post-construction via SetCronScheduler once both
+	// Server and CronScheduler exist (CronScheduler's constructor needs the
+	// Server itself, so it can't be a New() parameter without a circular
+	// dependency). RunCronJobNow uses it to claim+execute outside the
+	// regular schedule.
+	cronScheduler *CronScheduler
+}
+
+// SetCronScheduler wires up the running CronScheduler so RunCronJobNow can
+// reuse its claim/execute path. Must be called once, after both Server and
+// CronScheduler are constructed, before any RunCronJobNow RPCs arrive.
+func (s *Server) SetCronScheduler(cs *CronScheduler) {
+	s.cronScheduler = cs
 }
 
 func New(peer *internraft.Peer, nodeID, grpcAddr string, ownCert tls.Certificate, ag *agent.Agent, dataDir, nettestImage string) *Server {
@@ -765,6 +780,131 @@ func (s *Server) ListConfigValues(_ context.Context, _ *gen.ListConfigValuesRequ
 		values = append(values, types.ConfigValueToProto(cv))
 	}
 	return &gen.ListConfigValuesResponse{ConfigValues: values}, nil
+}
+
+// ── Cron jobs ────────────────────────────────────────────────────────────────
+
+func (s *Server) CreateCronJob(_ context.Context, req *gen.CreateCronJobRequest) (*gen.CreateCronJobResponse, error) {
+	if req.Name == "" {
+		return nil, status.Error(codes.InvalidArgument, "name is required")
+	}
+	if req.Schedule == "" {
+		return nil, status.Error(codes.InvalidArgument, "schedule is required")
+	}
+	if req.Image == "" {
+		return nil, status.Error(codes.InvalidArgument, "image is required")
+	}
+	if req.TimeoutSeconds <= 0 {
+		return nil, status.Error(codes.InvalidArgument, "timeout_seconds must be > 0")
+	}
+	if _, err := cron.ParseStandard(req.Schedule); err != nil {
+		return nil, status.Errorf(codes.InvalidArgument, "invalid cron schedule %q: %v", req.Schedule, err)
+	}
+	if err := s.requireLeader(); err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	job := types.CronJobSpecFromProto(&gen.CronJobSpec{
+		Name:             req.Name,
+		Schedule:         req.Schedule,
+		Image:            req.Image,
+		Command:          req.Command,
+		Env:              req.Env,
+		Networks:         req.Networks,
+		InsecureRegistry: req.InsecureRegistry,
+		TimeoutSeconds:   req.TimeoutSeconds,
+		DeliveryTag:      req.DeliveryTag,
+	})
+	job.ID = newID()
+	job.CreatedAt, job.UpdatedAt = now, now
+	if job.DeliveryTag == types.DeliveryUnspecified {
+		job.DeliveryTag = types.AtLeastOnce
+	}
+	if err := s.peer.ApplyCronJob(job); err != nil {
+		return nil, status.Errorf(codes.Internal, "apply cron job to raft: %v", err)
+	}
+	return &gen.CreateCronJobResponse{JobId: job.ID, Accepted: true}, nil
+}
+
+func (s *Server) DeleteCronJob(_ context.Context, req *gen.DeleteCronJobRequest) (*gen.DeleteCronJobResponse, error) {
+	if req.JobId == "" {
+		return nil, status.Error(codes.InvalidArgument, "job_id is required")
+	}
+	if err := s.requireLeader(); err != nil {
+		return nil, err
+	}
+	state := s.peer.State()
+	if _, ok := state.CronJobs[req.JobId]; !ok {
+		return nil, status.Errorf(codes.NotFound, "cron job %q not found", req.JobId)
+	}
+	if err := s.peer.RemoveCronJob(req.JobId); err != nil {
+		return nil, status.Errorf(codes.Internal, "remove cron job: %v", err)
+	}
+	return &gen.DeleteCronJobResponse{Accepted: true}, nil
+}
+
+func (s *Server) ListCronJobs(_ context.Context, _ *gen.ListCronJobsRequest) (*gen.ListCronJobsResponse, error) {
+	state := s.peer.State()
+	jobs := make([]*gen.CronJobSpec, 0, len(state.CronJobs))
+	for _, job := range state.CronJobs {
+		jobs = append(jobs, types.CronJobSpecToProto(job))
+	}
+	return &gen.ListCronJobsResponse{Jobs: jobs}, nil
+}
+
+func (s *Server) SetCronJobPaused(_ context.Context, req *gen.SetCronJobPausedRequest) (*gen.SetCronJobPausedResponse, error) {
+	if req.JobId == "" {
+		return nil, status.Error(codes.InvalidArgument, "job_id is required")
+	}
+	if err := s.requireLeader(); err != nil {
+		return nil, err
+	}
+	state := s.peer.State()
+	job, ok := state.CronJobs[req.JobId]
+	if !ok {
+		return nil, status.Errorf(codes.NotFound, "cron job %q not found", req.JobId)
+	}
+	job.Paused = req.Paused
+	job.UpdatedAt = time.Now()
+	if err := s.peer.ApplyCronJob(job); err != nil {
+		return nil, status.Errorf(codes.Internal, "apply cron job to raft: %v", err)
+	}
+	return &gen.SetCronJobPausedResponse{Accepted: true}, nil
+}
+
+func (s *Server) RunCronJobNow(ctx context.Context, req *gen.RunCronJobNowRequest) (*gen.RunCronJobNowResponse, error) {
+	if req.JobId == "" {
+		return nil, status.Error(codes.InvalidArgument, "job_id is required")
+	}
+	if err := s.requireLeader(); err != nil {
+		return nil, err
+	}
+	if s.cronScheduler == nil {
+		return nil, status.Error(codes.FailedPrecondition, "cron scheduler not initialized")
+	}
+	job, ok := s.peer.State().CronJobs[req.JobId]
+	if !ok {
+		return nil, status.Errorf(codes.NotFound, "cron job %q not found", req.JobId)
+	}
+	firingID, err := s.cronScheduler.claimAndExecute(ctx, job, time.Now())
+	if err != nil {
+		return &gen.RunCronJobNowResponse{Accepted: false, Reason: err.Error()}, nil
+	}
+	return &gen.RunCronJobNowResponse{FiringId: firingID, Accepted: true}, nil
+}
+
+func (s *Server) ListCronFirings(_ context.Context, req *gen.ListCronFiringsRequest) (*gen.ListCronFiringsResponse, error) {
+	if req.JobId == "" {
+		return nil, status.Error(codes.InvalidArgument, "job_id is required")
+	}
+	state := s.peer.State()
+	firings := make([]*gen.CronFiring, 0)
+	for _, fr := range state.CronFirings {
+		if fr.JobID == req.JobId {
+			firings = append(firings, types.CronFiringToProto(fr))
+		}
+	}
+	return &gen.ListCronFiringsResponse{Firings: firings}, nil
 }
 
 // ── OpenBao configuration ─────────────────────────────────────────────────────

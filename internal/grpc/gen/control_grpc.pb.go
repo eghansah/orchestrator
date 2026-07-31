@@ -39,6 +39,12 @@ const (
 	ControlService_UpdateConfigValue_FullMethodName      = "/orchestrator.ControlService/UpdateConfigValue"
 	ControlService_DeleteConfigValue_FullMethodName      = "/orchestrator.ControlService/DeleteConfigValue"
 	ControlService_ListConfigValues_FullMethodName       = "/orchestrator.ControlService/ListConfigValues"
+	ControlService_CreateCronJob_FullMethodName          = "/orchestrator.ControlService/CreateCronJob"
+	ControlService_DeleteCronJob_FullMethodName          = "/orchestrator.ControlService/DeleteCronJob"
+	ControlService_ListCronJobs_FullMethodName           = "/orchestrator.ControlService/ListCronJobs"
+	ControlService_SetCronJobPaused_FullMethodName       = "/orchestrator.ControlService/SetCronJobPaused"
+	ControlService_RunCronJobNow_FullMethodName          = "/orchestrator.ControlService/RunCronJobNow"
+	ControlService_ListCronFirings_FullMethodName        = "/orchestrator.ControlService/ListCronFirings"
 	ControlService_SetOpenBaoConfig_FullMethodName       = "/orchestrator.ControlService/SetOpenBaoConfig"
 	ControlService_GetOpenBaoStatus_FullMethodName       = "/orchestrator.ControlService/GetOpenBaoStatus"
 	ControlService_GetBaoSealStatus_FullMethodName       = "/orchestrator.ControlService/GetBaoSealStatus"
@@ -94,6 +100,19 @@ type ControlServiceClient interface {
 	DeleteConfigValue(ctx context.Context, in *DeleteConfigValueRequest, opts ...grpc.CallOption) (*DeleteConfigValueResponse, error)
 	// ListConfigValues returns all config values, including their plaintext values.
 	ListConfigValues(ctx context.Context, in *ListConfigValuesRequest, opts ...grpc.CallOption) (*ListConfigValuesResponse, error)
+	// CreateCronJob stores a new scheduled cron job in Raft state.
+	CreateCronJob(ctx context.Context, in *CreateCronJobRequest, opts ...grpc.CallOption) (*CreateCronJobResponse, error)
+	// DeleteCronJob removes a cron job from Raft state.
+	DeleteCronJob(ctx context.Context, in *DeleteCronJobRequest, opts ...grpc.CallOption) (*DeleteCronJobResponse, error)
+	// ListCronJobs returns all cron job definitions.
+	ListCronJobs(ctx context.Context, in *ListCronJobsRequest, opts ...grpc.CallOption) (*ListCronJobsResponse, error)
+	// SetCronJobPaused pauses or resumes a cron job's scheduling.
+	SetCronJobPaused(ctx context.Context, in *SetCronJobPausedRequest, opts ...grpc.CallOption) (*SetCronJobPausedResponse, error)
+	// RunCronJobNow claims and executes a cron job immediately, outside its
+	// regular schedule.
+	RunCronJobNow(ctx context.Context, in *RunCronJobNowRequest, opts ...grpc.CallOption) (*RunCronJobNowResponse, error)
+	// ListCronFirings returns the bounded firing history for one cron job.
+	ListCronFirings(ctx context.Context, in *ListCronFiringsRequest, opts ...grpc.CallOption) (*ListCronFiringsResponse, error)
 	// SetOpenBaoConfig stores the OpenBao connection configuration in cluster state.
 	SetOpenBaoConfig(ctx context.Context, in *SetOpenBaoConfigRequest, opts ...grpc.CallOption) (*SetOpenBaoConfigResponse, error)
 	// GetOpenBaoStatus returns the current configuration and a live connection health check.
@@ -321,6 +340,66 @@ func (c *controlServiceClient) ListConfigValues(ctx context.Context, in *ListCon
 	return out, nil
 }
 
+func (c *controlServiceClient) CreateCronJob(ctx context.Context, in *CreateCronJobRequest, opts ...grpc.CallOption) (*CreateCronJobResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateCronJobResponse)
+	err := c.cc.Invoke(ctx, ControlService_CreateCronJob_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) DeleteCronJob(ctx context.Context, in *DeleteCronJobRequest, opts ...grpc.CallOption) (*DeleteCronJobResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteCronJobResponse)
+	err := c.cc.Invoke(ctx, ControlService_DeleteCronJob_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) ListCronJobs(ctx context.Context, in *ListCronJobsRequest, opts ...grpc.CallOption) (*ListCronJobsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListCronJobsResponse)
+	err := c.cc.Invoke(ctx, ControlService_ListCronJobs_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) SetCronJobPaused(ctx context.Context, in *SetCronJobPausedRequest, opts ...grpc.CallOption) (*SetCronJobPausedResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetCronJobPausedResponse)
+	err := c.cc.Invoke(ctx, ControlService_SetCronJobPaused_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) RunCronJobNow(ctx context.Context, in *RunCronJobNowRequest, opts ...grpc.CallOption) (*RunCronJobNowResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RunCronJobNowResponse)
+	err := c.cc.Invoke(ctx, ControlService_RunCronJobNow_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) ListCronFirings(ctx context.Context, in *ListCronFiringsRequest, opts ...grpc.CallOption) (*ListCronFiringsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListCronFiringsResponse)
+	err := c.cc.Invoke(ctx, ControlService_ListCronFirings_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *controlServiceClient) SetOpenBaoConfig(ctx context.Context, in *SetOpenBaoConfigRequest, opts ...grpc.CallOption) (*SetOpenBaoConfigResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SetOpenBaoConfigResponse)
@@ -419,6 +498,19 @@ type ControlServiceServer interface {
 	DeleteConfigValue(context.Context, *DeleteConfigValueRequest) (*DeleteConfigValueResponse, error)
 	// ListConfigValues returns all config values, including their plaintext values.
 	ListConfigValues(context.Context, *ListConfigValuesRequest) (*ListConfigValuesResponse, error)
+	// CreateCronJob stores a new scheduled cron job in Raft state.
+	CreateCronJob(context.Context, *CreateCronJobRequest) (*CreateCronJobResponse, error)
+	// DeleteCronJob removes a cron job from Raft state.
+	DeleteCronJob(context.Context, *DeleteCronJobRequest) (*DeleteCronJobResponse, error)
+	// ListCronJobs returns all cron job definitions.
+	ListCronJobs(context.Context, *ListCronJobsRequest) (*ListCronJobsResponse, error)
+	// SetCronJobPaused pauses or resumes a cron job's scheduling.
+	SetCronJobPaused(context.Context, *SetCronJobPausedRequest) (*SetCronJobPausedResponse, error)
+	// RunCronJobNow claims and executes a cron job immediately, outside its
+	// regular schedule.
+	RunCronJobNow(context.Context, *RunCronJobNowRequest) (*RunCronJobNowResponse, error)
+	// ListCronFirings returns the bounded firing history for one cron job.
+	ListCronFirings(context.Context, *ListCronFiringsRequest) (*ListCronFiringsResponse, error)
 	// SetOpenBaoConfig stores the OpenBao connection configuration in cluster state.
 	SetOpenBaoConfig(context.Context, *SetOpenBaoConfigRequest) (*SetOpenBaoConfigResponse, error)
 	// GetOpenBaoStatus returns the current configuration and a live connection health check.
@@ -505,6 +597,24 @@ func (UnimplementedControlServiceServer) DeleteConfigValue(context.Context, *Del
 }
 func (UnimplementedControlServiceServer) ListConfigValues(context.Context, *ListConfigValuesRequest) (*ListConfigValuesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListConfigValues not implemented")
+}
+func (UnimplementedControlServiceServer) CreateCronJob(context.Context, *CreateCronJobRequest) (*CreateCronJobResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateCronJob not implemented")
+}
+func (UnimplementedControlServiceServer) DeleteCronJob(context.Context, *DeleteCronJobRequest) (*DeleteCronJobResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteCronJob not implemented")
+}
+func (UnimplementedControlServiceServer) ListCronJobs(context.Context, *ListCronJobsRequest) (*ListCronJobsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListCronJobs not implemented")
+}
+func (UnimplementedControlServiceServer) SetCronJobPaused(context.Context, *SetCronJobPausedRequest) (*SetCronJobPausedResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetCronJobPaused not implemented")
+}
+func (UnimplementedControlServiceServer) RunCronJobNow(context.Context, *RunCronJobNowRequest) (*RunCronJobNowResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RunCronJobNow not implemented")
+}
+func (UnimplementedControlServiceServer) ListCronFirings(context.Context, *ListCronFiringsRequest) (*ListCronFiringsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListCronFirings not implemented")
 }
 func (UnimplementedControlServiceServer) SetOpenBaoConfig(context.Context, *SetOpenBaoConfigRequest) (*SetOpenBaoConfigResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SetOpenBaoConfig not implemented")
@@ -902,6 +1012,114 @@ func _ControlService_ListConfigValues_Handler(srv interface{}, ctx context.Conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ControlService_CreateCronJob_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateCronJobRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).CreateCronJob(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_CreateCronJob_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).CreateCronJob(ctx, req.(*CreateCronJobRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_DeleteCronJob_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteCronJobRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).DeleteCronJob(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_DeleteCronJob_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).DeleteCronJob(ctx, req.(*DeleteCronJobRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_ListCronJobs_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListCronJobsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ListCronJobs(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ListCronJobs_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ListCronJobs(ctx, req.(*ListCronJobsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_SetCronJobPaused_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetCronJobPausedRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).SetCronJobPaused(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_SetCronJobPaused_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).SetCronJobPaused(ctx, req.(*SetCronJobPausedRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_RunCronJobNow_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RunCronJobNowRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).RunCronJobNow(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_RunCronJobNow_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).RunCronJobNow(ctx, req.(*RunCronJobNowRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_ListCronFirings_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListCronFiringsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ListCronFirings(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ListCronFirings_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ListCronFirings(ctx, req.(*ListCronFiringsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ControlService_SetOpenBaoConfig_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(SetOpenBaoConfigRequest)
 	if err := dec(in); err != nil {
@@ -1078,6 +1296,30 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListConfigValues",
 			Handler:    _ControlService_ListConfigValues_Handler,
+		},
+		{
+			MethodName: "CreateCronJob",
+			Handler:    _ControlService_CreateCronJob_Handler,
+		},
+		{
+			MethodName: "DeleteCronJob",
+			Handler:    _ControlService_DeleteCronJob_Handler,
+		},
+		{
+			MethodName: "ListCronJobs",
+			Handler:    _ControlService_ListCronJobs_Handler,
+		},
+		{
+			MethodName: "SetCronJobPaused",
+			Handler:    _ControlService_SetCronJobPaused_Handler,
+		},
+		{
+			MethodName: "RunCronJobNow",
+			Handler:    _ControlService_RunCronJobNow_Handler,
+		},
+		{
+			MethodName: "ListCronFirings",
+			Handler:    _ControlService_ListCronFirings_Handler,
 		},
 		{
 			MethodName: "SetOpenBaoConfig",

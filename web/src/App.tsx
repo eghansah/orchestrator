@@ -37,6 +37,8 @@ import Volumes from "./pages/Volumes";
 import VolumeDetail from "./pages/VolumeDetail";
 import ContainerDetail from "./pages/ContainerDetail";
 import IngressDetail from "./pages/IngressDetail";
+import CronJobs from "./pages/CronJobs";
+import CronJobDetail from "./pages/CronJobDetail";
 import SystemServices from "./pages/SystemServices";
 import Changelog from "./pages/Changelog";
 import ExportImport from "./pages/ExportImport";
@@ -55,6 +57,7 @@ function buildNavItems(version: string): SideNavigationProps.Item[] {
       { type: "link", text: "Templates", href: "#templates" },
       { type: "link", text: "Workflow Builder (experimental)", href: "#workflow-builder" },
       { type: "link", text: "Workloads", href: "#workloads" },
+      { type: "link", text: "Cron Jobs", href: "#cron-jobs" },
     ],
   },
   { type: "link", text: "Nodes", href: "#nodes" },
@@ -290,6 +293,8 @@ export default function App() {
     <ContainerDetail containerName={activePage.slice("container-".length)} onNavigate={setActivePage} />
   ) : activePage.startsWith("ingress-") ? (
     <IngressDetail ruleId={activePage.slice("ingress-".length)} onNavigate={setActivePage} />
+  ) : activePage.startsWith("cron-job-") ? (
+    <CronJobDetail jobId={activePage.slice("cron-job-".length)} onNavigate={setActivePage} />
   ) : activePage.startsWith("network-") ? (
     <NetworkDetail networkName={activePage.slice("network-".length)} onNavigate={setActivePage} />
   ) : activePage.startsWith("volume-") ? (
@@ -303,6 +308,7 @@ export default function App() {
     templates: <Templates {...navProps} />,
     nodes: <Nodes {...navProps} />,
     "web-services": <Ingress onNavigate={setActivePage} />,
+    "cron-jobs": <CronJobs onNavigate={setActivePage} />,
     "tcp-services": <Services onNavigate={setActivePage} />,
     domains: <Domains onNavigate={setActivePage} />,
     users: <Users />,

@@ -2370,6 +2370,646 @@ func (x *ListConfigValuesResponse) GetConfigValues() []*ConfigValue {
 	return nil
 }
 
+type CreateCronJobRequest struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Name             string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Schedule         string                 `protobuf:"bytes,2,opt,name=schedule,proto3" json:"schedule,omitempty"` // standard 5-field cron expression
+	Image            string                 `protobuf:"bytes,3,opt,name=image,proto3" json:"image,omitempty"`
+	Command          []string               `protobuf:"bytes,4,rep,name=command,proto3" json:"command,omitempty"`
+	Env              []string               `protobuf:"bytes,5,rep,name=env,proto3" json:"env,omitempty"`
+	Networks         []string               `protobuf:"bytes,6,rep,name=networks,proto3" json:"networks,omitempty"`
+	InsecureRegistry bool                   `protobuf:"varint,7,opt,name=insecure_registry,json=insecureRegistry,proto3" json:"insecure_registry,omitempty"`
+	TimeoutSeconds   int64                  `protobuf:"varint,8,opt,name=timeout_seconds,json=timeoutSeconds,proto3" json:"timeout_seconds,omitempty"`
+	DeliveryTag      DeliveryTag            `protobuf:"varint,9,opt,name=delivery_tag,json=deliveryTag,proto3,enum=orchestrator.DeliveryTag" json:"delivery_tag,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *CreateCronJobRequest) Reset() {
+	*x = CreateCronJobRequest{}
+	mi := &file_control_proto_msgTypes[45]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateCronJobRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateCronJobRequest) ProtoMessage() {}
+
+func (x *CreateCronJobRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_control_proto_msgTypes[45]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateCronJobRequest.ProtoReflect.Descriptor instead.
+func (*CreateCronJobRequest) Descriptor() ([]byte, []int) {
+	return file_control_proto_rawDescGZIP(), []int{45}
+}
+
+func (x *CreateCronJobRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CreateCronJobRequest) GetSchedule() string {
+	if x != nil {
+		return x.Schedule
+	}
+	return ""
+}
+
+func (x *CreateCronJobRequest) GetImage() string {
+	if x != nil {
+		return x.Image
+	}
+	return ""
+}
+
+func (x *CreateCronJobRequest) GetCommand() []string {
+	if x != nil {
+		return x.Command
+	}
+	return nil
+}
+
+func (x *CreateCronJobRequest) GetEnv() []string {
+	if x != nil {
+		return x.Env
+	}
+	return nil
+}
+
+func (x *CreateCronJobRequest) GetNetworks() []string {
+	if x != nil {
+		return x.Networks
+	}
+	return nil
+}
+
+func (x *CreateCronJobRequest) GetInsecureRegistry() bool {
+	if x != nil {
+		return x.InsecureRegistry
+	}
+	return false
+}
+
+func (x *CreateCronJobRequest) GetTimeoutSeconds() int64 {
+	if x != nil {
+		return x.TimeoutSeconds
+	}
+	return 0
+}
+
+func (x *CreateCronJobRequest) GetDeliveryTag() DeliveryTag {
+	if x != nil {
+		return x.DeliveryTag
+	}
+	return DeliveryTag_DELIVERY_TAG_UNSPECIFIED
+}
+
+type CreateCronJobResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	JobId         string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	Accepted      bool                   `protobuf:"varint,2,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	Reason        string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateCronJobResponse) Reset() {
+	*x = CreateCronJobResponse{}
+	mi := &file_control_proto_msgTypes[46]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateCronJobResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateCronJobResponse) ProtoMessage() {}
+
+func (x *CreateCronJobResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_control_proto_msgTypes[46]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateCronJobResponse.ProtoReflect.Descriptor instead.
+func (*CreateCronJobResponse) Descriptor() ([]byte, []int) {
+	return file_control_proto_rawDescGZIP(), []int{46}
+}
+
+func (x *CreateCronJobResponse) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+func (x *CreateCronJobResponse) GetAccepted() bool {
+	if x != nil {
+		return x.Accepted
+	}
+	return false
+}
+
+func (x *CreateCronJobResponse) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type DeleteCronJobRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	JobId         string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteCronJobRequest) Reset() {
+	*x = DeleteCronJobRequest{}
+	mi := &file_control_proto_msgTypes[47]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteCronJobRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteCronJobRequest) ProtoMessage() {}
+
+func (x *DeleteCronJobRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_control_proto_msgTypes[47]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteCronJobRequest.ProtoReflect.Descriptor instead.
+func (*DeleteCronJobRequest) Descriptor() ([]byte, []int) {
+	return file_control_proto_rawDescGZIP(), []int{47}
+}
+
+func (x *DeleteCronJobRequest) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+type DeleteCronJobResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Accepted      bool                   `protobuf:"varint,1,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteCronJobResponse) Reset() {
+	*x = DeleteCronJobResponse{}
+	mi := &file_control_proto_msgTypes[48]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteCronJobResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteCronJobResponse) ProtoMessage() {}
+
+func (x *DeleteCronJobResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_control_proto_msgTypes[48]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteCronJobResponse.ProtoReflect.Descriptor instead.
+func (*DeleteCronJobResponse) Descriptor() ([]byte, []int) {
+	return file_control_proto_rawDescGZIP(), []int{48}
+}
+
+func (x *DeleteCronJobResponse) GetAccepted() bool {
+	if x != nil {
+		return x.Accepted
+	}
+	return false
+}
+
+func (x *DeleteCronJobResponse) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type ListCronJobsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListCronJobsRequest) Reset() {
+	*x = ListCronJobsRequest{}
+	mi := &file_control_proto_msgTypes[49]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListCronJobsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListCronJobsRequest) ProtoMessage() {}
+
+func (x *ListCronJobsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_control_proto_msgTypes[49]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListCronJobsRequest.ProtoReflect.Descriptor instead.
+func (*ListCronJobsRequest) Descriptor() ([]byte, []int) {
+	return file_control_proto_rawDescGZIP(), []int{49}
+}
+
+type ListCronJobsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Jobs          []*CronJobSpec         `protobuf:"bytes,1,rep,name=jobs,proto3" json:"jobs,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListCronJobsResponse) Reset() {
+	*x = ListCronJobsResponse{}
+	mi := &file_control_proto_msgTypes[50]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListCronJobsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListCronJobsResponse) ProtoMessage() {}
+
+func (x *ListCronJobsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_control_proto_msgTypes[50]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListCronJobsResponse.ProtoReflect.Descriptor instead.
+func (*ListCronJobsResponse) Descriptor() ([]byte, []int) {
+	return file_control_proto_rawDescGZIP(), []int{50}
+}
+
+func (x *ListCronJobsResponse) GetJobs() []*CronJobSpec {
+	if x != nil {
+		return x.Jobs
+	}
+	return nil
+}
+
+type SetCronJobPausedRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	JobId         string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	Paused        bool                   `protobuf:"varint,2,opt,name=paused,proto3" json:"paused,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetCronJobPausedRequest) Reset() {
+	*x = SetCronJobPausedRequest{}
+	mi := &file_control_proto_msgTypes[51]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetCronJobPausedRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetCronJobPausedRequest) ProtoMessage() {}
+
+func (x *SetCronJobPausedRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_control_proto_msgTypes[51]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetCronJobPausedRequest.ProtoReflect.Descriptor instead.
+func (*SetCronJobPausedRequest) Descriptor() ([]byte, []int) {
+	return file_control_proto_rawDescGZIP(), []int{51}
+}
+
+func (x *SetCronJobPausedRequest) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+func (x *SetCronJobPausedRequest) GetPaused() bool {
+	if x != nil {
+		return x.Paused
+	}
+	return false
+}
+
+type SetCronJobPausedResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Accepted      bool                   `protobuf:"varint,1,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetCronJobPausedResponse) Reset() {
+	*x = SetCronJobPausedResponse{}
+	mi := &file_control_proto_msgTypes[52]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetCronJobPausedResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetCronJobPausedResponse) ProtoMessage() {}
+
+func (x *SetCronJobPausedResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_control_proto_msgTypes[52]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetCronJobPausedResponse.ProtoReflect.Descriptor instead.
+func (*SetCronJobPausedResponse) Descriptor() ([]byte, []int) {
+	return file_control_proto_rawDescGZIP(), []int{52}
+}
+
+func (x *SetCronJobPausedResponse) GetAccepted() bool {
+	if x != nil {
+		return x.Accepted
+	}
+	return false
+}
+
+func (x *SetCronJobPausedResponse) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type RunCronJobNowRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	JobId         string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunCronJobNowRequest) Reset() {
+	*x = RunCronJobNowRequest{}
+	mi := &file_control_proto_msgTypes[53]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunCronJobNowRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunCronJobNowRequest) ProtoMessage() {}
+
+func (x *RunCronJobNowRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_control_proto_msgTypes[53]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunCronJobNowRequest.ProtoReflect.Descriptor instead.
+func (*RunCronJobNowRequest) Descriptor() ([]byte, []int) {
+	return file_control_proto_rawDescGZIP(), []int{53}
+}
+
+func (x *RunCronJobNowRequest) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+type RunCronJobNowResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	FiringId      string                 `protobuf:"bytes,1,opt,name=firing_id,json=firingId,proto3" json:"firing_id,omitempty"`
+	Accepted      bool                   `protobuf:"varint,2,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	Reason        string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunCronJobNowResponse) Reset() {
+	*x = RunCronJobNowResponse{}
+	mi := &file_control_proto_msgTypes[54]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunCronJobNowResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunCronJobNowResponse) ProtoMessage() {}
+
+func (x *RunCronJobNowResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_control_proto_msgTypes[54]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunCronJobNowResponse.ProtoReflect.Descriptor instead.
+func (*RunCronJobNowResponse) Descriptor() ([]byte, []int) {
+	return file_control_proto_rawDescGZIP(), []int{54}
+}
+
+func (x *RunCronJobNowResponse) GetFiringId() string {
+	if x != nil {
+		return x.FiringId
+	}
+	return ""
+}
+
+func (x *RunCronJobNowResponse) GetAccepted() bool {
+	if x != nil {
+		return x.Accepted
+	}
+	return false
+}
+
+func (x *RunCronJobNowResponse) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type ListCronFiringsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	JobId         string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListCronFiringsRequest) Reset() {
+	*x = ListCronFiringsRequest{}
+	mi := &file_control_proto_msgTypes[55]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListCronFiringsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListCronFiringsRequest) ProtoMessage() {}
+
+func (x *ListCronFiringsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_control_proto_msgTypes[55]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListCronFiringsRequest.ProtoReflect.Descriptor instead.
+func (*ListCronFiringsRequest) Descriptor() ([]byte, []int) {
+	return file_control_proto_rawDescGZIP(), []int{55}
+}
+
+func (x *ListCronFiringsRequest) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+type ListCronFiringsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Firings       []*CronFiring          `protobuf:"bytes,1,rep,name=firings,proto3" json:"firings,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListCronFiringsResponse) Reset() {
+	*x = ListCronFiringsResponse{}
+	mi := &file_control_proto_msgTypes[56]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListCronFiringsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListCronFiringsResponse) ProtoMessage() {}
+
+func (x *ListCronFiringsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_control_proto_msgTypes[56]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListCronFiringsResponse.ProtoReflect.Descriptor instead.
+func (*ListCronFiringsResponse) Descriptor() ([]byte, []int) {
+	return file_control_proto_rawDescGZIP(), []int{56}
+}
+
+func (x *ListCronFiringsResponse) GetFirings() []*CronFiring {
+	if x != nil {
+		return x.Firings
+	}
+	return nil
+}
+
 type RunNetworkTroubleshootRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// target, if set, is a "host:port" TCP-dialed from inside each of this
@@ -2382,7 +3022,7 @@ type RunNetworkTroubleshootRequest struct {
 
 func (x *RunNetworkTroubleshootRequest) Reset() {
 	*x = RunNetworkTroubleshootRequest{}
-	mi := &file_control_proto_msgTypes[45]
+	mi := &file_control_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2394,7 +3034,7 @@ func (x *RunNetworkTroubleshootRequest) String() string {
 func (*RunNetworkTroubleshootRequest) ProtoMessage() {}
 
 func (x *RunNetworkTroubleshootRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_control_proto_msgTypes[45]
+	mi := &file_control_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2407,7 +3047,7 @@ func (x *RunNetworkTroubleshootRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunNetworkTroubleshootRequest.ProtoReflect.Descriptor instead.
 func (*RunNetworkTroubleshootRequest) Descriptor() ([]byte, []int) {
-	return file_control_proto_rawDescGZIP(), []int{45}
+	return file_control_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *RunNetworkTroubleshootRequest) GetTarget() string {
@@ -2436,7 +3076,7 @@ type RunNetworkTroubleshootResponse struct {
 
 func (x *RunNetworkTroubleshootResponse) Reset() {
 	*x = RunNetworkTroubleshootResponse{}
-	mi := &file_control_proto_msgTypes[46]
+	mi := &file_control_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2448,7 +3088,7 @@ func (x *RunNetworkTroubleshootResponse) String() string {
 func (*RunNetworkTroubleshootResponse) ProtoMessage() {}
 
 func (x *RunNetworkTroubleshootResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_control_proto_msgTypes[46]
+	mi := &file_control_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2461,7 +3101,7 @@ func (x *RunNetworkTroubleshootResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunNetworkTroubleshootResponse.ProtoReflect.Descriptor instead.
 func (*RunNetworkTroubleshootResponse) Descriptor() ([]byte, []int) {
-	return file_control_proto_rawDescGZIP(), []int{46}
+	return file_control_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *RunNetworkTroubleshootResponse) GetReportJson() string {
@@ -2637,7 +3277,45 @@ const file_control_proto_rawDesc = "" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\"\x19\n" +
 	"\x17ListConfigValuesRequest\"Z\n" +
 	"\x18ListConfigValuesResponse\x12>\n" +
-	"\rconfig_values\x18\x01 \x03(\v2\x19.orchestrator.ConfigValueR\fconfigValues\"7\n" +
+	"\rconfig_values\x18\x01 \x03(\v2\x19.orchestrator.ConfigValueR\fconfigValues\"\xb8\x02\n" +
+	"\x14CreateCronJobRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
+	"\bschedule\x18\x02 \x01(\tR\bschedule\x12\x14\n" +
+	"\x05image\x18\x03 \x01(\tR\x05image\x12\x18\n" +
+	"\acommand\x18\x04 \x03(\tR\acommand\x12\x10\n" +
+	"\x03env\x18\x05 \x03(\tR\x03env\x12\x1a\n" +
+	"\bnetworks\x18\x06 \x03(\tR\bnetworks\x12+\n" +
+	"\x11insecure_registry\x18\a \x01(\bR\x10insecureRegistry\x12'\n" +
+	"\x0ftimeout_seconds\x18\b \x01(\x03R\x0etimeoutSeconds\x12<\n" +
+	"\fdelivery_tag\x18\t \x01(\x0e2\x19.orchestrator.DeliveryTagR\vdeliveryTag\"b\n" +
+	"\x15CreateCronJobResponse\x12\x15\n" +
+	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x1a\n" +
+	"\baccepted\x18\x02 \x01(\bR\baccepted\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"-\n" +
+	"\x14DeleteCronJobRequest\x12\x15\n" +
+	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"K\n" +
+	"\x15DeleteCronJobResponse\x12\x1a\n" +
+	"\baccepted\x18\x01 \x01(\bR\baccepted\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\x15\n" +
+	"\x13ListCronJobsRequest\"E\n" +
+	"\x14ListCronJobsResponse\x12-\n" +
+	"\x04jobs\x18\x01 \x03(\v2\x19.orchestrator.CronJobSpecR\x04jobs\"H\n" +
+	"\x17SetCronJobPausedRequest\x12\x15\n" +
+	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x16\n" +
+	"\x06paused\x18\x02 \x01(\bR\x06paused\"N\n" +
+	"\x18SetCronJobPausedResponse\x12\x1a\n" +
+	"\baccepted\x18\x01 \x01(\bR\baccepted\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"-\n" +
+	"\x14RunCronJobNowRequest\x12\x15\n" +
+	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"h\n" +
+	"\x15RunCronJobNowResponse\x12\x1b\n" +
+	"\tfiring_id\x18\x01 \x01(\tR\bfiringId\x12\x1a\n" +
+	"\baccepted\x18\x02 \x01(\bR\baccepted\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"/\n" +
+	"\x16ListCronFiringsRequest\x12\x15\n" +
+	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"M\n" +
+	"\x17ListCronFiringsResponse\x122\n" +
+	"\afirings\x18\x01 \x03(\v2\x18.orchestrator.CronFiringR\afirings\"7\n" +
 	"\x1dRunNetworkTroubleshootRequest\x12\x16\n" +
 	"\x06target\x18\x01 \x01(\tR\x06target\"}\n" +
 	"\x1eRunNetworkTroubleshootResponse\x12\x1f\n" +
@@ -2645,7 +3323,7 @@ const file_control_proto_rawDesc = "" +
 	"reportJson\x12\x1f\n" +
 	"\vreport_text\x18\x02 \x01(\tR\n" +
 	"reportText\x12\x19\n" +
-	"\blog_path\x18\x03 \x01(\tR\alogPath2\xfc\x11\n" +
+	"\blog_path\x18\x03 \x01(\tR\alogPath2\xa4\x16\n" +
 	"\x0eControlService\x12U\n" +
 	"\x0fSubmitContainer\x12$.orchestrator.SubmitContainerRequest\x1a\x1c.orchestrator.SubmitResponse\x12M\n" +
 	"\vSubmitStack\x12 .orchestrator.SubmitStackRequest\x1a\x1c.orchestrator.SubmitResponse\x12[\n" +
@@ -2666,7 +3344,13 @@ const file_control_proto_rawDesc = "" +
 	"\x11CreateConfigValue\x12&.orchestrator.CreateConfigValueRequest\x1a'.orchestrator.CreateConfigValueResponse\x12d\n" +
 	"\x11UpdateConfigValue\x12&.orchestrator.UpdateConfigValueRequest\x1a'.orchestrator.UpdateConfigValueResponse\x12d\n" +
 	"\x11DeleteConfigValue\x12&.orchestrator.DeleteConfigValueRequest\x1a'.orchestrator.DeleteConfigValueResponse\x12a\n" +
-	"\x10ListConfigValues\x12%.orchestrator.ListConfigValuesRequest\x1a&.orchestrator.ListConfigValuesResponse\x12a\n" +
+	"\x10ListConfigValues\x12%.orchestrator.ListConfigValuesRequest\x1a&.orchestrator.ListConfigValuesResponse\x12X\n" +
+	"\rCreateCronJob\x12\".orchestrator.CreateCronJobRequest\x1a#.orchestrator.CreateCronJobResponse\x12X\n" +
+	"\rDeleteCronJob\x12\".orchestrator.DeleteCronJobRequest\x1a#.orchestrator.DeleteCronJobResponse\x12U\n" +
+	"\fListCronJobs\x12!.orchestrator.ListCronJobsRequest\x1a\".orchestrator.ListCronJobsResponse\x12a\n" +
+	"\x10SetCronJobPaused\x12%.orchestrator.SetCronJobPausedRequest\x1a&.orchestrator.SetCronJobPausedResponse\x12X\n" +
+	"\rRunCronJobNow\x12\".orchestrator.RunCronJobNowRequest\x1a#.orchestrator.RunCronJobNowResponse\x12^\n" +
+	"\x0fListCronFirings\x12$.orchestrator.ListCronFiringsRequest\x1a%.orchestrator.ListCronFiringsResponse\x12a\n" +
 	"\x10SetOpenBaoConfig\x12%.orchestrator.SetOpenBaoConfigRequest\x1a&.orchestrator.SetOpenBaoConfigResponse\x12a\n" +
 	"\x10GetOpenBaoStatus\x12%.orchestrator.GetOpenBaoStatusRequest\x1a&.orchestrator.GetOpenBaoStatusResponse\x12a\n" +
 	"\x10GetBaoSealStatus\x12%.orchestrator.GetBaoSealStatusRequest\x1a&.orchestrator.GetBaoSealStatusResponse\x12L\n" +
@@ -2685,7 +3369,7 @@ func file_control_proto_rawDescGZIP() []byte {
 	return file_control_proto_rawDescData
 }
 
-var file_control_proto_msgTypes = make([]protoimpl.MessageInfo, 47)
+var file_control_proto_msgTypes = make([]protoimpl.MessageInfo, 59)
 var file_control_proto_goTypes = []any{
 	(*SubmitContainerRequest)(nil),         // 0: orchestrator.SubmitContainerRequest
 	(*SubmitStackRequest)(nil),             // 1: orchestrator.SubmitStackRequest
@@ -2732,87 +3416,117 @@ var file_control_proto_goTypes = []any{
 	(*DeleteConfigValueResponse)(nil),      // 42: orchestrator.DeleteConfigValueResponse
 	(*ListConfigValuesRequest)(nil),        // 43: orchestrator.ListConfigValuesRequest
 	(*ListConfigValuesResponse)(nil),       // 44: orchestrator.ListConfigValuesResponse
-	(*RunNetworkTroubleshootRequest)(nil),  // 45: orchestrator.RunNetworkTroubleshootRequest
-	(*RunNetworkTroubleshootResponse)(nil), // 46: orchestrator.RunNetworkTroubleshootResponse
-	(*ContainerSpec)(nil),                  // 47: orchestrator.ContainerSpec
-	(*ComposeStackSpec)(nil),               // 48: orchestrator.ComposeStackSpec
-	(WorkloadPhase)(0),                     // 49: orchestrator.WorkloadPhase
-	(*Workload)(nil),                       // 50: orchestrator.Workload
-	(*Node)(nil),                           // 51: orchestrator.Node
-	(*IngressRule)(nil),                    // 52: orchestrator.IngressRule
-	(*Service)(nil),                        // 53: orchestrator.Service
-	(*Secret)(nil),                         // 54: orchestrator.Secret
-	(*ConfigValue)(nil),                    // 55: orchestrator.ConfigValue
-	(*RemoveWorkloadRequest)(nil),          // 56: orchestrator.RemoveWorkloadRequest
-	(*RemoveWorkloadResponse)(nil),         // 57: orchestrator.RemoveWorkloadResponse
+	(*CreateCronJobRequest)(nil),           // 45: orchestrator.CreateCronJobRequest
+	(*CreateCronJobResponse)(nil),          // 46: orchestrator.CreateCronJobResponse
+	(*DeleteCronJobRequest)(nil),           // 47: orchestrator.DeleteCronJobRequest
+	(*DeleteCronJobResponse)(nil),          // 48: orchestrator.DeleteCronJobResponse
+	(*ListCronJobsRequest)(nil),            // 49: orchestrator.ListCronJobsRequest
+	(*ListCronJobsResponse)(nil),           // 50: orchestrator.ListCronJobsResponse
+	(*SetCronJobPausedRequest)(nil),        // 51: orchestrator.SetCronJobPausedRequest
+	(*SetCronJobPausedResponse)(nil),       // 52: orchestrator.SetCronJobPausedResponse
+	(*RunCronJobNowRequest)(nil),           // 53: orchestrator.RunCronJobNowRequest
+	(*RunCronJobNowResponse)(nil),          // 54: orchestrator.RunCronJobNowResponse
+	(*ListCronFiringsRequest)(nil),         // 55: orchestrator.ListCronFiringsRequest
+	(*ListCronFiringsResponse)(nil),        // 56: orchestrator.ListCronFiringsResponse
+	(*RunNetworkTroubleshootRequest)(nil),  // 57: orchestrator.RunNetworkTroubleshootRequest
+	(*RunNetworkTroubleshootResponse)(nil), // 58: orchestrator.RunNetworkTroubleshootResponse
+	(*ContainerSpec)(nil),                  // 59: orchestrator.ContainerSpec
+	(*ComposeStackSpec)(nil),               // 60: orchestrator.ComposeStackSpec
+	(WorkloadPhase)(0),                     // 61: orchestrator.WorkloadPhase
+	(*Workload)(nil),                       // 62: orchestrator.Workload
+	(*Node)(nil),                           // 63: orchestrator.Node
+	(*IngressRule)(nil),                    // 64: orchestrator.IngressRule
+	(*Service)(nil),                        // 65: orchestrator.Service
+	(*Secret)(nil),                         // 66: orchestrator.Secret
+	(*ConfigValue)(nil),                    // 67: orchestrator.ConfigValue
+	(DeliveryTag)(0),                       // 68: orchestrator.DeliveryTag
+	(*CronJobSpec)(nil),                    // 69: orchestrator.CronJobSpec
+	(*CronFiring)(nil),                     // 70: orchestrator.CronFiring
+	(*RemoveWorkloadRequest)(nil),          // 71: orchestrator.RemoveWorkloadRequest
+	(*RemoveWorkloadResponse)(nil),         // 72: orchestrator.RemoveWorkloadResponse
 }
 var file_control_proto_depIdxs = []int32{
-	47, // 0: orchestrator.SubmitContainerRequest.spec:type_name -> orchestrator.ContainerSpec
-	48, // 1: orchestrator.SubmitStackRequest.spec:type_name -> orchestrator.ComposeStackSpec
-	49, // 2: orchestrator.ListWorkloadsRequest.phases:type_name -> orchestrator.WorkloadPhase
-	50, // 3: orchestrator.ListWorkloadsResponse.workloads:type_name -> orchestrator.Workload
-	51, // 4: orchestrator.ListNodesResponse.nodes:type_name -> orchestrator.Node
-	51, // 5: orchestrator.GetClusterStateResponse.nodes:type_name -> orchestrator.Node
-	50, // 6: orchestrator.GetClusterStateResponse.workloads:type_name -> orchestrator.Workload
-	52, // 7: orchestrator.ListIngressResponse.rules:type_name -> orchestrator.IngressRule
-	53, // 8: orchestrator.ListServiceResponse.services:type_name -> orchestrator.Service
-	54, // 9: orchestrator.ListSecretsResponse.secrets:type_name -> orchestrator.Secret
-	55, // 10: orchestrator.ListConfigValuesResponse.config_values:type_name -> orchestrator.ConfigValue
-	0,  // 11: orchestrator.ControlService.SubmitContainer:input_type -> orchestrator.SubmitContainerRequest
-	1,  // 12: orchestrator.ControlService.SubmitStack:input_type -> orchestrator.SubmitStackRequest
-	56, // 13: orchestrator.ControlService.RemoveWorkload:input_type -> orchestrator.RemoveWorkloadRequest
-	3,  // 14: orchestrator.ControlService.ListWorkloads:input_type -> orchestrator.ListWorkloadsRequest
-	5,  // 15: orchestrator.ControlService.ListNodes:input_type -> orchestrator.ListNodesRequest
-	7,  // 16: orchestrator.ControlService.DrainNode:input_type -> orchestrator.DrainNodeRequest
-	9,  // 17: orchestrator.ControlService.GetClusterState:input_type -> orchestrator.GetClusterStateRequest
-	11, // 18: orchestrator.ControlService.CreateIngress:input_type -> orchestrator.CreateIngressRequest
-	13, // 19: orchestrator.ControlService.DeleteIngress:input_type -> orchestrator.DeleteIngressRequest
-	15, // 20: orchestrator.ControlService.ListIngress:input_type -> orchestrator.ListIngressRequest
-	17, // 21: orchestrator.ControlService.CreateService:input_type -> orchestrator.CreateServiceRequest
-	19, // 22: orchestrator.ControlService.DeleteService:input_type -> orchestrator.DeleteServiceRequest
-	21, // 23: orchestrator.ControlService.ListService:input_type -> orchestrator.ListServiceRequest
-	31, // 24: orchestrator.ControlService.CreateSecret:input_type -> orchestrator.CreateSecretRequest
-	33, // 25: orchestrator.ControlService.DeleteSecret:input_type -> orchestrator.DeleteSecretRequest
-	35, // 26: orchestrator.ControlService.ListSecrets:input_type -> orchestrator.ListSecretsRequest
-	37, // 27: orchestrator.ControlService.CreateConfigValue:input_type -> orchestrator.CreateConfigValueRequest
-	39, // 28: orchestrator.ControlService.UpdateConfigValue:input_type -> orchestrator.UpdateConfigValueRequest
-	41, // 29: orchestrator.ControlService.DeleteConfigValue:input_type -> orchestrator.DeleteConfigValueRequest
-	43, // 30: orchestrator.ControlService.ListConfigValues:input_type -> orchestrator.ListConfigValuesRequest
-	23, // 31: orchestrator.ControlService.SetOpenBaoConfig:input_type -> orchestrator.SetOpenBaoConfigRequest
-	25, // 32: orchestrator.ControlService.GetOpenBaoStatus:input_type -> orchestrator.GetOpenBaoStatusRequest
-	27, // 33: orchestrator.ControlService.GetBaoSealStatus:input_type -> orchestrator.GetBaoSealStatusRequest
-	29, // 34: orchestrator.ControlService.UnsealBao:input_type -> orchestrator.UnsealBaoRequest
-	45, // 35: orchestrator.ControlService.RunNetworkTroubleshoot:input_type -> orchestrator.RunNetworkTroubleshootRequest
-	2,  // 36: orchestrator.ControlService.SubmitContainer:output_type -> orchestrator.SubmitResponse
-	2,  // 37: orchestrator.ControlService.SubmitStack:output_type -> orchestrator.SubmitResponse
-	57, // 38: orchestrator.ControlService.RemoveWorkload:output_type -> orchestrator.RemoveWorkloadResponse
-	4,  // 39: orchestrator.ControlService.ListWorkloads:output_type -> orchestrator.ListWorkloadsResponse
-	6,  // 40: orchestrator.ControlService.ListNodes:output_type -> orchestrator.ListNodesResponse
-	8,  // 41: orchestrator.ControlService.DrainNode:output_type -> orchestrator.DrainNodeResponse
-	10, // 42: orchestrator.ControlService.GetClusterState:output_type -> orchestrator.GetClusterStateResponse
-	12, // 43: orchestrator.ControlService.CreateIngress:output_type -> orchestrator.CreateIngressResponse
-	14, // 44: orchestrator.ControlService.DeleteIngress:output_type -> orchestrator.DeleteIngressResponse
-	16, // 45: orchestrator.ControlService.ListIngress:output_type -> orchestrator.ListIngressResponse
-	18, // 46: orchestrator.ControlService.CreateService:output_type -> orchestrator.CreateServiceResponse
-	20, // 47: orchestrator.ControlService.DeleteService:output_type -> orchestrator.DeleteServiceResponse
-	22, // 48: orchestrator.ControlService.ListService:output_type -> orchestrator.ListServiceResponse
-	32, // 49: orchestrator.ControlService.CreateSecret:output_type -> orchestrator.CreateSecretResponse
-	34, // 50: orchestrator.ControlService.DeleteSecret:output_type -> orchestrator.DeleteSecretResponse
-	36, // 51: orchestrator.ControlService.ListSecrets:output_type -> orchestrator.ListSecretsResponse
-	38, // 52: orchestrator.ControlService.CreateConfigValue:output_type -> orchestrator.CreateConfigValueResponse
-	40, // 53: orchestrator.ControlService.UpdateConfigValue:output_type -> orchestrator.UpdateConfigValueResponse
-	42, // 54: orchestrator.ControlService.DeleteConfigValue:output_type -> orchestrator.DeleteConfigValueResponse
-	44, // 55: orchestrator.ControlService.ListConfigValues:output_type -> orchestrator.ListConfigValuesResponse
-	24, // 56: orchestrator.ControlService.SetOpenBaoConfig:output_type -> orchestrator.SetOpenBaoConfigResponse
-	26, // 57: orchestrator.ControlService.GetOpenBaoStatus:output_type -> orchestrator.GetOpenBaoStatusResponse
-	28, // 58: orchestrator.ControlService.GetBaoSealStatus:output_type -> orchestrator.GetBaoSealStatusResponse
-	30, // 59: orchestrator.ControlService.UnsealBao:output_type -> orchestrator.UnsealBaoResponse
-	46, // 60: orchestrator.ControlService.RunNetworkTroubleshoot:output_type -> orchestrator.RunNetworkTroubleshootResponse
-	36, // [36:61] is the sub-list for method output_type
-	11, // [11:36] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	59, // 0: orchestrator.SubmitContainerRequest.spec:type_name -> orchestrator.ContainerSpec
+	60, // 1: orchestrator.SubmitStackRequest.spec:type_name -> orchestrator.ComposeStackSpec
+	61, // 2: orchestrator.ListWorkloadsRequest.phases:type_name -> orchestrator.WorkloadPhase
+	62, // 3: orchestrator.ListWorkloadsResponse.workloads:type_name -> orchestrator.Workload
+	63, // 4: orchestrator.ListNodesResponse.nodes:type_name -> orchestrator.Node
+	63, // 5: orchestrator.GetClusterStateResponse.nodes:type_name -> orchestrator.Node
+	62, // 6: orchestrator.GetClusterStateResponse.workloads:type_name -> orchestrator.Workload
+	64, // 7: orchestrator.ListIngressResponse.rules:type_name -> orchestrator.IngressRule
+	65, // 8: orchestrator.ListServiceResponse.services:type_name -> orchestrator.Service
+	66, // 9: orchestrator.ListSecretsResponse.secrets:type_name -> orchestrator.Secret
+	67, // 10: orchestrator.ListConfigValuesResponse.config_values:type_name -> orchestrator.ConfigValue
+	68, // 11: orchestrator.CreateCronJobRequest.delivery_tag:type_name -> orchestrator.DeliveryTag
+	69, // 12: orchestrator.ListCronJobsResponse.jobs:type_name -> orchestrator.CronJobSpec
+	70, // 13: orchestrator.ListCronFiringsResponse.firings:type_name -> orchestrator.CronFiring
+	0,  // 14: orchestrator.ControlService.SubmitContainer:input_type -> orchestrator.SubmitContainerRequest
+	1,  // 15: orchestrator.ControlService.SubmitStack:input_type -> orchestrator.SubmitStackRequest
+	71, // 16: orchestrator.ControlService.RemoveWorkload:input_type -> orchestrator.RemoveWorkloadRequest
+	3,  // 17: orchestrator.ControlService.ListWorkloads:input_type -> orchestrator.ListWorkloadsRequest
+	5,  // 18: orchestrator.ControlService.ListNodes:input_type -> orchestrator.ListNodesRequest
+	7,  // 19: orchestrator.ControlService.DrainNode:input_type -> orchestrator.DrainNodeRequest
+	9,  // 20: orchestrator.ControlService.GetClusterState:input_type -> orchestrator.GetClusterStateRequest
+	11, // 21: orchestrator.ControlService.CreateIngress:input_type -> orchestrator.CreateIngressRequest
+	13, // 22: orchestrator.ControlService.DeleteIngress:input_type -> orchestrator.DeleteIngressRequest
+	15, // 23: orchestrator.ControlService.ListIngress:input_type -> orchestrator.ListIngressRequest
+	17, // 24: orchestrator.ControlService.CreateService:input_type -> orchestrator.CreateServiceRequest
+	19, // 25: orchestrator.ControlService.DeleteService:input_type -> orchestrator.DeleteServiceRequest
+	21, // 26: orchestrator.ControlService.ListService:input_type -> orchestrator.ListServiceRequest
+	31, // 27: orchestrator.ControlService.CreateSecret:input_type -> orchestrator.CreateSecretRequest
+	33, // 28: orchestrator.ControlService.DeleteSecret:input_type -> orchestrator.DeleteSecretRequest
+	35, // 29: orchestrator.ControlService.ListSecrets:input_type -> orchestrator.ListSecretsRequest
+	37, // 30: orchestrator.ControlService.CreateConfigValue:input_type -> orchestrator.CreateConfigValueRequest
+	39, // 31: orchestrator.ControlService.UpdateConfigValue:input_type -> orchestrator.UpdateConfigValueRequest
+	41, // 32: orchestrator.ControlService.DeleteConfigValue:input_type -> orchestrator.DeleteConfigValueRequest
+	43, // 33: orchestrator.ControlService.ListConfigValues:input_type -> orchestrator.ListConfigValuesRequest
+	45, // 34: orchestrator.ControlService.CreateCronJob:input_type -> orchestrator.CreateCronJobRequest
+	47, // 35: orchestrator.ControlService.DeleteCronJob:input_type -> orchestrator.DeleteCronJobRequest
+	49, // 36: orchestrator.ControlService.ListCronJobs:input_type -> orchestrator.ListCronJobsRequest
+	51, // 37: orchestrator.ControlService.SetCronJobPaused:input_type -> orchestrator.SetCronJobPausedRequest
+	53, // 38: orchestrator.ControlService.RunCronJobNow:input_type -> orchestrator.RunCronJobNowRequest
+	55, // 39: orchestrator.ControlService.ListCronFirings:input_type -> orchestrator.ListCronFiringsRequest
+	23, // 40: orchestrator.ControlService.SetOpenBaoConfig:input_type -> orchestrator.SetOpenBaoConfigRequest
+	25, // 41: orchestrator.ControlService.GetOpenBaoStatus:input_type -> orchestrator.GetOpenBaoStatusRequest
+	27, // 42: orchestrator.ControlService.GetBaoSealStatus:input_type -> orchestrator.GetBaoSealStatusRequest
+	29, // 43: orchestrator.ControlService.UnsealBao:input_type -> orchestrator.UnsealBaoRequest
+	57, // 44: orchestrator.ControlService.RunNetworkTroubleshoot:input_type -> orchestrator.RunNetworkTroubleshootRequest
+	2,  // 45: orchestrator.ControlService.SubmitContainer:output_type -> orchestrator.SubmitResponse
+	2,  // 46: orchestrator.ControlService.SubmitStack:output_type -> orchestrator.SubmitResponse
+	72, // 47: orchestrator.ControlService.RemoveWorkload:output_type -> orchestrator.RemoveWorkloadResponse
+	4,  // 48: orchestrator.ControlService.ListWorkloads:output_type -> orchestrator.ListWorkloadsResponse
+	6,  // 49: orchestrator.ControlService.ListNodes:output_type -> orchestrator.ListNodesResponse
+	8,  // 50: orchestrator.ControlService.DrainNode:output_type -> orchestrator.DrainNodeResponse
+	10, // 51: orchestrator.ControlService.GetClusterState:output_type -> orchestrator.GetClusterStateResponse
+	12, // 52: orchestrator.ControlService.CreateIngress:output_type -> orchestrator.CreateIngressResponse
+	14, // 53: orchestrator.ControlService.DeleteIngress:output_type -> orchestrator.DeleteIngressResponse
+	16, // 54: orchestrator.ControlService.ListIngress:output_type -> orchestrator.ListIngressResponse
+	18, // 55: orchestrator.ControlService.CreateService:output_type -> orchestrator.CreateServiceResponse
+	20, // 56: orchestrator.ControlService.DeleteService:output_type -> orchestrator.DeleteServiceResponse
+	22, // 57: orchestrator.ControlService.ListService:output_type -> orchestrator.ListServiceResponse
+	32, // 58: orchestrator.ControlService.CreateSecret:output_type -> orchestrator.CreateSecretResponse
+	34, // 59: orchestrator.ControlService.DeleteSecret:output_type -> orchestrator.DeleteSecretResponse
+	36, // 60: orchestrator.ControlService.ListSecrets:output_type -> orchestrator.ListSecretsResponse
+	38, // 61: orchestrator.ControlService.CreateConfigValue:output_type -> orchestrator.CreateConfigValueResponse
+	40, // 62: orchestrator.ControlService.UpdateConfigValue:output_type -> orchestrator.UpdateConfigValueResponse
+	42, // 63: orchestrator.ControlService.DeleteConfigValue:output_type -> orchestrator.DeleteConfigValueResponse
+	44, // 64: orchestrator.ControlService.ListConfigValues:output_type -> orchestrator.ListConfigValuesResponse
+	46, // 65: orchestrator.ControlService.CreateCronJob:output_type -> orchestrator.CreateCronJobResponse
+	48, // 66: orchestrator.ControlService.DeleteCronJob:output_type -> orchestrator.DeleteCronJobResponse
+	50, // 67: orchestrator.ControlService.ListCronJobs:output_type -> orchestrator.ListCronJobsResponse
+	52, // 68: orchestrator.ControlService.SetCronJobPaused:output_type -> orchestrator.SetCronJobPausedResponse
+	54, // 69: orchestrator.ControlService.RunCronJobNow:output_type -> orchestrator.RunCronJobNowResponse
+	56, // 70: orchestrator.ControlService.ListCronFirings:output_type -> orchestrator.ListCronFiringsResponse
+	24, // 71: orchestrator.ControlService.SetOpenBaoConfig:output_type -> orchestrator.SetOpenBaoConfigResponse
+	26, // 72: orchestrator.ControlService.GetOpenBaoStatus:output_type -> orchestrator.GetOpenBaoStatusResponse
+	28, // 73: orchestrator.ControlService.GetBaoSealStatus:output_type -> orchestrator.GetBaoSealStatusResponse
+	30, // 74: orchestrator.ControlService.UnsealBao:output_type -> orchestrator.UnsealBaoResponse
+	58, // 75: orchestrator.ControlService.RunNetworkTroubleshoot:output_type -> orchestrator.RunNetworkTroubleshootResponse
+	45, // [45:76] is the sub-list for method output_type
+	14, // [14:45] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_control_proto_init() }
@@ -2827,7 +3541,7 @@ func file_control_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_control_proto_rawDesc), len(file_control_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   47,
+			NumMessages:   59,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
