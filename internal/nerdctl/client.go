@@ -849,19 +849,32 @@ func (c *Client) RunCronJob(ctx context.Context, firingID, image string, command
 
 	cmd := exec.CommandContext(runCtx, c.binary, full...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// On timeout kill nerdctl's whole process group, and stop waiting for
+	// its output pipes shortly after, in case a descendant still holds them.
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 5 * time.Second
 	if c.address != "" {
 		cmd.Env = append(os.Environ(), "CONTAINERD_ADDRESS="+c.address)
 	}
-	var buf bytes.Buffer
-	cmd.Stdout = &buf
-	cmd.Stderr = &buf
+	// Keep only the tail while the job runs: a noisy job must not be able
+	// to grow orchestrator memory beyond the bound.
+	out := newTailBuffer(maxCronOutputTailBytes)
+	cmd.Stdout = out
+	cmd.Stderr = out
 
 	start := time.Now()
 	runErr := cmd.Run()
 	durationMS = time.Since(start).Milliseconds()
-	outputTail = tailString(buf.String(), maxCronOutputTailBytes)
+	outputTail = out.String()
 
 	if runCtx.Err() == context.DeadlineExceeded {
+		// Killing the nerdctl client does not necessarily stop the
+		// container it started, so remove it explicitly.
+		rmCtx, rmCancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer rmCancel()
+		if _, rmErr := c.run(rmCtx, "rm", "-f", "cron-"+firingID); rmErr != nil {
+			slog.Warn("nerdctl: remove timed-out cron container failed", "firing", firingID, "err", rmErr)
+		}
 		return -1, outputTail, durationMS, true, nil
 	}
 	if runErr == nil {
@@ -871,7 +884,48 @@ func (c *Client) RunCronJob(ctx context.Context, firingID, image string, command
 	if errors.As(runErr, &exitErr) {
 		return int32(exitErr.ExitCode()), outputTail, durationMS, false, nil
 	}
-	return -1, outputTail, durationMS, false, fmt.Errorf("run cron job: %w: %s", runErr, strings.TrimSpace(buf.String()))
+	return -1, outputTail, durationMS, false, fmt.Errorf("run cron job: %w: %s", runErr, strings.TrimSpace(outputTail))
+}
+
+// tailBuffer is an io.Writer that retains only the last max bytes written.
+// Its storage never exceeds 2*max regardless of how much is written, and it
+// is safe for concurrent writers (stdout and stderr share one).
+type tailBuffer struct {
+	mu  sync.Mutex
+	max int
+	buf []byte
+}
+
+func newTailBuffer(max int) *tailBuffer {
+	return &tailBuffer{max: max, buf: make([]byte, 0, 2*max)}
+}
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	n := len(p)
+	if len(p) >= t.max {
+		t.buf = append(t.buf[:0], p[len(p)-t.max:]...)
+		return n, nil
+	}
+	if len(t.buf)+len(p) > cap(t.buf) {
+		// Slide the retained tail to the front before appending, so the
+		// backing array never grows past its initial 2*max capacity.
+		keep := t.max - len(p)
+		if keep > len(t.buf) {
+			keep = len(t.buf)
+		}
+		t.buf = append(t.buf[:0], t.buf[len(t.buf)-keep:]...)
+	}
+	t.buf = append(t.buf, p...)
+	return n, nil
+}
+
+// String returns the retained output, at most max bytes.
+func (t *tailBuffer) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return tailString(string(t.buf), t.max)
 }
 
 // buildCronRunArgs assembles the `nerdctl run --rm` argument list for
