@@ -382,6 +382,10 @@ ctl status
 ctl rm WORKLOAD_ID [WORKLOAD_ID...]
 ```
 
+**Placement.** A new workload goes to the healthy node with the fewest assigned workloads (ties broken by node ID). A failed workload is retried on its assigned node while that node is healthy, and moves only when it is not.
+
+**Replicas.** `ctl run --replicas N` stores a parent workload that never runs itself; the reconciler keeps N children (`<id>-r0` … `<id>-rN-1`) on N distinct healthy nodes, each with its own host ports. Every 30 s it re-creates missing children (so nodes added later are used without resubmitting), re-places failed ones without doubling up on a node, and removes children beyond N. The parent shows `running` only when all N children are running, and `pending` otherwise — for example while there are fewer healthy nodes than replicas. Removing the parent removes every child.
+
 ### Nodes
 
 ```bash

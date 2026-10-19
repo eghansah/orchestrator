@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/eghansah/orchestrator/internal/agent"
+	internraft "github.com/eghansah/orchestrator/internal/raft"
 	"github.com/eghansah/orchestrator/pkg/types"
 )
 
@@ -15,12 +15,18 @@ const reconcileInterval = 30 * time.Second
 // Reconciler watches desired state in Raft and converges actual container state
 // toward it. It only acts when running on the leader node.
 type Reconciler struct {
-	ctrl  *Server
-	agent *agent.Agent
+	ctrl   *Server
+	actual ActualStateSource
 }
 
-func NewReconciler(ctrl *Server, ag *agent.Agent) *Reconciler {
-	return &Reconciler{ctrl: ctrl, agent: ag}
+// ActualStateSource supplies the latest per-node actual-state reports
+// (*agent.Agent in production).
+type ActualStateSource interface {
+	AllStates() map[string]types.ActualWorkloadState
+}
+
+func NewReconciler(ctrl *Server, actual ActualStateSource) *Reconciler {
+	return &Reconciler{ctrl: ctrl, actual: actual}
 }
 
 func (r *Reconciler) Run(ctx context.Context) {
@@ -42,65 +48,158 @@ func (r *Reconciler) reconcile(ctx context.Context) {
 		return
 	}
 	state := r.ctrl.peer.State()
-	actual := r.agent.AllStates()
+	actual := r.actual.AllStates()
 
 	for _, wl := range state.Workloads {
+		if isReplicaParent(wl) {
+			// A parent is a template with aggregate status; it never runs
+			// itself, so it is neither placed nor checked for existence.
+			r.reconcileReplicas(ctx, wl, state)
+			continue
+		}
 		switch wl.Phase {
 		case types.PhasePending, types.PhaseFailed:
-			if wl.GroupName != "" {
-				// replica instance — place normally
-				r.tryPlace(ctx, wl, nil)
-			} else if replicas(wl) > 1 {
-				// parent workload with replicas — fan out
-				r.tryFanOut(ctx, wl)
-			} else {
-				r.tryPlace(ctx, wl, nil)
-			}
+			r.tryPlace(ctx, wl, siblingNodes(state, wl))
 		case types.PhaseRunning:
 			r.checkRunning(wl, actual)
 		}
 	}
 }
 
-// tryFanOut creates N replica child workloads for a parent with Replicas > 1,
-// spreading them across different nodes. The parent transitions to PhaseRunning
-// as a template marker once all replicas are submitted (individual replica
-// phases are tracked independently).
-func (r *Reconciler) tryFanOut(ctx context.Context, parent types.Workload) {
+// isReplicaParent reports whether wl is the parent template of a replica
+// group rather than a leaf workload.
+func isReplicaParent(wl types.Workload) bool {
+	return wl.GroupName == "" && replicas(wl) > 1
+}
+
+// replicaGroupName is the GroupName carried by a parent's children.
+func replicaGroupName(parent types.Workload) string {
+	if name := parent.Name(); name != "" {
+		return name
+	}
+	return parent.ID
+}
+
+// replicaChildren returns the children of parent present in state.
+func replicaChildren(state internraft.ClusterState, parent types.Workload) map[string]types.Workload {
+	group := replicaGroupName(parent)
+	children := make(map[string]types.Workload)
+	for _, wl := range state.Workloads {
+		if wl.GroupName == group {
+			children[wl.ID] = wl
+		}
+	}
+	return children
+}
+
+// siblingNodes returns the nodes occupied by the other members of wl's
+// replica group (nil for a non-replica). Replicas are spread one per node, so
+// these nodes are excluded when (re)placing wl.
+func siblingNodes(state internraft.ClusterState, wl types.Workload) map[string]bool {
+	if wl.GroupName == "" {
+		return nil
+	}
+	used := make(map[string]bool)
+	for _, other := range state.Workloads {
+		if other.GroupName == wl.GroupName && other.ID != wl.ID && other.NodeID != "" {
+			used[other.NodeID] = true
+		}
+	}
+	return used
+}
+
+// reconcileReplicas converges parent's replica children toward the desired
+// count: it creates missing children on nodes no sibling occupies, removes
+// children beyond the count, and sets the parent's aggregate phase — Running
+// only when every desired child is Running, otherwise Pending. It runs every
+// cycle, so capacity added later is used without resubmitting the parent, and
+// it leaves existing healthy children untouched.
+func (r *Reconciler) reconcileReplicas(ctx context.Context, parent types.Workload, state internraft.ClusterState) {
 	n := replicas(parent)
-	groupName := parent.Name()
-	if groupName == "" {
-		groupName = parent.ID
+	group := replicaGroupName(parent)
+	children := replicaChildren(state, parent)
+
+	used := make(map[string]bool)
+	for _, c := range children {
+		if c.NodeID != "" {
+			used[c.NodeID] = true
+		}
 	}
 
-	used := map[string]bool{}
+	desired := make(map[string]bool, n)
+	running, assigned := 0, 0
 	for i := range n {
+		id := replicaChildID(parent, i)
+		desired[id] = true
+		if c, ok := children[id]; ok {
+			assigned++
+			if c.Phase == types.PhaseRunning {
+				running++
+			}
+			continue
+		}
 		nodeID, _, _, err := r.ctrl.pickNodeExcluding(used)
 		if err != nil {
-			slog.Warn("reconciler: fan-out ran out of healthy nodes",
-				"workload", parent.ID, "replica", i, "err", err)
-			break
+			continue // reported below; retried next cycle
 		}
-		used[nodeID] = true
-
-		child := replicaChild(parent, i, groupName)
+		child := replicaChild(parent, i, group)
 		child.NodeID = nodeID
 		child.Phase = types.PhasePending
 		if err := r.ctrl.peer.ApplyWorkload(child); err != nil {
 			slog.Warn("reconciler: apply replica child failed",
 				"workload", parent.ID, "replica", i, "err", err)
+			continue
+		}
+		used[nodeID] = true
+		assigned++
+	}
+
+	for id, c := range children {
+		if desired[id] {
+			continue
+		}
+		if err := r.removeChild(ctx, state, c); err != nil {
+			slog.Warn("reconciler: remove surplus replica failed", "workload", id, "err", err)
 		}
 	}
 
-	// Mark parent as Running so it is not re-processed on the next cycle.
-	parent.Phase = types.PhaseRunning
-	if err := r.ctrl.peer.ApplyWorkload(parent); err != nil {
-		slog.Warn("reconciler: apply parent running failed", "workload", parent.ID, "err", err)
+	if assigned < n {
+		slog.Warn("reconciler: not enough healthy nodes for replicas",
+			"workload", parent.ID, "desired", n, "assigned", assigned)
+	}
+	phase := types.PhasePending
+	if running == n {
+		phase = types.PhaseRunning
+	}
+	if parent.Phase != phase {
+		parent.Phase = phase
+		if err := r.ctrl.peer.ApplyWorkload(parent); err != nil {
+			slog.Warn("reconciler: apply parent phase failed", "workload", parent.ID, "err", err)
+		}
 	}
 }
 
+// removeChild tears down a surplus replica on its node, then drops its record.
+func (r *Reconciler) removeChild(ctx context.Context, state internraft.ClusterState, c types.Workload) error {
+	if c.NodeID != "" {
+		n, ok := state.Nodes[c.NodeID]
+		if !ok {
+			return fmt.Errorf("node %q is unavailable", c.NodeID)
+		}
+		if err := r.ctrl.removeFromNode(ctx, n.Address, n.TLSCert, c); err != nil {
+			return err
+		}
+	}
+	return r.ctrl.peer.RemoveWorkload(c.ID)
+}
+
+// tryPlace places wl, keeping its existing node assignment when that node is
+// healthy and not excluded, otherwise picking a healthy node not in excluded.
 func (r *Reconciler) tryPlace(ctx context.Context, wl types.Workload, excluded map[string]bool) {
-	nodeID, addr, certDER, err := r.ctrl.pickNodeExcluding(excluded)
+	nodeID, addr, certDER, err := r.assignedNode(wl, excluded)
+	if err != nil {
+		nodeID, addr, certDER, err = r.ctrl.pickNodeExcluding(excluded)
+	}
 	if err != nil {
 		slog.Warn("reconciler: no healthy node", "workload", wl.ID, "err", err)
 		return
@@ -154,6 +253,17 @@ func (r *Reconciler) tryPlace(ctx context.Context, wl types.Workload, excluded m
 	slog.Info("reconciler: workload placed", "workload", wl.ID, "node", nodeID)
 }
 
+func (r *Reconciler) assignedNode(wl types.Workload, excluded map[string]bool) (nodeID, addr string, certDER []byte, err error) {
+	if wl.NodeID == "" || excluded[wl.NodeID] {
+		return "", "", nil, fmt.Errorf("no usable assignment")
+	}
+	n, ok := r.ctrl.peer.State().Nodes[wl.NodeID]
+	if !ok || n.Status != types.NodeHealthy {
+		return "", "", nil, fmt.Errorf("assigned node %q not healthy", wl.NodeID)
+	}
+	return n.ID, n.Address, n.TLSCert, nil
+}
+
 // replicas returns the desired replica count for a workload (minimum 1).
 func replicas(wl types.Workload) int {
 	if wl.Container != nil && wl.Container.Replicas > 1 {
@@ -165,12 +275,19 @@ func replicas(wl types.Workload) int {
 	return 1
 }
 
+func replicaChildID(parent types.Workload, index int) string {
+	return fmt.Sprintf("%s-r%d", parent.ID, index)
+}
+
 // replicaChild clones parent into a new leaf Workload with a disambiguated name
 // and the given group name linking it back to the parent.
 func replicaChild(parent types.Workload, index int, groupName string) types.Workload {
 	child := parent
-	child.ID = fmt.Sprintf("%s-r%d", parent.ID, index)
+	child.ID = replicaChildID(parent, index)
 	child.GroupName = groupName
+	// Each child gets its own host ports from the FSM; inheriting the
+	// parent's would make siblings on one node collide.
+	child.PortAllocations = nil
 	if parent.Container != nil {
 		spec := *parent.Container
 		spec.Name = fmt.Sprintf("%s-%d", parent.Container.Name, index)

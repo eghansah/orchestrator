@@ -459,11 +459,9 @@ func (s *Server) RemoveWorkload(ctx context.Context, req *gen.RemoveWorkloadRequ
 	// A parent removal must also remove all replica children. Keep the Raft
 	// records until every runtime cleanup has succeeded so retries remain safe.
 	targets := []types.Workload{wl}
-	if wl.GroupName == "" {
-		for _, child := range state.Workloads {
-			if child.GroupName == wl.Name() {
-				targets = append(targets, child)
-			}
+	if isReplicaParent(wl) {
+		for _, child := range replicaChildren(state, wl) {
+			targets = append(targets, child)
 		}
 	}
 	for _, target := range targets {
@@ -553,15 +551,31 @@ func (s *Server) pickNode() (nodeID, addr string, certDER []byte, err error) {
 	return s.pickNodeExcluding(nil)
 }
 
-// pickNodeExcluding selects the first healthy node that is not in the excluded
-// set. Used by the replica fan-out to avoid placing two replicas on the same node.
+// pickNodeExcluding selects the healthy node not in the excluded set that has
+// the fewest workloads assigned, breaking ties by node ID so placement is
+// deterministic. Used by replica reconciliation to avoid placing two replicas
+// on the same node.
 func (s *Server) pickNodeExcluding(excluded map[string]bool) (nodeID, addr string, certDER []byte, err error) {
-	for _, n := range s.peer.State().Nodes {
-		if n.Status == types.NodeHealthy && !excluded[n.ID] {
-			return n.ID, n.Address, n.TLSCert, nil
+	state := s.peer.State()
+	load := make(map[string]int)
+	for _, wl := range state.Workloads {
+		if wl.NodeID != "" {
+			load[wl.NodeID]++
 		}
 	}
-	return "", "", nil, fmt.Errorf("no healthy nodes available")
+	var best *types.Node
+	for _, n := range state.Nodes {
+		if n.Status != types.NodeHealthy || excluded[n.ID] {
+			continue
+		}
+		if best == nil || load[n.ID] < load[best.ID] || (load[n.ID] == load[best.ID] && n.ID < best.ID) {
+			best = &n
+		}
+	}
+	if best == nil {
+		return "", "", nil, fmt.Errorf("no healthy nodes available")
+	}
+	return best.ID, best.Address, best.TLSCert, nil
 }
 
 func (s *Server) dialNode(addr string, serverCertDER []byte) (*grpc.ClientConn, error) {

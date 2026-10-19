@@ -1,0 +1,327 @@
+package control
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"sync"
+	"testing"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+
+	"github.com/eghansah/orchestrator/internal/grpc/gen"
+	internraft "github.com/eghansah/orchestrator/internal/raft"
+	"github.com/eghansah/orchestrator/internal/tlsutil"
+	"github.com/eghansah/orchestrator/pkg/types"
+)
+
+// fakeNode records placements and removals and always accepts.
+type fakeNode struct {
+	gen.UnimplementedNodeServiceServer
+	id      string
+	mu      sync.Mutex
+	placed  []string
+	removed []string
+}
+
+func (n *fakeNode) PlaceWorkload(_ context.Context, req *gen.PlaceWorkloadRequest) (*gen.PlaceWorkloadResponse, error) {
+	n.mu.Lock()
+	n.placed = append(n.placed, req.Workload.Id)
+	n.mu.Unlock()
+	return &gen.PlaceWorkloadResponse{Accepted: true}, nil
+}
+
+func (n *fakeNode) RemoveWorkload(_ context.Context, req *gen.RemoveWorkloadRequest) (*gen.RemoveWorkloadResponse, error) {
+	n.mu.Lock()
+	n.removed = append(n.removed, req.WorkloadId)
+	n.mu.Unlock()
+	return &gen.RemoveWorkloadResponse{Accepted: true}, nil
+}
+
+func (n *fakeNode) placements() []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return append([]string(nil), n.placed...)
+}
+
+type noActual struct{}
+
+func (noActual) AllStates() map[string]types.ActualWorkloadState { return nil }
+
+type cluster struct {
+	t     *testing.T
+	peer  *internraft.Peer
+	ctrl  *Server
+	rec   *Reconciler
+	nodes map[string]*fakeNode
+}
+
+func newCluster(t *testing.T) *cluster {
+	t.Helper()
+	peer, err := internraft.NewInmemPeer("leader")
+	if err != nil {
+		t.Fatalf("start raft: %v", err)
+	}
+	t.Cleanup(func() { _ = peer.Shutdown() })
+	cert, err := tlsutil.LoadOrCreate(t.TempDir(), "leader")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctrl := New(peer, "leader", "", cert, nil, t.TempDir(), "")
+	return &cluster{t: t, peer: peer, ctrl: ctrl, rec: NewReconciler(ctrl, noActual{}), nodes: map[string]*fakeNode{}}
+}
+
+func (c *cluster) addNode(id string) *fakeNode {
+	c.t.Helper()
+	cert, err := tlsutil.LoadOrCreate(c.t.TempDir(), id)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	node := &fakeNode{id: id}
+	srv := grpc.NewServer(grpc.Creds(credentials.NewTLS(tlsutil.ServerTLSConfig(cert))))
+	gen.RegisterNodeServiceServer(srv, node)
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	go func() { _ = srv.Serve(lis) }()
+	c.t.Cleanup(srv.Stop)
+	c.setNode(types.Node{ID: id, Address: lis.Addr().String(), Status: types.NodeHealthy, TLSCert: tlsutil.CertDER(cert)})
+	c.nodes[id] = node
+	return node
+}
+
+func (c *cluster) setNode(n types.Node) {
+	c.t.Helper()
+	if err := c.peer.RegisterNode(n); err != nil {
+		c.t.Fatalf("register node %s: %v", n.ID, err)
+	}
+}
+
+func (c *cluster) submitReplicated(id, name string, n int) {
+	c.t.Helper()
+	wl := types.Workload{ID: id, Kind: types.KindContainer, Phase: types.PhasePending,
+		Container: &types.ContainerSpec{Name: name, Image: "nginx", Replicas: n,
+			Ports: []types.PortMapping{{ContainerPort: 80, Protocol: "tcp"}}}}
+	if err := c.peer.ApplyWorkload(wl); err != nil {
+		c.t.Fatalf("submit: %v", err)
+	}
+}
+
+// converge runs enough cycles for creation then placement of children.
+func (c *cluster) converge() {
+	for range 3 {
+		c.rec.reconcile(context.Background())
+	}
+}
+
+func (c *cluster) children(parentID string) map[string]types.Workload {
+	state := c.peer.State()
+	return replicaChildren(state, state.Workloads[parentID])
+}
+
+func (c *cluster) totalPlacements() int {
+	n := 0
+	for _, node := range c.nodes {
+		n += len(node.placements())
+	}
+	return n
+}
+
+func TestReplicasSpreadAcrossDistinctNodes(t *testing.T) {
+	c := newCluster(t)
+	for i := range 3 {
+		c.addNode(fmt.Sprintf("n%d", i))
+	}
+	c.submitReplicated("p", "web", 3)
+	c.converge()
+
+	children := c.children("p")
+	if len(children) != 3 {
+		t.Fatalf("children = %d, want 3", len(children))
+	}
+	nodes := map[string]bool{}
+	ports := map[uint32]bool{}
+	parentPorts := c.peer.State().Workloads["p"].PortAllocations
+	for id, ch := range children {
+		if ch.Phase != types.PhaseRunning {
+			t.Errorf("%s phase = %v, want running", id, ch.Phase)
+		}
+		if nodes[ch.NodeID] {
+			t.Errorf("two replicas on node %s", ch.NodeID)
+		}
+		nodes[ch.NodeID] = true
+		placedOn := c.nodes[ch.NodeID].placements()
+		if len(placedOn) != 1 || placedOn[0] != id {
+			t.Errorf("%s assigned to %s but that node received %v", id, ch.NodeID, placedOn)
+		}
+		if len(ch.PortAllocations) != 1 {
+			t.Fatalf("%s port allocations = %v", id, ch.PortAllocations)
+		}
+		p := ch.PortAllocations[0].AllocatedPort
+		if ports[p] || (len(parentPorts) > 0 && parentPorts[0].AllocatedPort == p) {
+			t.Errorf("%s reuses allocated port %d", id, p)
+		}
+		ports[p] = true
+	}
+	if got := c.peer.State().Workloads["p"].Phase; got != types.PhaseRunning {
+		t.Errorf("parent phase = %v, want running", got)
+	}
+}
+
+func TestReplicasConvergeWhenCapacityArrives(t *testing.T) {
+	c := newCluster(t)
+	c.addNode("n0")
+	c.addNode("n1")
+	c.submitReplicated("p", "web", 3)
+	c.converge()
+
+	if got := len(c.children("p")); got != 2 {
+		t.Fatalf("children with 2 nodes = %d, want 2", got)
+	}
+	if got := c.peer.State().Workloads["p"].Phase; got == types.PhaseRunning {
+		t.Fatal("parent reported running with 2 of 3 replicas")
+	}
+
+	c.addNode("n2")
+	c.converge()
+	children := c.children("p")
+	if len(children) != 3 {
+		t.Fatalf("children after adding a node = %d, want 3", len(children))
+	}
+	if ch := children["p-r2"]; ch.NodeID != "n2" || ch.Phase != types.PhaseRunning {
+		t.Errorf("new replica = node %q phase %v, want n2 running", ch.NodeID, ch.Phase)
+	}
+	if got := c.peer.State().Workloads["p"].Phase; got != types.PhaseRunning {
+		t.Errorf("parent phase = %v, want running", got)
+	}
+}
+
+func TestReplicaReconcileIsIdempotent(t *testing.T) {
+	c := newCluster(t)
+	for i := range 3 {
+		c.addNode(fmt.Sprintf("n%d", i))
+	}
+	c.submitReplicated("p", "web", 3)
+	c.converge()
+	before := c.peer.State().Clone()
+	placements := c.totalPlacements()
+
+	c.converge()
+	if got := c.totalPlacements(); got != placements {
+		t.Errorf("extra cycles placed %d more workloads", got-placements)
+	}
+	after := c.peer.State()
+	for id, wl := range before.Workloads {
+		a := after.Workloads[id]
+		if a.NodeID != wl.NodeID || a.Phase != wl.Phase || fmt.Sprint(a.PortAllocations) != fmt.Sprint(wl.PortAllocations) {
+			t.Errorf("%s changed across idle cycles: %+v -> %+v", id, wl, a)
+		}
+	}
+}
+
+func TestFailedReplicaReplacedWithoutDoublingUp(t *testing.T) {
+	c := newCluster(t)
+	for i := range 4 {
+		c.addNode(fmt.Sprintf("n%d", i))
+	}
+	c.submitReplicated("p", "web", 3)
+	c.converge()
+
+	// A failed child on a healthy node goes back to the same node.
+	ch := c.children("p")["p-r0"]
+	home := ch.NodeID
+	ch.Phase = types.PhaseFailed
+	if err := c.peer.ApplyWorkload(ch); err != nil {
+		t.Fatal(err)
+	}
+	c.converge()
+	if got := c.children("p")["p-r0"]; got.NodeID != home || got.Phase != types.PhaseRunning {
+		t.Errorf("failed replica on healthy node: node %q phase %v, want %q running", got.NodeID, got.Phase, home)
+	}
+
+	// A failed child whose node is unhealthy moves to the one free node, even
+	// though that node is now the busiest: spreading beats load balancing.
+	free := ""
+	used := map[string]bool{}
+	for _, sib := range c.children("p") {
+		used[sib.NodeID] = true
+	}
+	for id := range c.nodes {
+		if !used[id] {
+			free = id
+		}
+	}
+	for i := range 2 {
+		busy := types.Workload{ID: fmt.Sprintf("busy%d", i), Kind: types.KindContainer, Phase: types.PhaseStopped, NodeID: free,
+			Container: &types.ContainerSpec{Name: fmt.Sprintf("busy%d", i), Image: "x"}}
+		if err := c.peer.ApplyWorkload(busy); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ch = c.children("p")["p-r1"]
+	n := c.peer.State().Nodes[ch.NodeID]
+	n.Status = types.NodeDraining
+	c.setNode(n)
+	ch.Phase = types.PhaseFailed
+	if err := c.peer.ApplyWorkload(ch); err != nil {
+		t.Fatal(err)
+	}
+	c.converge()
+	got := c.children("p")["p-r1"]
+	for id, sib := range c.children("p") {
+		if id != "p-r1" && sib.NodeID == got.NodeID {
+			t.Errorf("p-r1 re-placed onto %s, already used by %s", got.NodeID, id)
+		}
+	}
+	if got.NodeID != free || got.Phase != types.PhaseRunning {
+		t.Errorf("p-r1 = node %q phase %v, want %q running", got.NodeID, got.Phase, free)
+	}
+}
+
+func TestReplicaScaleDownAndParentRemoval(t *testing.T) {
+	c := newCluster(t)
+	for i := range 3 {
+		c.addNode(fmt.Sprintf("n%d", i))
+	}
+	c.submitReplicated("p", "web", 3)
+	c.converge()
+
+	parent := c.peer.State().Clone().Workloads["p"]
+	parent.Container.Replicas = 2
+	if err := c.peer.ApplyWorkload(parent); err != nil {
+		t.Fatal(err)
+	}
+	surplusNode := c.children("p")["p-r2"].NodeID
+	c.converge()
+	if _, ok := c.children("p")["p-r2"]; ok {
+		t.Fatal("surplus replica p-r2 still present after scale-down")
+	}
+	if removed := c.nodes[surplusNode].removed; len(removed) != 1 || removed[0] != "p-r2" {
+		t.Errorf("node %s removals = %v, want [p-r2]", surplusNode, removed)
+	}
+
+	resp, err := c.ctrl.RemoveWorkload(context.Background(), &gen.RemoveWorkloadRequest{WorkloadId: "p"})
+	if err != nil || !resp.Accepted {
+		t.Fatalf("remove parent: %v %v", resp, err)
+	}
+	for id := range c.peer.State().Workloads {
+		t.Errorf("workload %s survived parent removal", id)
+	}
+}
+
+func TestPickNodePrefersLeastLoaded(t *testing.T) {
+	c := newCluster(t)
+	c.addNode("a")
+	c.addNode("b")
+	if err := c.peer.ApplyWorkload(types.Workload{ID: "w", Kind: types.KindContainer, NodeID: "a",
+		Container: &types.ContainerSpec{Name: "w", Image: "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	for range 5 {
+		if id, _, _, err := c.ctrl.pickNode(); err != nil || id != "b" {
+			t.Fatalf("pickNode = %q, %v; want b (fewer workloads)", id, err)
+		}
+	}
+}
