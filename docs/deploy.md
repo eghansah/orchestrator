@@ -62,6 +62,7 @@ git clone https://github.com/eghansah/orchestrator
 cd orchestrator
 go build -o bin/orchestrator ./cmd/orchestrator
 go build -o bin/ctl         ./cmd/ctl
+go build -o bin/proxyd      ./cmd/proxyd
 go build -o bin/ingressd    ./cmd/ingressd
 ```
 
@@ -70,7 +71,7 @@ Copy to each node:
 ```bash
 for NODE in node1 node2 node3; do
   ssh $NODE mkdir -p ~/bin
-  scp bin/orchestrator bin/ctl bin/ingressd $NODE:~/bin/
+  scp bin/orchestrator bin/ctl bin/proxyd bin/ingressd $NODE:~/bin/
 done
 ```
 
@@ -127,7 +128,10 @@ On **node1** (replace `192.168.1.10` with node1's actual IP):
   --grpc-addr 192.168.1.10:7946 \
   --raft-addr 192.168.1.10:7947 \
   --data-dir ~/.local/share/orchestrator \
-  --ingress-addr 0.0.0.0:8080 \
+  --ingress-addr "" \
+  --ingress-tls-addr "" \
+  --registry-addr "" \
+  --ingressd-http "" \
   --dns-addr :5353 \
   --web-addr :7948
 ```
@@ -169,7 +173,11 @@ On **node2** (replace addresses and token with your values):
   --data-dir ~/.local/share/orchestrator \
   --join 192.168.1.10:7946 \
   --join-token a3f9c2d1e4b8071f \
-  --ingress-addr 0.0.0.0:8080 \
+  --admin-token 1b4fe11674167f1a9c72a78dfb374b \
+  --ingress-addr "" \
+  --ingress-tls-addr "" \
+  --registry-addr "" \
+  --ingressd-http "" \
   --dns-addr :5353 \
   --web-addr :7948
 ```
@@ -211,7 +219,10 @@ ExecStart=%h/bin/orchestrator \
   --grpc-addr 192.168.1.10:7946 \
   --raft-addr 192.168.1.10:7947 \
   --data-dir %h/.local/share/orchestrator \
-  --ingress-addr 0.0.0.0:8080 \
+  --ingress-addr "" \
+  --ingress-tls-addr "" \
+  --registry-addr "" \
+  --ingressd-http "" \
   --dns-addr :5353 \
   --web-addr :7948
 Restart=on-failure
@@ -236,7 +247,12 @@ ExecStart=%h/bin/orchestrator \
   --raft-addr 192.168.1.11:7947 \
   --data-dir %h/.local/share/orchestrator \
   --join 192.168.1.10:7946 \
-  --ingress-addr 0.0.0.0:8080 \
+  --join-token <join-token> \
+  --admin-token <admin-token> \
+  --ingress-addr "" \
+  --ingress-tls-addr "" \
+  --registry-addr "" \
+  --ingressd-http "" \
   --dns-addr :5353 \
   --web-addr :7948
 Restart=on-failure
@@ -246,7 +262,7 @@ RestartSec=5s
 WantedBy=default.target
 ```
 
-> **Note:** `--join-token` is intentionally omitted here because the token is already saved in `~/.local/share/orchestrator/join-token` from the initial join. The daemon loads it automatically on restart.
+> **Note:** Keep both `--join-token` and `--admin-token` in the unit, or remove them only after the corresponding credential files have been provisioned in the node's data directory. The daemon persists explicit values supplied during the initial join.
 
 Enable and start on each node:
 

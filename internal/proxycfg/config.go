@@ -151,12 +151,19 @@ func WriteWithMesh(dataDir, localNodeID, dataIP, dnsAddr string, state internraf
 				"rule_id", rule.ID, "container_port", rule.ContainerPort)
 			continue
 		}
+		// A named rule resolves at <name>.svc.local, the same as a TCP Service;
+		// unnamed rules fall back to the rule ID so they still get a (unusable
+		// but harmless) table entry, preserving pre-Name behavior.
+		dnsName := rule.ID
+		if rule.Name != "" {
+			dnsName = rule.Name
+		}
 		slog.Info("proxycfg: writing ingress entry",
-			"rule_id", rule.ID, "system_port", rule.SystemPort,
+			"rule_id", rule.ID, "name", rule.Name, "system_port", rule.SystemPort,
 			"container_port", rule.ContainerPort, "allocated_port", allocPort,
 			"node", wl.NodeID, "node_ip", node.DataIP)
 		cfg.Entries = append(cfg.Entries, Entry{
-			ServiceName:   rule.ID,
+			ServiceName:   dnsName,
 			SystemPort:    rule.SystemPort,
 			AllocatedPort: allocPort,
 			NodeID:        wl.NodeID,

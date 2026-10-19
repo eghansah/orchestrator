@@ -43,6 +43,7 @@ type DomainEntry struct {
 }
 
 type IngressEntry struct {
+	Name          string `yaml:"name,omitempty"`
 	DomainName    string `yaml:"domain_name"` // resolved to domain ID on import
 	Host          string `yaml:"host,omitempty"`
 	PathPrefix    string `yaml:"path_prefix,omitempty"`
@@ -93,6 +94,11 @@ func FromState(state internraft.ClusterState) Bundle {
 	}
 
 	for _, wl := range state.Workloads {
+		// Replica children are derived runtime instances. Export only the parent
+		// definition; import will let the reconciler fan it out again.
+		if wl.GroupName != "" {
+			continue
+		}
 		e := WorkloadEntry{}
 		switch {
 		case wl.Container != nil:
@@ -125,6 +131,7 @@ func FromState(state internraft.ClusterState) Bundle {
 	}
 	for _, r := range state.IngressRules {
 		b.IngressRules = append(b.IngressRules, IngressEntry{
+			Name:          r.Name,
 			DomainName:    domainNames[r.DomainID],
 			Host:          r.Host,
 			PathPrefix:    r.PathPrefix,
@@ -222,6 +229,9 @@ func UnmarshalTemplate(data []byte) (*TemplateBundle, error) {
 	if b.Template.Name == "" {
 		return nil, fmt.Errorf("template bundle missing name")
 	}
+	if err := validateTemplateEntry(b.Template); err != nil {
+		return nil, err
+	}
 	return &b, nil
 }
 
@@ -235,5 +245,122 @@ func Unmarshal(data []byte) (*Bundle, error) {
 	if b.APIVersion != apiVersion {
 		return nil, fmt.Errorf("unsupported api_version %q (expected %q)", b.APIVersion, apiVersion)
 	}
+	for i, e := range b.Workloads {
+		if err := validateWorkloadEntry(e); err != nil {
+			return nil, fmt.Errorf("workload %d: %w", i, err)
+		}
+	}
+	for i, e := range b.Templates {
+		if err := validateTemplateEntry(e); err != nil {
+			return nil, fmt.Errorf("template %d: %w", i, err)
+		}
+	}
+	if err := validateNamedEntries(b); err != nil {
+		return nil, err
+	}
 	return &b, nil
+}
+
+func validateNamedEntries(b Bundle) error {
+	check := func(kind, name string, seen map[string]bool) error {
+		if name == "" {
+			return fmt.Errorf("%s name is required", kind)
+		}
+		if seen[name] {
+			return fmt.Errorf("duplicate %s name %q", kind, name)
+		}
+		seen[name] = true
+		return nil
+	}
+	seen := map[string]bool{}
+	for _, e := range b.Domains {
+		if err := check("domain", e.Name, seen); err != nil {
+			return err
+		}
+	}
+	seen = map[string]bool{}
+	for _, e := range b.Secrets {
+		if err := check("secret", e.Name, seen); err != nil {
+			return err
+		}
+	}
+	seen = map[string]bool{}
+	for _, e := range b.ConfigValues {
+		if err := check("config value", e.Name, seen); err != nil {
+			return err
+		}
+	}
+	seen = map[string]bool{}
+	for _, e := range b.Registries {
+		if err := check("registry", e.Name, seen); err != nil {
+			return err
+		}
+	}
+	seen = map[string]bool{}
+	for _, e := range b.Services {
+		if err := check("service", e.Name, seen); err != nil {
+			return err
+		}
+	}
+	seen = map[string]bool{}
+	for _, e := range b.Workloads {
+		name := ""
+		if e.Container != nil {
+			name = e.Container.Name
+		}
+		if e.Stack != nil {
+			name = e.Stack.Name
+		}
+		if err := check("workload", name, seen); err != nil {
+			return err
+		}
+	}
+	seen = map[string]bool{}
+	for _, e := range b.Templates {
+		if err := check("template", e.Name, seen); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateWorkloadEntry(e WorkloadEntry) error {
+	switch e.Kind {
+	case "container":
+		if e.Container == nil || e.Stack != nil {
+			return fmt.Errorf("container workload must contain only a container spec")
+		}
+		if e.Container.Name == "" {
+			return fmt.Errorf("container workload name is required")
+		}
+	case "stack":
+		if e.Stack == nil || e.Container != nil {
+			return fmt.Errorf("stack workload must contain only a stack spec")
+		}
+		if e.Stack.Name == "" {
+			return fmt.Errorf("stack workload name is required")
+		}
+	default:
+		return fmt.Errorf("unsupported workload kind %q", e.Kind)
+	}
+	return nil
+}
+
+func validateTemplateEntry(e TemplateEntry) error {
+	if e.Name == "" {
+		return fmt.Errorf("template name is required")
+	}
+	switch e.Kind {
+	case "container":
+		if e.Container == nil || e.Stack != nil {
+			return fmt.Errorf("container template must contain only a container spec")
+		}
+	case "stack":
+		if e.Stack == nil || e.Container != nil {
+			return fmt.Errorf("stack template must contain only a stack spec")
+		}
+	default:
+		return fmt.Errorf("unsupported template kind %q", e.Kind)
+	}
+	return nil
 }

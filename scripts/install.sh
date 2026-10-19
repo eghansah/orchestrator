@@ -19,8 +19,6 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# Read early: the XDG_RUNTIME_DIR persistence loop below checks it before
-# argument parsing (and thus before the "defaults" block) runs.
 DRY_RUN=false
 
 # ── logging ──────────────────────────────────────────────────────────────────
@@ -30,46 +28,28 @@ fail() { printf '[install.sh][FAIL] %s\n' "$*" >&2; exit 1; }
 
 [ "$(id -u)" -eq 0 ] && fail "install.sh must not be run as root (this is a strictly usermode installer with no root/sudo steps of its own). Run it as the target user."
 
-# rootless tooling (systemctl --user, the vendored containerd-rootless-setuptool.sh)
-# needs XDG_RUNTIME_DIR pointed at this user's runtime dir. A real login sets this
-# via PAM; reaching this shell through 'sudo -u'/'su' does not, so default it here
-# rather than let systemctl --user fail later with a cryptic "Needs systemd" error.
-if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
-	XDG_RUNTIME_DIR="/run/user/$(id -u)"
-	export XDG_RUNTIME_DIR
-	[ -d "$XDG_RUNTIME_DIR" ] || fail "XDG_RUNTIME_DIR is unset and $XDG_RUNTIME_DIR doesn't exist — user@$(id -u).service probably isn't running. Enable lingering ('sudo loginctl enable-linger $USER') or log in as $USER directly, then re-run install.sh."
-fi
-
-# Persist the same export for future shells on this account (e.g. 'sudo -u' /
-# 'su' hops for manual nerdctl-full commands like containerd-rootless-setuptool.sh),
-# which don't go through PAM and so never get XDG_RUNTIME_DIR set on their own.
-XDG_RUNTIME_DIR_MARKER="# added by orchestrator install.sh"
-# .bashrc is sourced by interactive non-login shells (plain 'sudo -u user bash'),
-# so always ensure it exists. .bash_profile/.profile cover login shells
-# ('sudo -u user -i') — only touch those if the account already has one, since
-# creating one from scratch can change existing login-shell behavior.
-for rcfile in "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.profile"; do
-	[ "$rcfile" = "$HOME/.bashrc" ] || [ -f "$rcfile" ] || continue
-	if [ -f "$rcfile" ] && grep -qF "$XDG_RUNTIME_DIR_MARKER" "$rcfile" 2>/dev/null; then
-		continue
-	fi
-	if $DRY_RUN; then
-		log "[DRY-RUN] would persist XDG_RUNTIME_DIR export to $rcfile"
-	else
-		printf '\n%s\nexport XDG_RUNTIME_DIR=/run/user/%s\n' "$XDG_RUNTIME_DIR_MARKER" "$(id -u)" >>"$rcfile"
-		log "persisted XDG_RUNTIME_DIR export to $rcfile"
-	fi
-done
-
 # ── defaults ─────────────────────────────────────────────────────────────────
 DATA_DIR="${HOME}/.local/share/orchestrator"
 NODE_ID="$(hostname)"
 GRPC_ADDR="0.0.0.0:7946"
 RAFT_ADDR="0.0.0.0:7947"
 WEB_ADDR="0.0.0.0:7948"
-INGRESS_ADDR="0.0.0.0:8080"
-INGRESS_TLS_ADDR="0.0.0.0:8443"
+# ingressd owns the public ingress ports in the packaged deployment. The
+# in-process proxy can still be enabled explicitly with --ingress-addr.
+INGRESS_ADDR=""
+INGRESS_TLS_ADDR=""
 DNS_ADDR="0.0.0.0:5353"
+DATA_ADDR=""
+REGISTRY_ADDR="127.0.0.1:5000"
+INGRESSD_HTTP="127.0.0.1:8080"
+INGRESSD_HTTPS="127.0.0.1:8443"
+MESH=false
+MESH_LISTEN_PORT=51820
+MESH_ENDPOINT=""
+MESH_BACKEND="container"
+WEB_TLS=false
+WEB_TLS_CERT=""
+WEB_TLS_KEY=""
 NAMESPACE="orchestrator"
 ADMIN_TOKEN=""
 BOOTSTRAP=false
@@ -99,9 +79,20 @@ Cluster topology (passed through to the orchestrator systemd unit):
   --grpc-addr ADDR         gRPC listen address (default: 0.0.0.0:7946)
   --raft-addr ADDR         Raft transport address (default: 0.0.0.0:7947)
   --web-addr ADDR          Web console listen address (default: 0.0.0.0:7948)
-  --ingress-addr ADDR      HTTP ingress listen address (default: 0.0.0.0:8080)
-  --ingress-tls-addr ADDR  HTTPS ingress listen address (default: 0.0.0.0:8443)
+  --ingress-addr ADDR      In-process HTTP ingress address (default: disabled; ingressd owns 8080)
+  --ingress-tls-addr ADDR  In-process HTTPS ingress address (default: disabled; ingressd owns 8443)
   --dns-addr ADDR          svc.local DNS listen address (default: 0.0.0.0:5353)
+  --data-addr IP           Routable node address for container traffic
+  --registry-addr ADDR     Local image registry address (empty disables it)
+  --ingressd-http ADDR     ingressd host HTTP binding (default: 127.0.0.1:8080)
+  --ingressd-https ADDR    ingressd host HTTPS binding (default: 127.0.0.1:8443)
+  --mesh                   Enable the WireGuard mesh overlay
+  --mesh-listen-port PORT  Mesh UDP listen port (default: 51820)
+  --mesh-endpoint ADDR     Public mesh endpoint (default: data address:port)
+  --mesh-backend BACKEND   Mesh backend: container or netstack (default: container)
+  --web-tls                Serve the web console over HTTPS
+  --web-tls-cert FILE      Web console TLS certificate
+  --web-tls-key FILE       Web console TLS private key
   --data-dir DIR           Persistent storage dir (default: ~/.local/share/orchestrator)
   --admin-token TOKEN      Bearer token for ControlService/web console (default: auto-generated)
   --namespace NS           nerdctl namespace for managed containers (default: orchestrator)
@@ -126,6 +117,17 @@ while [ $# -gt 0 ]; do
 	--ingress-addr) INGRESS_ADDR="$2"; shift 2 ;;
 	--ingress-tls-addr) INGRESS_TLS_ADDR="$2"; shift 2 ;;
 	--dns-addr) DNS_ADDR="$2"; shift 2 ;;
+	--data-addr) DATA_ADDR="$2"; shift 2 ;;
+	--registry-addr) REGISTRY_ADDR="$2"; shift 2 ;;
+	--ingressd-http) INGRESSD_HTTP="$2"; shift 2 ;;
+	--ingressd-https) INGRESSD_HTTPS="$2"; shift 2 ;;
+	--mesh) MESH=true; shift ;;
+	--mesh-listen-port) MESH_LISTEN_PORT="$2"; shift 2 ;;
+	--mesh-endpoint) MESH_ENDPOINT="$2"; shift 2 ;;
+	--mesh-backend) MESH_BACKEND="$2"; shift 2 ;;
+	--web-tls) WEB_TLS=true; shift ;;
+	--web-tls-cert) WEB_TLS_CERT="$2"; shift 2 ;;
+	--web-tls-key) WEB_TLS_KEY="$2"; shift 2 ;;
 	--data-dir) DATA_DIR="$2"; shift 2 ;;
 	--admin-token) ADMIN_TOKEN="$2"; shift 2 ;;
 	--namespace) NAMESPACE="$2"; shift 2 ;;
@@ -135,6 +137,35 @@ while [ $# -gt 0 ]; do
 	-h | --help) usage; exit 0 ;;
 	*) fail "unknown argument: $1 (see --help)" ;;
 	esac
+done
+
+# rootless tooling (systemctl --user, the vendored containerd-rootless-setuptool.sh)
+# needs XDG_RUNTIME_DIR pointed at this user's runtime dir. Parse arguments first
+# so --help and --dry-run do not depend on the runtime being available.
+if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
+	XDG_RUNTIME_DIR="/run/user/$(id -u)"
+	export XDG_RUNTIME_DIR
+	[ -d "$XDG_RUNTIME_DIR" ] || fail "XDG_RUNTIME_DIR is unset and $XDG_RUNTIME_DIR doesn't exist — user@$(id -u).service probably isn't running. Enable lingering ('sudo loginctl enable-linger $USER') or log in as $USER directly, then re-run install.sh."
+fi
+
+if [ -n "$JOIN" ] && [ -z "$ADMIN_TOKEN" ] && [ ! -s "$DATA_DIR/admin-token" ]; then
+	fail "--admin-token is required when joining a cluster (it must match the existing cluster's admin token)"
+fi
+
+# Persist the runtime export only after parsing, so --dry-run remains
+# side-effect-free.
+XDG_RUNTIME_DIR_MARKER="# added by orchestrator install.sh"
+for rcfile in "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.profile"; do
+	[ "$rcfile" = "$HOME/.bashrc" ] || [ -f "$rcfile" ] || continue
+	if [ -f "$rcfile" ] && grep -qF "$XDG_RUNTIME_DIR_MARKER" "$rcfile" 2>/dev/null; then
+		continue
+	fi
+	if $DRY_RUN; then
+		log "[DRY-RUN] would persist XDG_RUNTIME_DIR export to $rcfile"
+	else
+		printf '\n%s\nexport XDG_RUNTIME_DIR=/run/user/%s\n' "$XDG_RUNTIME_DIR_MARKER" "$(id -u)" >>"$rcfile"
+		log "persisted XDG_RUNTIME_DIR export to $rcfile"
+	fi
 done
 
 for c in tar sha256sum systemctl loginctl grep id uname; do
@@ -310,7 +341,7 @@ fi
 
 # ── Phase 3: install orchestrator binaries ──────────────────────────────────
 
-mkdir -p "$HOME/.local/bin" "$DATA_DIR"
+run mkdir -p "$HOME/.local/bin" "$DATA_DIR"
 for bin in orchestrator ctl proxyd; do
 	[ -f "$SCRIPT_DIR/$bin" ] || fail "$bin binary not found next to install.sh"
 	run install -m755 "$SCRIPT_DIR/$bin" "$HOME/.local/bin/$bin"
@@ -327,6 +358,21 @@ elif [ -n "$JOIN" ]; then
 	[ -n "$JOIN_TOKEN" ] && TOPOLOGY_FLAGS="$TOPOLOGY_FLAGS --join-token $JOIN_TOKEN"
 fi
 [ -n "$ADMIN_TOKEN" ] && TOPOLOGY_FLAGS="$TOPOLOGY_FLAGS --admin-token $ADMIN_TOKEN"
+
+unit_value() {
+	[ -n "$1" ] && printf '%s' "$1" || printf '""'
+}
+
+RUNTIME_FLAGS=""
+[ -n "$DATA_ADDR" ] && RUNTIME_FLAGS="$RUNTIME_FLAGS --data-addr $(unit_value "$DATA_ADDR")"
+RUNTIME_FLAGS="$RUNTIME_FLAGS --registry-addr $(unit_value "$REGISTRY_ADDR")"
+RUNTIME_FLAGS="$RUNTIME_FLAGS --ingressd-http $(unit_value "$INGRESSD_HTTP") --ingressd-https $(unit_value "$INGRESSD_HTTPS")"
+$MESH && RUNTIME_FLAGS="$RUNTIME_FLAGS --mesh --mesh-listen-port $MESH_LISTEN_PORT"
+[ -n "$MESH_ENDPOINT" ] && RUNTIME_FLAGS="$RUNTIME_FLAGS --mesh-endpoint $MESH_ENDPOINT"
+RUNTIME_FLAGS="$RUNTIME_FLAGS --mesh-backend $MESH_BACKEND"
+$WEB_TLS && RUNTIME_FLAGS="$RUNTIME_FLAGS --web-tls"
+[ -n "$WEB_TLS_CERT" ] && RUNTIME_FLAGS="$RUNTIME_FLAGS --web-tls-cert $WEB_TLS_CERT"
+[ -n "$WEB_TLS_KEY" ] && RUNTIME_FLAGS="$RUNTIME_FLAGS --web-tls-key $WEB_TLS_KEY"
 
 render_orchestrator_unit() {
 	cat <<EOF
@@ -348,9 +394,9 @@ ExecStart=$HOME/.local/bin/orchestrator \\
   --raft-addr $RAFT_ADDR \\
   --data-dir $DATA_DIR \\
   --web-addr $WEB_ADDR \\
-  --ingress-addr $INGRESS_ADDR \\
-  --ingress-tls-addr $INGRESS_TLS_ADDR \\
-  --dns-addr $DNS_ADDR $TOPOLOGY_FLAGS
+  --ingress-addr $(unit_value "$INGRESS_ADDR") \\
+  --ingress-tls-addr $(unit_value "$INGRESS_TLS_ADDR") \\
+	--dns-addr $DNS_ADDR $RUNTIME_FLAGS $TOPOLOGY_FLAGS
 
 Restart=on-failure
 RestartSec=5s

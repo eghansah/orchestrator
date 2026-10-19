@@ -320,13 +320,26 @@ func (a *Agent) RemoveWorkload(ctx context.Context, req *gen.RemoveWorkloadReque
 
 	a.mu.Lock()
 	wl, ok := a.workloads[req.WorkloadId]
-	if ok {
-		delete(a.workloads, req.WorkloadId)
-	}
 	a.mu.Unlock()
 
 	if !ok {
-		return &gen.RemoveWorkloadResponse{Accepted: true}, nil // idempotent
+		// The map is deliberately only a cache: it is lost when the agent
+		// restarts, while the runtime workload survives. Reconcile from the
+		// durable workload identity instead of treating a cache miss as proof
+		// that the workload was removed.
+		if req.IsStack {
+			if req.WorkloadName == "" {
+				return nil, status.Error(codes.InvalidArgument, "workload_name is required for stack removal")
+			}
+			if err := a.nc.ComposeDown(ctx, req.WorkloadName); err != nil {
+				return &gen.RemoveWorkloadResponse{Accepted: false, Reason: err.Error()}, nil
+			}
+			return &gen.RemoveWorkloadResponse{Accepted: true}, nil
+		}
+		if err := a.nc.RemoveContainerByWorkloadID(ctx, req.WorkloadId, req.WorkloadName); err != nil {
+			return &gen.RemoveWorkloadResponse{Accepted: false, Reason: err.Error()}, nil
+		}
+		return &gen.RemoveWorkloadResponse{Accepted: true}, nil
 	}
 
 	var removeErr error
@@ -344,5 +357,8 @@ func (a *Agent) RemoveWorkload(ctx context.Context, req *gen.RemoveWorkloadReque
 	if removeErr != nil {
 		return &gen.RemoveWorkloadResponse{Accepted: false, Reason: removeErr.Error()}, nil
 	}
+	a.mu.Lock()
+	delete(a.workloads, req.WorkloadId)
+	a.mu.Unlock()
 	return &gen.RemoveWorkloadResponse{Accepted: true}, nil
 }

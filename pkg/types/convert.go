@@ -34,6 +34,7 @@ func WorkloadToProto(w Workload) *gen.Workload {
 			Mode:      rf.Mode,
 			Service:   rf.Service,
 			Plaintext: rf.Plaintext,
+			IsConfig:  rf.IsConfig,
 		})
 	}
 	return pw
@@ -72,6 +73,7 @@ func WorkloadFromProto(pw *gen.Workload) Workload {
 			Mode:      rf.Mode,
 			Service:   rf.Service,
 			Plaintext: rf.Plaintext,
+			IsConfig:  rf.IsConfig,
 		})
 	}
 	return w
@@ -135,6 +137,10 @@ func ComposeStackSpecToProto(s ComposeStackSpec) *gen.ComposeStackSpec {
 	for i, m := range s.SecretMounts {
 		mounts[i] = &gen.ComposeSecretMount{Service: m.Service, SecretName: m.SecretName, Target: m.Target, Mode: m.Mode}
 	}
+	configMounts := make([]*gen.ComposeConfigMount, len(s.ConfigMounts))
+	for i, m := range s.ConfigMounts {
+		configMounts[i] = &gen.ComposeConfigMount{Service: m.Service, ConfigName: m.ConfigName, Target: m.Target, Mode: m.Mode}
+	}
 	return &gen.ComposeStackSpec{
 		Name:             s.Name,
 		ComposeYaml:      s.ComposeYAML,
@@ -143,6 +149,7 @@ func ComposeStackSpecToProto(s ComposeStackSpec) *gen.ComposeStackSpec {
 		Replicas:         int32(s.Replicas),
 		InsecureRegistry: s.InsecureRegistry,
 		SecretMounts:     mounts,
+		ConfigMounts:     configMounts,
 	}
 }
 
@@ -150,6 +157,10 @@ func ComposeStackSpecFromProto(ps *gen.ComposeStackSpec) ComposeStackSpec {
 	mounts := make([]ComposeSecretMount, len(ps.SecretMounts))
 	for i, m := range ps.SecretMounts {
 		mounts[i] = ComposeSecretMount{Service: m.Service, SecretName: m.SecretName, Target: m.Target, Mode: m.Mode}
+	}
+	configMounts := make([]ComposeConfigMount, len(ps.ConfigMounts))
+	for i, m := range ps.ConfigMounts {
+		configMounts[i] = ComposeConfigMount{Service: m.Service, ConfigName: m.ConfigName, Target: m.Target, Mode: m.Mode}
 	}
 	return ComposeStackSpec{
 		Name:             ps.Name,
@@ -159,6 +170,7 @@ func ComposeStackSpecFromProto(ps *gen.ComposeStackSpec) ComposeStackSpec {
 		Replicas:         int(ps.Replicas),
 		InsecureRegistry: ps.InsecureRegistry,
 		SecretMounts:     mounts,
+		ConfigMounts:     configMounts,
 	}
 }
 
@@ -441,6 +453,7 @@ func ServiceFromProto(ps *gen.Service) Service {
 func IngressRuleToProto(r IngressRule) *gen.IngressRule {
 	return &gen.IngressRule{
 		Id:            r.ID,
+		Name:          r.Name,
 		Host:          r.Host,
 		PathPrefix:    r.PathPrefix,
 		StripPrefix:   r.StripPrefix,
@@ -454,6 +467,7 @@ func IngressRuleToProto(r IngressRule) *gen.IngressRule {
 func IngressRuleFromProto(pr *gen.IngressRule) IngressRule {
 	return IngressRule{
 		ID:            pr.Id,
+		Name:          pr.Name,
 		Host:          pr.Host,
 		PathPrefix:    pr.PathPrefix,
 		StripPrefix:   pr.StripPrefix,

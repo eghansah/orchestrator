@@ -537,6 +537,7 @@ type CreateIngressRequest struct {
 	ContainerFqdn string                 `protobuf:"bytes,3,opt,name=container_fqdn,json=containerFqdn,proto3" json:"container_fqdn,omitempty"`  // target container: "workload" or "service.workload"
 	ContainerPort uint32                 `protobuf:"varint,4,opt,name=container_port,json=containerPort,proto3" json:"container_port,omitempty"` // port the container listens on
 	StripPrefix   bool                   `protobuf:"varint,5,opt,name=strip_prefix,json=stripPrefix,proto3" json:"strip_prefix,omitempty"`       // strip path_prefix before forwarding to backend
+	Name          string                 `protobuf:"bytes,6,opt,name=name,proto3" json:"name,omitempty"`                                         // optional short DNS label, e.g. "api" — resolves at <name>.svc.local
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -604,6 +605,13 @@ func (x *CreateIngressRequest) GetStripPrefix() bool {
 		return x.StripPrefix
 	}
 	return false
+}
+
+func (x *CreateIngressRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
 }
 
 type CreateIngressResponse struct {
@@ -3155,14 +3163,15 @@ const file_control_proto_rawDesc = "" +
 	"\x17GetClusterStateResponse\x12(\n" +
 	"\x05nodes\x18\x01 \x03(\v2\x12.orchestrator.NodeR\x05nodes\x124\n" +
 	"\tworkloads\x18\x02 \x03(\v2\x16.orchestrator.WorkloadR\tworkloads\x12\x1b\n" +
-	"\tleader_id\x18\x03 \x01(\tR\bleaderId\"\xbc\x01\n" +
+	"\tleader_id\x18\x03 \x01(\tR\bleaderId\"\xd0\x01\n" +
 	"\x14CreateIngressRequest\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x1f\n" +
 	"\vpath_prefix\x18\x02 \x01(\tR\n" +
 	"pathPrefix\x12%\n" +
 	"\x0econtainer_fqdn\x18\x03 \x01(\tR\rcontainerFqdn\x12%\n" +
 	"\x0econtainer_port\x18\x04 \x01(\rR\rcontainerPort\x12!\n" +
-	"\fstrip_prefix\x18\x05 \x01(\bR\vstripPrefix\"\x85\x01\n" +
+	"\fstrip_prefix\x18\x05 \x01(\bR\vstripPrefix\x12\x12\n" +
+	"\x04name\x18\x06 \x01(\tR\x04name\"\x85\x01\n" +
 	"\x15CreateIngressResponse\x12\x17\n" +
 	"\arule_id\x18\x01 \x01(\tR\x06ruleId\x12\x1a\n" +
 	"\baccepted\x18\x02 \x01(\bR\baccepted\x12\x16\n" +

@@ -72,6 +72,9 @@ func ControlAuthInterceptor(token string) grpc.UnaryServerInterceptor {
 		if !strings.HasPrefix(info.FullMethod, "/orchestrator.ControlService/") {
 			return handler(ctx, req)
 		}
+		if token == "" {
+			return nil, status.Error(codes.Unauthenticated, "ControlService authentication is not configured")
+		}
 		md, ok := metadata.FromIncomingContext(ctx)
 		if !ok {
 			return nil, status.Error(codes.Unauthenticated, "missing metadata")

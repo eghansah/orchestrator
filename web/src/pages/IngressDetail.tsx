@@ -34,6 +34,7 @@ export default function IngressDetail({ ruleId, onNavigate }: Props) {
   const [flash, setFlash] = useState<FlashbarProps.MessageDefinition[]>([]);
   const [mode, setMode] = useState<ModalMode>(null);
   const [editForm, setEditForm] = useState({
+    name: "",
     domain_id: "",
     path_prefix: "/",
     container_fqdn: "",
@@ -65,6 +66,7 @@ export default function IngressDetail({ ruleId, onNavigate }: Props) {
   function openEdit() {
     if (!rule) return;
     setEditForm({
+      name: rule.name || "",
       domain_id: rule.domain_id,
       path_prefix: rule.path_prefix || "/",
       container_fqdn: rule.container_fqdn,
@@ -82,6 +84,7 @@ export default function IngressDetail({ ruleId, onNavigate }: Props) {
     }
     try {
       await api.updateIngress(rule.id, {
+        name: editForm.name,
         domain_id: editForm.domain_id,
         path_prefix: editForm.path_prefix || "/",
         container_fqdn: editForm.container_fqdn,
@@ -168,6 +171,10 @@ export default function IngressDetail({ ruleId, onNavigate }: Props) {
               <Box>{rule.id}</Box>
             </div>
             <div>
+              <Box variant="awsui-key-label">DNS</Box>
+              <Box>{rule.name ? `${rule.name}.svc.local` : "—"}</Box>
+            </div>
+            <div>
               <Box variant="awsui-key-label">Container FQDN</Box>
               <Box>{rule.container_fqdn}</Box>
             </div>
@@ -201,6 +208,16 @@ export default function IngressDetail({ ruleId, onNavigate }: Props) {
       >
         <Form>
           <SpaceBetween size="m">
+            <FormField
+              label="Name"
+              description="Optional short DNS label — resolves at <name>.svc.local"
+            >
+              <Input
+                value={editForm.name}
+                onChange={(e) => setEditForm((f) => ({ ...f, name: e.detail.value }))}
+                placeholder="api"
+              />
+            </FormField>
             <FormField label="Domain" constraintText="Required">
               <Select
                 filteringType="auto"

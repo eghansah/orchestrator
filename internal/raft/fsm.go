@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/hashicorp/raft"
@@ -328,6 +329,9 @@ func (f *fsm) Apply(l *raft.Log) any {
 		if f.state.IngressRules == nil {
 			f.state.IngressRules = make(map[string]types.IngressRule)
 		}
+		if f.svcNameTaken(rule.Name, rule.ID) {
+			return fmt.Errorf("name %q already in use by another service or web service (svc.local names must be unique)", rule.Name)
+		}
 		slog.Info("fsm: applying ingress rule",
 			"id", rule.ID, "fqdn", rule.ContainerFQDN, "container_port", rule.ContainerPort, "system_port", rule.SystemPort)
 		// Auto-assign system port from the ingress pool on first creation.
@@ -361,6 +365,9 @@ func (f *fsm) Apply(l *raft.Log) any {
 		}
 		if f.state.Services == nil {
 			f.state.Services = make(map[string]types.Service)
+		}
+		if f.svcNameTaken(svc.Name, svc.ID) {
+			return fmt.Errorf("name %q already in use by another service or web service (svc.local names must be unique)", svc.Name)
 		}
 		slog.Info("fsm: applying service",
 			"id", svc.ID, "name", svc.Name, "fqdn", svc.ContainerFQDN, "container_port", svc.ContainerPort, "system_port", svc.SystemPort)
@@ -655,6 +662,28 @@ func (f *fsm) Apply(l *raft.Log) any {
 		}
 	}
 	return nil
+}
+
+// svcNameTaken reports whether name (case-insensitive) is already used by a
+// Service or IngressRule other than excludeID. Both types register into the
+// same svc.local DNS namespace in proxyd, so their names must not collide.
+// An empty name never collides — IngressRule.Name is optional.
+func (f *fsm) svcNameTaken(name, excludeID string) bool {
+	if name == "" {
+		return false
+	}
+	lname := strings.ToLower(name)
+	for id, svc := range f.state.Services {
+		if id != excludeID && strings.ToLower(svc.Name) == lname {
+			return true
+		}
+	}
+	for id, rule := range f.state.IngressRules {
+		if id != excludeID && strings.ToLower(rule.Name) == lname {
+			return true
+		}
+	}
+	return false
 }
 
 func (f *fsm) Snapshot() (raft.FSMSnapshot, error) {

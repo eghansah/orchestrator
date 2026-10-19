@@ -98,6 +98,9 @@ export interface RunRequest {
   command: string[];
   env: string[];
   ports: string[];
+	volumes?: Volume[];
+	config_refs?: Record<string, string>;
+	secret_refs?: Record<string, string>;
 }
 
 export interface StackRequest {
@@ -105,11 +108,13 @@ export interface StackRequest {
   compose_yaml: string;
   secret_refs?: Record<string, string>;
   config_refs?: Record<string, string>;
-  secret_mounts?: SecretMount[];
+	secret_mounts?: SecretMount[];
+	config_mounts?: ConfigMount[];
 }
 
 export interface IngressRule {
   id: string;
+  name: string;
   domain_id: string;
   host: string;
   path_prefix: string;
@@ -120,6 +125,7 @@ export interface IngressRule {
 }
 
 export interface CreateIngressRequest {
+  name?: string;
   domain_id: string;
   path_prefix: string;
   container_fqdn: string;
@@ -235,12 +241,19 @@ export interface SecretMount {
   mode?: number;
 }
 
+export interface ConfigMount {
+  service: string;
+  config_name: string;
+  target?: string;
+  mode?: number;
+}
+
 export interface Volume {
   source: string;
   target?: string;
   read_only?: boolean;
-  type?: string; // "bind" | "volume" | "secret"; empty/omitted treated as "bind"
-  mode?: number; // file perm bits; only meaningful when type === "secret"
+  type?: string; // "bind" | "volume" | "secret" | "config"; empty/omitted treated as "bind"
+  mode?: number; // file perm bits; meaningful for secret/config
 }
 
 export interface WorkloadTemplate {
@@ -255,6 +268,7 @@ export interface WorkloadTemplate {
   secret_refs?: Record<string, string>;
   config_refs?: Record<string, string>;
   secret_mounts?: SecretMount[];
+  config_mounts?: ConfigMount[];
   created_at: number; // unix seconds
 }
 
@@ -274,6 +288,7 @@ export interface CreateTemplateRequest {
   secret_refs?: Record<string, string>;
   config_refs?: Record<string, string>;
   secret_mounts?: SecretMount[];
+  config_mounts?: ConfigMount[];
 }
 
 export interface Registry {

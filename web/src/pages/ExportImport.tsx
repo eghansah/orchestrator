@@ -79,7 +79,7 @@ export default function ExportImport() {
         header={
           <Header
             variant="h2"
-            description="Downloads a portable YAML bundle containing workloads, domains, ingress rules, services, secret references (not values), registries, and templates."
+            description="Downloads a portable YAML bundle containing workloads, domains, ingress rules, services, config values, secret references (not values), registries, and templates."
           >
             Export configuration
           </Header>
