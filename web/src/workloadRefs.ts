@@ -1,4 +1,4 @@
-import { SecretMount, Volume } from "./api";
+import { ConfigMount, SecretMount, Volume } from "./api";
 
 export interface MountEntry { service: string; secretName: string; target: string; mode: string }
 
@@ -41,6 +41,32 @@ export function validateMountEntries(entries: MountEntry[]): string | null {
   return null;
 }
 
+export type ConfigMountEntry = { service: string; configName: string; target: string; mode: string };
+
+export function configMountsToEntries(mounts?: ConfigMount[]): ConfigMountEntry[] {
+  return (mounts ?? []).map((m) => ({ service: m.service, configName: m.config_name, target: m.target ?? "", mode: m.mode ? m.mode.toString(8) : "" }));
+}
+
+export function entriesToConfigMounts(entries: ConfigMountEntry[]): ConfigMount[] | undefined {
+  const mounts: ConfigMount[] = [];
+  for (const e of entries) {
+    if (!e.service || !e.configName) continue;
+    const mount: ConfigMount = { service: e.service, config_name: e.configName };
+    if (e.target) mount.target = e.target;
+    if (e.mode) { const parsed = parseInt(e.mode, 8); if (!isNaN(parsed)) mount.mode = parsed; }
+    mounts.push(mount);
+  }
+  return mounts.length ? mounts : undefined;
+}
+
+export function validateConfigMountEntries(entries: ConfigMountEntry[]): string | null {
+  for (const e of entries) {
+    if (e.configName && !e.service) return `Config mount for "${e.configName}" is missing a service name`;
+    if (e.service && !e.configName) return `Config mount for service "${e.service}" is missing a config name`;
+  }
+  return null;
+}
+
 export interface SecretVolumeEntry { secretName: string; target: string; mode: string }
 
 // volumesToSecretEntries extracts the secret-typed volumes from a container
@@ -71,6 +97,22 @@ export function entriesToSecretVolumes(entries: SecretVolumeEntry[], preserved: 
       const parsed = parseInt(e.mode, 8);
       if (!isNaN(parsed)) vol.mode = parsed;
     }
+    vols.push(vol);
+  }
+  return vols.length ? vols : undefined;
+}
+
+export function volumesToConfigEntries(volumes?: Volume[]): SecretVolumeEntry[] {
+  return (volumes ?? []).filter((v) => v.type === "config").map((v) => ({ secretName: v.source, target: v.target ?? "", mode: v.mode ? v.mode.toString(8) : "" }));
+}
+
+export function entriesToConfigVolumes(entries: SecretVolumeEntry[], preserved: Volume[] = []): Volume[] | undefined {
+  const vols: Volume[] = [...preserved];
+  for (const e of entries) {
+    if (!e.secretName) continue;
+    const vol: Volume = { type: "config", source: e.secretName };
+    if (e.target) vol.target = e.target;
+    if (e.mode) { const parsed = parseInt(e.mode, 8); if (!isNaN(parsed)) vol.mode = parsed; }
     vols.push(vol);
   }
   return vols.length ? vols : undefined;

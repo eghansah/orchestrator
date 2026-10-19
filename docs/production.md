@@ -60,14 +60,15 @@ cd orchestrator
 
 go build -o bin/orchestrator ./cmd/orchestrator
 go build -o bin/ctl          ./cmd/ctl
+go build -o bin/proxyd       ./cmd/proxyd
 go build -o bin/ingressd     ./cmd/ingressd
 
 # Build the ingressd container image (on each node)
 nerdctl build -t ingressd:latest -f cmd/ingressd/Dockerfile .
 
 # Copy binaries to each node
-scp bin/orchestrator bin/ingressd user@node2:~/bin/
-scp bin/ctl                        user@node2:~/bin/
+scp bin/orchestrator bin/proxyd bin/ingressd user@node2:~/bin/
+scp bin/ctl                                  user@node2:~/bin/
 ```
 
 ---
@@ -81,6 +82,8 @@ scp bin/ctl                        user@node2:~/bin/
   --grpc-addr 0.0.0.0:7946 \
   --raft-addr 0.0.0.0:7947 \
   --ingress-addr 0.0.0.0:8080 \
+  --registry-addr "" \
+  --ingressd-http "" \
   --dns-addr :5353 \
   --web-addr :7948
 ```
@@ -130,7 +133,10 @@ On each additional node, run without `--bootstrap`, pointing `--join` at the fir
   --data-dir /var/lib/orchestrator \
   --join 192.168.1.10:7946 \
   --join-token a3f9c2d1e4b8071f \
+  --admin-token <admin-token> \
   --ingress-addr 0.0.0.0:8080 \
+  --registry-addr "" \
+  --ingressd-http "" \
   --dns-addr :5353
 ```
 
@@ -165,7 +171,10 @@ ExecStart=/home/deploy/bin/orchestrator \
   --data-dir %h/.local/share/orchestrator \
   --join FIRST_NODE_IP:7946 \
   --join-token TOKEN \
+  --admin-token ADMIN_TOKEN \
   --ingress-addr 0.0.0.0:8080 \
+  --registry-addr "" \
+  --ingressd-http "" \
   --dns-addr :5353
 Restart=on-failure
 RestartSec=5s

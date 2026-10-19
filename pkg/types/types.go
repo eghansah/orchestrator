@@ -64,6 +64,7 @@ type ComposeStackSpec struct {
 	SecretRefs       map[string]string    `yaml:"secret_refs,omitempty"`       // env_var_name → secret_name; resolved at placement
 	ConfigRefs       map[string]string    `yaml:"config_refs,omitempty"`       // env_var_name → config_name; resolved at placement (plaintext, no OpenBao)
 	SecretMounts     []ComposeSecretMount `yaml:"secret_mounts,omitempty"`     // per-service file-mounted secrets; resolved at placement
+	ConfigMounts     []ComposeConfigMount `yaml:"config_mounts,omitempty"`     // per-service file-mounted configs; resolved at placement
 	ResolvedEnv      []string             `yaml:"-"`                           // runtime only; never exported
 	Replicas         int                  `yaml:"replicas,omitempty"`          // desired replica count; 0 or 1 = single instance
 	InsecureRegistry bool                 `yaml:"insecure_registry,omitempty"` // pass --insecure-registry to nerdctl (plain-HTTP or self-signed registries)
@@ -77,6 +78,15 @@ type ComposeSecretMount struct {
 	SecretName string `yaml:"secret_name"`
 	Target     string `yaml:"target,omitempty"`
 	Mode       uint32 `yaml:"mode,omitempty"` // file perm bits; default 0400
+}
+
+// ComposeConfigMount declares that a cluster config value should be mounted
+// as a file at Target inside a compose service.
+type ComposeConfigMount struct {
+	Service    string `yaml:"service"`
+	ConfigName string `yaml:"config_name"`
+	Target     string `yaml:"target,omitempty"`
+	Mode       uint32 `yaml:"mode,omitempty"`
 }
 
 type PortMapping struct {
@@ -93,6 +103,7 @@ const (
 	VolumeTypeBind   VolumeType = "bind"   // Source is a host path (or named-volume name), same as historical behavior
 	VolumeTypeVolume VolumeType = "volume" // Source is an explicit named nerdctl volume
 	VolumeTypeSecret VolumeType = "secret" // Source is a secret name, resolved from OpenBao at placement time
+	VolumeTypeConfig VolumeType = "config" // Source is a config name, resolved from Raft at placement time
 )
 
 type VolumeMount struct {
@@ -100,7 +111,7 @@ type VolumeMount struct {
 	Source   string     `yaml:"source"` // host path / volume name, or secret name when Type == VolumeTypeSecret
 	Target   string     `yaml:"target"` // defaults to "/run/secrets/<Source>" when Type == VolumeTypeSecret and empty
 	ReadOnly bool       `yaml:"read_only,omitempty"`
-	Mode     uint32     `yaml:"mode,omitempty"` // file perm bits, meaningful only when Type == VolumeTypeSecret; default 0400
+	Mode     uint32     `yaml:"mode,omitempty"` // file perm bits, meaningful for secret/config; default 0400
 }
 
 // EffectiveType returns v.Type, treating the zero value as VolumeTypeBind so
@@ -132,6 +143,7 @@ type ResolvedSecretFile struct {
 	Mode      uint32
 	Service   string // compose service name; empty for single containers
 	Plaintext string
+	IsConfig  bool
 }
 
 // PortAllocation records the host port auto-assigned for one container port.
@@ -210,6 +222,7 @@ type Node struct {
 // and used by proxyd and ingressd to route traffic — no TCP Service required.
 type IngressRule struct {
 	ID            string
+	Name          string // optional short DNS label, e.g. "api" — resolves at <name>.svc.local; shares the svc.local namespace with Service.Name
 	DomainID      string // required; host is derived from the linked Domain
 	Host          string // matched against Host header; empty = match all
 	PathPrefix    string // matched against URL path prefix; empty = "/"

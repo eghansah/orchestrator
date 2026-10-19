@@ -161,6 +161,16 @@ func (s *Server) SubmitStack(ctx context.Context, req *gen.SubmitStackRequest) (
 
 // scheduleAndPlace picks a node, commits to Raft, then calls PlaceWorkload on the agent.
 func (s *Server) scheduleAndPlace(ctx context.Context, wl types.Workload) (*gen.SubmitResponse, error) {
+	// Replica parents are templates for the reconciler. Persist them as pending
+	// so tryFanOut creates the actual instances; placing the parent itself would
+	// produce one extra container and makes export/import non-round-trippable.
+	if replicas(wl) > 1 {
+		wl.Phase = types.PhasePending
+		if err := s.peer.ApplyWorkload(wl); err != nil {
+			return nil, status.Errorf(codes.Internal, "apply workload: %v", err)
+		}
+		return &gen.SubmitResponse{WorkloadId: wl.ID, Accepted: true}, nil
+	}
 	nodeID, nodeAddr, nodeCert, err := s.pickNode()
 	if err != nil {
 		return &gen.SubmitResponse{Accepted: false, Reason: err.Error()}, nil
@@ -245,6 +255,30 @@ func (s *Server) resolveConfigRefs(wl types.Workload) (types.Workload, error) {
 		}
 		specCopy.Env = resolved
 		wl.Container = &specCopy
+		for _, v := range specCopy.Volumes {
+			if v.EffectiveType() != types.VolumeTypeConfig {
+				continue
+			}
+			var found *types.ConfigValue
+			for _, cv := range state.ConfigValues {
+				if cv.Name == v.Source {
+					found = &cv
+					break
+				}
+			}
+			if found == nil {
+				return wl, fmt.Errorf("config value %q not found", v.Source)
+			}
+			target := v.Target
+			if target == "" {
+				target = "/run/configs/" + v.Source
+			}
+			mode := v.Mode
+			if mode == 0 {
+				mode = 0400
+			}
+			wl.ResolvedSecretFiles = append(wl.ResolvedSecretFiles, types.ResolvedSecretFile{Name: v.Source, Target: target, Mode: mode, Plaintext: found.Value, IsConfig: true})
+		}
 	}
 	if wl.Stack != nil {
 		specCopy := *wl.Stack
@@ -254,6 +288,27 @@ func (s *Server) resolveConfigRefs(wl types.Workload) (types.Workload, error) {
 		}
 		specCopy.ResolvedEnv = resolved
 		wl.Stack = &specCopy
+		for _, m := range specCopy.ConfigMounts {
+			var found *types.ConfigValue
+			for _, cv := range state.ConfigValues {
+				if cv.Name == m.ConfigName {
+					found = &cv
+					break
+				}
+			}
+			if found == nil {
+				return wl, fmt.Errorf("config value %q not found", m.ConfigName)
+			}
+			target := m.Target
+			if target == "" {
+				target = "/run/configs/" + m.ConfigName
+			}
+			mode := m.Mode
+			if mode == 0 {
+				mode = 0400
+			}
+			wl.ResolvedSecretFiles = append(wl.ResolvedSecretFiles, types.ResolvedSecretFile{Name: m.ConfigName, Target: target, Mode: mode, Service: m.Service, Plaintext: found.Value, IsConfig: true})
+		}
 	}
 	return wl, nil
 }
@@ -401,16 +456,33 @@ func (s *Server) RemoveWorkload(ctx context.Context, req *gen.RemoveWorkloadRequ
 		return &gen.RemoveWorkloadResponse{Accepted: true}, nil // idempotent
 	}
 
-	if wl.NodeID != "" {
-		if n, nOK := state.Nodes[wl.NodeID]; nOK {
-			if err := s.removeFromNode(ctx, n.Address, n.TLSCert, req.WorkloadId); err != nil {
-				return &gen.RemoveWorkloadResponse{Accepted: false, Reason: err.Error()}, nil
+	// A parent removal must also remove all replica children. Keep the Raft
+	// records until every runtime cleanup has succeeded so retries remain safe.
+	targets := []types.Workload{wl}
+	if wl.GroupName == "" {
+		for _, child := range state.Workloads {
+			if child.GroupName == wl.Name() {
+				targets = append(targets, child)
 			}
 		}
 	}
+	for _, target := range targets {
+		if target.NodeID == "" {
+			continue
+		}
+		n, nOK := state.Nodes[target.NodeID]
+		if !nOK {
+			return &gen.RemoveWorkloadResponse{Accepted: false, Reason: fmt.Sprintf("workload node %q is unavailable", target.NodeID)}, nil
+		}
+		if err := s.removeFromNode(ctx, n.Address, n.TLSCert, target); err != nil {
+			return &gen.RemoveWorkloadResponse{Accepted: false, Reason: err.Error()}, nil
+		}
+	}
 
-	if err := s.peer.RemoveWorkload(req.WorkloadId); err != nil {
-		return nil, status.Errorf(codes.Internal, "remove from raft: %v", err)
+	for _, target := range targets {
+		if err := s.peer.RemoveWorkload(target.ID); err != nil {
+			return nil, status.Errorf(codes.Internal, "remove from raft: %v", err)
+		}
 	}
 	return &gen.RemoveWorkloadResponse{Accepted: true}, nil
 }
@@ -515,14 +587,16 @@ func (s *Server) placeOnNode(ctx context.Context, addr string, certDER []byte, w
 	return nil
 }
 
-func (s *Server) removeFromNode(ctx context.Context, addr string, certDER []byte, workloadID string) error {
+func (s *Server) removeFromNode(ctx context.Context, addr string, certDER []byte, wl types.Workload) error {
 	conn, err := s.dialNode(addr, certDER)
 	if err != nil {
 		return fmt.Errorf("dial %s: %w", addr, err)
 	}
 	defer conn.Close()
 	resp, err := gen.NewNodeServiceClient(conn).RemoveWorkload(ctx, &gen.RemoveWorkloadRequest{
-		WorkloadId: workloadID,
+		WorkloadId:   wl.ID,
+		WorkloadName: wl.Name(),
+		IsStack:      wl.Kind == types.KindStack,
 	})
 	if err != nil {
 		return err
@@ -547,6 +621,7 @@ func (s *Server) CreateIngress(_ context.Context, req *gen.CreateIngressRequest)
 	}
 	rule := types.IngressRule{
 		ID:            newID(),
+		Name:          req.Name,
 		Host:          req.Host,
 		PathPrefix:    req.PathPrefix,
 		StripPrefix:   req.StripPrefix,

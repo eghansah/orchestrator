@@ -29,6 +29,7 @@ message ComposeStackSpec {
   bool   insecure_registry = 5; // pass --insecure-registry to nerdctl (plain-HTTP or self-signed registries)
   repeated ComposeSecretMount secret_mounts = 6; // per-service file-mounted secrets; resolved at placement
   map<string, string> config_refs = 7; // env_var_name → config_name; resolved at placement (plaintext, no OpenBao)
+  repeated ComposeConfigMount config_mounts = 8; // per-service file-mounted configs; resolved at placement
 }
 
 // ComposeSecretMount declares that Service should get SecretName mounted as a
@@ -38,6 +39,13 @@ message ComposeSecretMount {
   string secret_name = 2;
   string target      = 3; // defaults to "/run/secrets/<secret_name>" when empty
   uint32 mode         = 4; // file perm bits; default 0400
+}
+
+message ComposeConfigMount {
+  string service     = 1;
+  string config_name = 2;
+  string target      = 3;
+  uint32 mode        = 4;
 }
 
 // ResolvedSecretFile carries one secret's plaintext, resolved from OpenBao at
@@ -50,6 +58,7 @@ message ResolvedSecretFile {
   uint32 mode      = 3;
   string service   = 4; // compose service name; empty for single containers
   string plaintext = 5;
+  bool is_config    = 6; // true when plaintext came from a Raft config value
 }
 
 // Secret holds metadata for a named cluster secret. Values live in OpenBao;
@@ -144,8 +153,8 @@ message VolumeMount {
   string source = 1; // host path or named volume, or secret name when type=="secret"
   string target = 2; // container path
   bool   read_only = 3;
-  string type = 4; // "" (bind, default) | "volume" | "secret"
-  uint32 mode = 5; // file perm bits; meaningful only when type=="secret"; default 0400
+  string type = 4; // "" (bind, default) | "volume" | "secret" | "config"
+  uint32 mode = 5; // file perm bits; meaningful for secret/config; default 0400
 }
 
 // ── Port allocation ───────────────────────────────────────────────────────────
@@ -214,6 +223,7 @@ message IngressRule {
   uint32 system_port    = 6; // auto-assigned from ingress pool (43000–45767)
   int64  created_at     = 7; // unix seconds
   bool   strip_prefix   = 8; // strip path_prefix before forwarding to backend
+  string name           = 9; // optional short DNS label, e.g. "api" — resolves at <name>.svc.local
 }
 
 // ── Service discovery ─────────────────────────────────────────────────────────
@@ -247,6 +257,10 @@ enum NodeStatus {
 
 message RemoveWorkloadRequest {
   string workload_id = 1;
+  // Runtime identity is supplied by the control plane so an agent can remove
+  // workloads even when its in-memory placement map was lost on restart.
+  string workload_name = 2;
+  bool is_stack = 3;
 }
 
 message RemoveWorkloadResponse {

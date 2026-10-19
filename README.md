@@ -28,6 +28,7 @@ Both are file-watching daemons — the orchestrator writes their config files an
 # Build
 go build -o bin/orchestrator ./cmd/orchestrator
 go build -o bin/ctl         ./cmd/ctl
+go build -o bin/proxyd      ./cmd/proxyd
 go build -o bin/ingressd    ./cmd/ingressd
 
 # Bootstrap a single-node cluster
@@ -37,6 +38,8 @@ go build -o bin/ingressd    ./cmd/ingressd
   --grpc-addr 0.0.0.0:7946 \
   --raft-addr 127.0.0.1:7947 \
   --ingress-addr 0.0.0.0:8080 \
+  --registry-addr "" \
+  --ingressd-http "" \
   --dns-addr :5353 \
   --web-addr :7948
 ```

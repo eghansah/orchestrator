@@ -189,6 +189,9 @@ func main() {
 	cfg.joinToken = resolveJoinToken(cfg.dataDir, cfg.joinToken, cfg.bootstrap)
 	cfg.adminToken = resolveAdminToken(cfg.dataDir, cfg.adminToken, cfg.bootstrap)
 	cfg.webPassword = resolveWebPassword(cfg.dataDir, cfg.webPassword, cfg.bootstrap)
+	if cfg.joinAddr != "" && cfg.adminToken == "" {
+		dieOnErr(fmt.Errorf("joining a cluster requires --admin-token matching the existing cluster; refusing to start with an empty ControlService credential"), "validate join credentials")
+	}
 	if cfg.dataAddr == "" {
 		cfg.dataAddr = detectDataIP()
 	}
@@ -958,7 +961,7 @@ func stateReportLoop(
 // ── Utilities ─────────────────────────────────────────────────────────────────
 
 // resolveJoinToken returns the join token to use, in priority order:
-//  1. Explicit --join-token flag value (saved to disk when bootstrapping).
+//  1. Explicit --join-token flag value (saved to disk on this node).
 //  2. Token previously saved to <data-dir>/join-token.
 //  3. Auto-generated random token (bootstrap only — saved and printed).
 //
@@ -968,9 +971,9 @@ func resolveJoinToken(dataDir, flagToken string, bootstrap bool) string {
 	tokenFile := filepath.Join(dataDir, "join-token")
 
 	if flagToken != "" {
-		if bootstrap {
-			if err := os.MkdirAll(dataDir, 0o700); err == nil {
-				_ = os.WriteFile(tokenFile, []byte(flagToken), 0o600)
+		if err := os.MkdirAll(dataDir, 0o700); err == nil {
+			if err := os.WriteFile(tokenFile, []byte(flagToken), 0o600); err != nil {
+				slog.Warn("could not save join token to file", "path", tokenFile, "err", err)
 			}
 		}
 		return flagToken
@@ -1006,9 +1009,9 @@ func resolveAdminToken(dataDir, flagToken string, bootstrap bool) string {
 	tokenFile := filepath.Join(dataDir, "admin-token")
 
 	if flagToken != "" {
-		if bootstrap {
-			if err := os.MkdirAll(dataDir, 0o700); err == nil {
-				_ = os.WriteFile(tokenFile, []byte(flagToken), 0o600)
+		if err := os.MkdirAll(dataDir, 0o700); err == nil {
+			if err := os.WriteFile(tokenFile, []byte(flagToken), 0o600); err != nil {
+				slog.Warn("could not save admin token to file", "path", tokenFile, "err", err)
 			}
 		}
 		return flagToken

@@ -626,11 +626,14 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Name    string   `json:"name"`
-		Image   string   `json:"image"`
-		Command []string `json:"command"`
-		Env     []string `json:"env"`
-		Ports   []string `json:"ports"`
+		Name       string            `json:"name"`
+		Image      string            `json:"image"`
+		Command    []string          `json:"command"`
+		Env        []string          `json:"env"`
+		Ports      []string          `json:"ports"`
+		Volumes    []volumeJSON      `json:"volumes,omitempty"`
+		ConfigRefs map[string]string `json:"config_refs,omitempty"`
+		SecretRefs map[string]string `json:"secret_refs,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -646,14 +649,21 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		}
 		ports = append(ports, pm)
 	}
+	volumes := make([]*gen.VolumeMount, 0, len(req.Volumes))
+	for _, v := range req.Volumes {
+		volumes = append(volumes, &gen.VolumeMount{Source: v.Source, Target: v.Target, ReadOnly: v.ReadOnly, Type: v.Type, Mode: v.Mode})
+	}
 
 	resp, err := s.ctrl.SubmitContainer(r.Context(), &gen.SubmitContainerRequest{
 		Spec: &gen.ContainerSpec{
-			Name:    req.Name,
-			Image:   req.Image,
-			Command: req.Command,
-			Env:     req.Env,
-			Ports:   ports,
+			Name:       req.Name,
+			Image:      req.Image,
+			Command:    req.Command,
+			Env:        req.Env,
+			Ports:      ports,
+			Volumes:    volumes,
+			ConfigRefs: req.ConfigRefs,
+			SecretRefs: req.SecretRefs,
 		},
 	})
 	if err != nil {
@@ -671,6 +681,7 @@ func (s *Server) handleStack(w http.ResponseWriter, r *http.Request) {
 		SecretRefs   map[string]string `json:"secret_refs,omitempty"`
 		ConfigRefs   map[string]string `json:"config_refs,omitempty"`
 		SecretMounts []secretMountJSON `json:"secret_mounts,omitempty"`
+		ConfigMounts []configMountJSON `json:"config_mounts,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -685,6 +696,10 @@ func (s *Server) handleStack(w http.ResponseWriter, r *http.Request) {
 			Mode:       m.Mode,
 		})
 	}
+	var configMounts []*gen.ComposeConfigMount
+	for _, m := range req.ConfigMounts {
+		configMounts = append(configMounts, &gen.ComposeConfigMount{Service: m.Service, ConfigName: m.ConfigName, Target: m.Target, Mode: m.Mode})
+	}
 	resp, err := s.ctrl.SubmitStack(r.Context(), &gen.SubmitStackRequest{
 		Spec: &gen.ComposeStackSpec{
 			Name:         req.Name,
@@ -692,6 +707,7 @@ func (s *Server) handleStack(w http.ResponseWriter, r *http.Request) {
 			SecretRefs:   req.SecretRefs,
 			ConfigRefs:   req.ConfigRefs,
 			SecretMounts: secretMounts,
+			ConfigMounts: configMounts,
 		},
 	})
 	if err != nil {
@@ -785,6 +801,7 @@ func (s *Server) handleDrain(w http.ResponseWriter, r *http.Request) {
 
 type ingressRuleJSON struct {
 	ID            string `json:"id"`
+	Name          string `json:"name"`
 	DomainID      string `json:"domain_id"`
 	Host          string `json:"host"`
 	PathPrefix    string `json:"path_prefix"`
@@ -801,6 +818,7 @@ func (s *Server) handleListIngress(w http.ResponseWriter, _ *http.Request) {
 	for _, r := range state.IngressRules {
 		rules = append(rules, ingressRuleJSON{
 			ID:            r.ID,
+			Name:          r.Name,
 			DomainID:      r.DomainID,
 			Host:          r.Host,
 			PathPrefix:    r.PathPrefix,
@@ -825,6 +843,7 @@ func (s *Server) handleListIngress(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handleCreateIngress(w http.ResponseWriter, r *http.Request) {
 	var req struct {
+		Name          string `json:"name"`
 		DomainID      string `json:"domain_id"`
 		PathPrefix    string `json:"path_prefix"`
 		StripPrefix   bool   `json:"strip_prefix"`
@@ -863,6 +882,7 @@ func (s *Server) handleCreateIngress(w http.ResponseWriter, r *http.Request) {
 	}
 	rule := types.IngressRule{
 		ID:            newIngressID(),
+		Name:          req.Name,
 		DomainID:      domain.ID,
 		Host:          domain.Name,
 		PathPrefix:    req.PathPrefix,
@@ -899,6 +919,7 @@ func (s *Server) handleDeleteIngress(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleUpdateIngress(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var req struct {
+		Name          string `json:"name"`
 		DomainID      string `json:"domain_id"`
 		PathPrefix    string `json:"path_prefix"`
 		StripPrefix   bool   `json:"strip_prefix"`
@@ -934,6 +955,7 @@ func (s *Server) handleUpdateIngress(w http.ResponseWriter, r *http.Request) {
 	}
 	updated := types.IngressRule{
 		ID:            existing.ID,
+		Name:          req.Name,
 		DomainID:      domain.ID,
 		Host:          domain.Name,
 		PathPrefix:    req.PathPrefix,
@@ -949,6 +971,7 @@ func (s *Server) handleUpdateIngress(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, map[string]any{
 		"id":             updated.ID,
+		"name":           updated.Name,
 		"domain_id":      updated.DomainID,
 		"host":           updated.Host,
 		"path_prefix":    updated.PathPrefix,
@@ -2143,6 +2166,12 @@ func (s *Server) handleRestartContainer(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
+func newServiceID() string {
+	b := make([]byte, 8)
+	_, _ = crand.Read(b)
+	return fmt.Sprintf("%x", b)
+}
+
 func newRegistryID() string {
 	b := make([]byte, 8)
 	_, _ = crand.Read(b)
@@ -2170,6 +2199,7 @@ type templateRequestJSON struct {
 	SecretRefs       map[string]string `json:"secret_refs,omitempty"` // env_var_name → secret_name; resolved at placement
 	ConfigRefs       map[string]string `json:"config_refs,omitempty"` // env_var_name → config_name; resolved at placement
 	SecretMounts     []secretMountJSON `json:"secret_mounts,omitempty"`
+	ConfigMounts     []configMountJSON `json:"config_mounts,omitempty"`
 }
 
 // volumeJSON mirrors types.VolumeMount. Type "secret" mounts a secret as a
@@ -2191,6 +2221,13 @@ type secretMountJSON struct {
 	Mode       uint32 `json:"mode,omitempty"`
 }
 
+type configMountJSON struct {
+	Service    string `json:"service"`
+	ConfigName string `json:"config_name"`
+	Target     string `json:"target,omitempty"`
+	Mode       uint32 `json:"mode,omitempty"`
+}
+
 type templateJSON struct {
 	ID               string            `json:"id"`
 	Name             string            `json:"name"`
@@ -2203,6 +2240,7 @@ type templateJSON struct {
 	SecretRefs       map[string]string `json:"secret_refs,omitempty"`
 	ConfigRefs       map[string]string `json:"config_refs,omitempty"`
 	SecretMounts     []secretMountJSON `json:"secret_mounts,omitempty"`
+	ConfigMounts     []configMountJSON `json:"config_mounts,omitempty"`
 	CreatedAt        int64             `json:"created_at"`
 }
 
@@ -2226,6 +2264,9 @@ func templateToJSON(t types.WorkloadTemplate) templateJSON {
 				Target:     m.Target,
 				Mode:       m.Mode,
 			})
+		}
+		for _, m := range t.Stack.ConfigMounts {
+			out.ConfigMounts = append(out.ConfigMounts, configMountJSON{Service: m.Service, ConfigName: m.ConfigName, Target: m.Target, Mode: m.Mode})
 		}
 	}
 	if t.Container != nil {
@@ -2267,6 +2308,9 @@ func templateFromRequest(req templateRequestJSON) (types.WorkloadTemplate, error
 				Target:     m.Target,
 				Mode:       m.Mode,
 			})
+		}
+		for _, m := range req.ConfigMounts {
+			stack.ConfigMounts = append(stack.ConfigMounts, types.ComposeConfigMount{Service: m.Service, ConfigName: m.ConfigName, Target: m.Target, Mode: m.Mode})
 		}
 		t.Stack = stack
 	case "container":
@@ -3611,96 +3655,20 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 		report.Imported["domains"]++
 	}
 
-	// ── 2. Workloads ──────────────────────────────────────────────────────────
-	existingWorkloadNames := make(map[string]bool)
-	for _, wl := range state.Workloads {
-		existingWorkloadNames[wl.Name()] = true
-	}
-	for _, we := range b.Workloads {
-		name := ""
-		if we.Container != nil {
-			name = we.Container.Name
-		} else if we.Stack != nil {
-			name = we.Stack.Name
-		}
-		if existingWorkloadNames[name] && !overwrite {
-			report.Skipped = append(report.Skipped, "workload "+name+" already exists")
-			continue
-		}
-		var submitErr error
-		if we.Kind == "container" && we.Container != nil {
-			_, submitErr = s.ctrl.SubmitContainer(ctx, &gen.SubmitContainerRequest{
-				Spec: types.ContainerSpecToProto(*we.Container),
-			})
-		} else if we.Kind == "stack" && we.Stack != nil {
-			_, submitErr = s.ctrl.SubmitStack(ctx, &gen.SubmitStackRequest{
-				Spec: types.ComposeStackSpecToProto(*we.Stack),
-			})
-		}
-		if submitErr != nil {
-			report.Errors = append(report.Errors, "workload "+name+": "+submitErr.Error())
-			continue
-		}
-		report.Imported["workloads"]++
-	}
-
-	// ── 3. Services ───────────────────────────────────────────────────────────
-	existingSvcNames := make(map[string]bool)
-	for _, svc := range state.Services {
-		existingSvcNames[svc.Name] = true
-	}
-	for _, se := range b.Services {
-		if existingSvcNames[se.Name] && !overwrite {
-			report.Skipped = append(report.Skipped, "service "+se.Name+" already exists")
-			continue
-		}
-		_, err := s.ctrl.CreateService(ctx, &gen.CreateServiceRequest{
-			Name:          se.Name,
-			ContainerFqdn: se.ContainerFQDN,
-			ContainerPort: se.ContainerPort,
-		})
-		if err != nil {
-			report.Errors = append(report.Errors, "service "+se.Name+": "+err.Error())
-			continue
-		}
-		report.Imported["services"]++
-	}
-
-	// ── 4. Ingress rules ──────────────────────────────────────────────────────
-	for _, ie := range b.IngressRules {
-		domainID, ok := importedDomainIDs[ie.DomainName]
-		if !ok {
-			report.Errors = append(report.Errors, "ingress for "+ie.DomainName+": domain not found")
-			continue
-		}
-		host := ie.Host
-		if host == "" {
-			host = ie.DomainName
-		}
-		rule := types.IngressRule{
-			ID:            newIngressID(),
-			DomainID:      domainID,
-			Host:          host,
-			PathPrefix:    ie.PathPrefix,
-			StripPrefix:   ie.StripPrefix,
-			ContainerFQDN: ie.ContainerFQDN,
-			ContainerPort: ie.ContainerPort,
-			CreatedAt:     time.Now(),
-		}
-		if err := s.peer.ApplyIngress(rule); err != nil {
-			report.Errors = append(report.Errors, "ingress "+ie.DomainName+ie.PathPrefix+": "+err.Error())
-			continue
-		}
-		report.Imported["ingress_rules"]++
-	}
-
-	// ── 5. Secrets (ref only — values live in OpenBao) ────────────────────────
-	existingSecretNames := make(map[string]bool)
-	for _, sec := range state.Secrets {
-		existingSecretNames[sec.Name] = true
-	}
+	// ── 2. Secrets (ref only — values live in OpenBao) ────────────────────────
+	// Imported before Workloads: SubmitContainer/SubmitStack resolves
+	// SecretRefs/ConfigRefs synchronously, so the referenced names must
+	// already exist in Raft state or placement fails.
 	for _, se := range b.Secrets {
-		if existingSecretNames[se.Name] && !overwrite {
+		var existing *types.Secret
+		for _, candidate := range state.Secrets {
+			if candidate.Name == se.Name {
+				c := candidate
+				existing = &c
+				break
+			}
+		}
+		if existing != nil && !overwrite {
 			report.Skipped = append(report.Skipped, "secret "+se.Name+" already exists")
 			continue
 		}
@@ -3710,6 +3678,10 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 			BaoPath:   se.BaoPath,
 			CreatedAt: time.Now(),
 		}
+		if existing != nil {
+			sec.ID = existing.ID
+			sec.CreatedAt = existing.CreatedAt
+		}
 		if err := s.peer.ApplySecret(sec); err != nil {
 			report.Errors = append(report.Errors, "secret "+se.Name+": "+err.Error())
 			continue
@@ -3717,7 +3689,7 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 		report.Imported["secrets"]++
 	}
 
-	// ── 5b. Config values (real values — plaintext, not sensitive) ────────────
+	// ── 3. Config values (real values — plaintext, not sensitive) ─────────────
 	existingConfigByName := make(map[string]types.ConfigValue)
 	for _, cv := range state.ConfigValues {
 		existingConfigByName[cv.Name] = cv
@@ -3745,16 +3717,165 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 			report.Errors = append(report.Errors, "config value "+ce.Name+": "+err.Error())
 			continue
 		}
+		existingConfigByName[ce.Name] = cv
 		report.Imported["config_values"]++
 	}
 
-	// ── 6. Registries ─────────────────────────────────────────────────────────
-	existingRegNames := make(map[string]bool)
-	for _, reg := range state.Registries {
-		existingRegNames[reg.Name] = true
+	// ── 4. Workloads ──────────────────────────────────────────────────────────
+	for _, we := range b.Workloads {
+		name := ""
+		if we.Container != nil {
+			name = we.Container.Name
+		} else if we.Stack != nil {
+			name = we.Stack.Name
+		}
+		var existingIDs []string
+		for id, existing := range state.Workloads {
+			if existing.Name() == name {
+				existingIDs = append(existingIDs, id)
+			}
+		}
+		if len(existingIDs) > 0 && !overwrite {
+			report.Skipped = append(report.Skipped, "workload "+name+" already exists")
+			continue
+		}
+		if overwrite {
+			failed := false
+			for _, id := range existingIDs {
+				resp, err := s.ctrl.RemoveWorkload(ctx, &gen.RemoveWorkloadRequest{WorkloadId: id})
+				if err != nil || resp == nil || !resp.Accepted {
+					reason := "unknown removal error"
+					if err != nil {
+						reason = err.Error()
+					} else if resp != nil {
+						reason = resp.Reason
+					}
+					report.Errors = append(report.Errors, "workload "+name+": cannot overwrite existing workload: "+reason)
+					failed = true
+					break
+				}
+			}
+			if failed {
+				continue
+			}
+		}
+		var resp *gen.SubmitResponse
+		var submitErr error
+		if we.Kind == "container" && we.Container != nil {
+			resp, submitErr = s.ctrl.SubmitContainer(ctx, &gen.SubmitContainerRequest{
+				Spec: types.ContainerSpecToProto(*we.Container),
+			})
+		} else if we.Kind == "stack" && we.Stack != nil {
+			resp, submitErr = s.ctrl.SubmitStack(ctx, &gen.SubmitStackRequest{
+				Spec: types.ComposeStackSpecToProto(*we.Stack),
+			})
+		}
+		if submitErr != nil {
+			report.Errors = append(report.Errors, "workload "+name+": "+submitErr.Error())
+			continue
+		}
+		if resp != nil && !resp.Accepted {
+			report.Errors = append(report.Errors, "workload "+name+": "+resp.Reason)
+			continue
+		}
+		report.Imported["workloads"]++
 	}
+
+	// ── 5. Services ───────────────────────────────────────────────────────────
+	existingSvcNames := make(map[string]bool)
+	for _, svc := range state.Services {
+		existingSvcNames[svc.Name] = true
+	}
+	for _, se := range b.Services {
+		var existing *types.Service
+		for _, candidate := range state.Services {
+			if candidate.Name == se.Name {
+				c := candidate
+				existing = &c
+				break
+			}
+		}
+		if existing != nil && !overwrite {
+			report.Skipped = append(report.Skipped, "service "+se.Name+" already exists")
+			continue
+		}
+		svc := types.Service{ID: newServiceID(), Name: se.Name, ContainerFQDN: se.ContainerFQDN, ContainerPort: se.ContainerPort, CreatedAt: time.Now()}
+		if existing != nil {
+			svc.ID = existing.ID
+			svc.SystemPort = existing.SystemPort
+			svc.CreatedAt = existing.CreatedAt
+		}
+		err := s.peer.ApplyService(svc)
+		if err != nil {
+			report.Errors = append(report.Errors, "service "+se.Name+": "+err.Error())
+			continue
+		}
+		report.Imported["services"]++
+	}
+
+	// ── 6. Ingress rules ──────────────────────────────────────────────────────
+	existingIngressNames := make(map[string]bool)
+	for _, rule := range state.IngressRules {
+		if rule.Name != "" {
+			existingIngressNames[rule.Name] = true
+		}
+	}
+	for _, ie := range b.IngressRules {
+		if ie.Name != "" && (existingIngressNames[ie.Name] || existingSvcNames[ie.Name]) && !overwrite {
+			report.Skipped = append(report.Skipped, "web service "+ie.Name+" already exists")
+			continue
+		}
+		domainID, ok := importedDomainIDs[ie.DomainName]
+		if !ok {
+			report.Errors = append(report.Errors, "ingress for "+ie.DomainName+": domain not found")
+			continue
+		}
+		host := ie.Host
+		if host == "" {
+			host = ie.DomainName
+		}
+		rule := types.IngressRule{
+			ID:            newIngressID(),
+			Name:          ie.Name,
+			DomainID:      domainID,
+			Host:          host,
+			PathPrefix:    ie.PathPrefix,
+			StripPrefix:   ie.StripPrefix,
+			ContainerFQDN: ie.ContainerFQDN,
+			ContainerPort: ie.ContainerPort,
+			CreatedAt:     time.Now(),
+		}
+		if overwrite && ie.Name != "" {
+			for _, existing := range state.IngressRules {
+				if existing.Name == ie.Name {
+					rule.ID = existing.ID
+					rule.SystemPort = existing.SystemPort
+					rule.CreatedAt = existing.CreatedAt
+					break
+				}
+			}
+		}
+		if err := s.peer.ApplyIngress(rule); err != nil {
+			report.Errors = append(report.Errors, "ingress "+ie.DomainName+ie.PathPrefix+": "+err.Error())
+			continue
+		}
+		if ie.Name != "" {
+			existingIngressNames[ie.Name] = true
+		}
+		report.Imported["ingress_rules"]++
+	}
+
+	// ── 7. Registries ─────────────────────────────────────────────────────────
 	for _, re := range b.Registries {
-		if existingRegNames[re.Name] && !overwrite {
+		var existing *types.Registry
+		for _, candidate := range state.Registries {
+			if candidate.Name == re.Name {
+				c := candidate
+				existing = &c
+				break
+			}
+		}
+		if existing != nil && !overwrite {
 			report.Skipped = append(report.Skipped, "registry "+re.Name+" already exists")
 			continue
 		}
@@ -3766,6 +3887,10 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 			Password:  re.Password,
 			CreatedAt: time.Now(),
 		}
+		if existing != nil {
+			reg.ID = existing.ID
+			reg.CreatedAt = existing.CreatedAt
+		}
 		if err := s.peer.ApplyRegistry(reg); err != nil {
 			report.Errors = append(report.Errors, "registry "+re.Name+": "+err.Error())
 			continue
@@ -3773,17 +3898,25 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 		report.Imported["registries"]++
 	}
 
-	// ── 7. Templates ──────────────────────────────────────────────────────────
-	existingTplNames := make(map[string]bool)
-	for _, t := range state.Templates {
-		existingTplNames[t.Name] = true
-	}
+	// ── 8. Templates ──────────────────────────────────────────────────────────
 	for _, te := range b.Templates {
-		if existingTplNames[te.Name] && !overwrite {
+		var existing *types.WorkloadTemplate
+		for _, candidate := range state.Templates {
+			if candidate.Name == te.Name {
+				c := candidate
+				existing = &c
+				break
+			}
+		}
+		if existing != nil && !overwrite {
 			report.Skipped = append(report.Skipped, "template "+te.Name+" already exists")
 			continue
 		}
-		t := templateFromEntry(te, newTemplateID(), time.Now())
+		id, createdAt := newTemplateID(), time.Now()
+		if existing != nil {
+			id, createdAt = existing.ID, existing.CreatedAt
+		}
+		t := templateFromEntry(te, id, createdAt)
 		if err := s.peer.ApplyTemplate(t); err != nil {
 			report.Errors = append(report.Errors, "template "+te.Name+": "+err.Error())
 			continue

@@ -29,6 +29,7 @@ export default function Ingress({ onNavigate }: Props) {
   const [flash, setFlash] = useState<FlashbarProps.MessageDefinition[]>([]);
   const [creating, setCreating] = useState(false);
   const [createForm, setCreateForm] = useState({
+    name: "",
     domain_id: "",
     path_prefix: "/",
     container_fqdn: "",
@@ -81,6 +82,7 @@ export default function Ingress({ onNavigate }: Props) {
     }
     try {
       const resp = await api.createIngress({
+        name: createForm.name,
         domain_id: createForm.domain_id,
         path_prefix: createForm.path_prefix || "/",
         container_fqdn: createForm.container_fqdn,
@@ -91,7 +93,7 @@ export default function Ingress({ onNavigate }: Props) {
       } else {
         addFlash("success", `Web service ${resp.rule_id} created (system port ${resp.system_port})`);
         setCreating(false);
-        setCreateForm({ domain_id: "", path_prefix: "/", container_fqdn: "", container_port: "" });
+        setCreateForm({ name: "", domain_id: "", path_prefix: "/", container_fqdn: "", container_port: "" });
         load();
       }
     } catch (e) {
@@ -131,7 +133,7 @@ export default function Ingress({ onNavigate }: Props) {
       header={
         <Header
           variant="h1"
-          description="HTTP/HTTPS routing rules that direct inbound web traffic to workloads by domain and URL path prefix. Internally, ingressd drives an HAProxy frontend that matches the Host header and path, then forwards to the TCP service backing the workload. Longest path prefix wins."
+          description="HTTP/HTTPS routing rules that direct inbound web traffic to workloads by domain and URL path prefix. Internally, ingressd drives an HAProxy frontend that matches the Host header and path, then forwards to the TCP service backing the workload. Longest path prefix wins. Give a rule a Name to also reach it internally at <name>.svc.local."
           actions={<Button iconName="refresh" onClick={load}>Refresh</Button>}
         >
           Web Services
@@ -176,6 +178,7 @@ export default function Ingress({ onNavigate }: Props) {
           { id: "container_fqdn", header: "Container FQDN", cell: (r) => r.container_fqdn },
           { id: "container_port", header: "Container port", cell: (r) => r.container_port },
           { id: "system_port", header: "System port", cell: (r) => r.system_port },
+          { id: "dns", header: "DNS", cell: (r) => (r.name ? `${r.name}.svc.local` : "—") },
           { id: "age", header: "Age", cell: (r) => formatAge(r.created_at) },
         ]}
         items={rules}
@@ -199,6 +202,16 @@ export default function Ingress({ onNavigate }: Props) {
       >
         <Form>
           <SpaceBetween size="m">
+            <FormField
+              label="Name"
+              description="Optional short DNS label, e.g. api — resolves at <name>.svc.local (shares the same namespace as TCP Services)"
+            >
+              <Input
+                value={createForm.name}
+                onChange={(e) => setCreateForm((f) => ({ ...f, name: e.detail.value }))}
+                placeholder="api"
+              />
+            </FormField>
             <FormField
               label="Domain"
               description="The registered domain this rule will match on"

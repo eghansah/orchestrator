@@ -676,7 +676,7 @@ func buildRunArgs(workloadID string, spec types.ContainerSpec, portAllocations [
 		args = append(args, "-p", fmt.Sprintf("127.0.0.1:%d:%d/%s", pa.AllocatedPort, pa.ContainerPort, proto))
 	}
 	for _, v := range spec.Volumes {
-		if v.EffectiveType() == types.VolumeTypeSecret {
+		if v.EffectiveType() == types.VolumeTypeSecret || v.EffectiveType() == types.VolumeTypeConfig {
 			continue // materialized separately as a staged tmpfs bind mount; see RunContainer
 		}
 		mount := fmt.Sprintf("%s:%s", v.Source, v.Target)
@@ -740,6 +740,30 @@ func (c *Client) RemoveContainer(ctx context.Context, name string) error {
 		slog.Warn("nerdctl: failed to remove secret staging dir", "container", name, "err", rmErr)
 	}
 	return err
+}
+
+// RemoveContainerByWorkloadID removes managed containers belonging to a
+// workload. This is used after an agent restart, when the agent's in-memory
+// workload map is empty but containerd still has the workload label.
+func (c *Client) RemoveContainerByWorkloadID(ctx context.Context, workloadID, fallbackName string) error {
+	containers, err := c.ListContainers(ctx)
+	if err != nil {
+		return err
+	}
+	found := false
+	for _, container := range containers {
+		if container.WorkloadID != workloadID && !(fallbackName != "" && container.Name == fallbackName) {
+			continue
+		}
+		found = true
+		if err := c.RemoveContainer(ctx, container.Name); err != nil {
+			return err
+		}
+	}
+	if !found {
+		return nil // idempotent: it is already gone
+	}
+	return nil
 }
 
 // RunEphemeral runs image with args attached to networks (one --network flag

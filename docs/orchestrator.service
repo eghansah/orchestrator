@@ -27,6 +27,8 @@ ExecStart=%h/.local/bin/orchestrator \
   --web-addr 0.0.0.0:7948 \
   --ingress-addr 0.0.0.0:8080 \
   --ingress-tls-addr 0.0.0.0:8443 \
+  --registry-addr "" \
+  --ingressd-http "" \
   --dns-addr 0.0.0.0:5353
 
 # Joining an existing cluster — replace ExecStart with:
@@ -40,6 +42,7 @@ ExecStart=%h/.local/bin/orchestrator \
 #     --dns-addr 0.0.0.0:5353 \
 #     --join <leader-host>:7946 \
 #     --join-token <token>
+#     --admin-token <admin-token>
 
 Restart=on-failure
 RestartSec=5s

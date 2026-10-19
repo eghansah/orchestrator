@@ -9,7 +9,7 @@ import Modal from "@cloudscape-design/components/modal";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import Textarea from "@cloudscape-design/components/textarea";
 import { api } from "../api";
-import { MountEntry, RefEntry, entriesToMounts, entriesToRefs, validateMountEntries } from "../workloadRefs";
+import { ConfigMountEntry, MountEntry, RefEntry, configMountsToEntries, entriesToConfigMounts, entriesToMounts, entriesToRefs, validateConfigMountEntries, validateMountEntries } from "../workloadRefs";
 
 // Returns true if the YAML contains port bindings that expose on all interfaces
 // (i.e. missing the 127.0.0.1: prefix), e.g. "8080:80" or "0.0.0.0:8080:80",
@@ -52,6 +52,7 @@ export default function SubmitStack({ visible, onDismiss, onSuccess, onError }: 
   const [secretRefRows, setSecretRefRows] = useState<RefEntry[]>([]);
   const [configRefRows, setConfigRefRows] = useState<RefEntry[]>([]);
   const [secretMountRows, setSecretMountRows] = useState<MountEntry[]>([]);
+  const [configMountRows, setConfigMountRows] = useState<ConfigMountEntry[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
   function set(key: keyof typeof empty) {
@@ -63,6 +64,7 @@ export default function SubmitStack({ visible, onDismiss, onSuccess, onError }: 
     setSecretRefRows([]);
     setConfigRefRows([]);
     setSecretMountRows([]);
+    setConfigMountRows([]);
   }
 
   async function handleSubmit() {
@@ -72,6 +74,8 @@ export default function SubmitStack({ visible, onDismiss, onSuccess, onError }: 
     }
     const mountErr = validateMountEntries(secretMountRows);
     if (mountErr) { onError(mountErr); return; }
+    const configMountErr = validateConfigMountEntries(configMountRows);
+    if (configMountErr) { onError(configMountErr); return; }
     setSubmitting(true);
     try {
       const res = await api.submitStack({
@@ -80,6 +84,7 @@ export default function SubmitStack({ visible, onDismiss, onSuccess, onError }: 
         secret_refs: entriesToRefs(secretRefRows),
         config_refs: entriesToRefs(configRefRows),
         secret_mounts: entriesToMounts(secretMountRows),
+        config_mounts: entriesToConfigMounts(configMountRows),
       });
       if (!res.accepted) {
         onError(`Rejected: ${res.reason}`);
@@ -209,6 +214,20 @@ export default function SubmitStack({ visible, onDismiss, onSuccess, onError }: 
               <Button iconName="add-plus" onClick={() => setSecretMountRows((rows) => [...rows, { service: "", secretName: "", target: "", mode: "" }])}>
                 Add secret mount
               </Button>
+            </SpaceBetween>
+          </FormField>
+          <FormField label="Config file mounts" description="Mount a shared config value as a read-only file inside a Compose service. Defaults to /run/configs/<config name>; mode defaults to 0400.">
+            <SpaceBetween size="xs">
+              {configMountRows.map((row, i) => (
+                <SpaceBetween key={i} direction="horizontal" size="xs">
+                  <Input value={row.service} onChange={(e) => setConfigMountRows((rows) => rows.map((r, j) => j === i ? { ...r, service: e.detail.value } : r))} placeholder="service name, e.g. web" />
+                  <Input value={row.configName} onChange={(e) => setConfigMountRows((rows) => rows.map((r, j) => j === i ? { ...r, configName: e.detail.value } : r))} placeholder="config_value_name" />
+                  <Input value={row.target} onChange={(e) => setConfigMountRows((rows) => rows.map((r, j) => j === i ? { ...r, target: e.detail.value } : r))} placeholder="/etc/app/config.yaml" />
+                  <Input value={row.mode} onChange={(e) => setConfigMountRows((rows) => rows.map((r, j) => j === i ? { ...r, mode: e.detail.value } : r))} placeholder="0400" />
+                  <Button iconName="close" variant="icon" onClick={() => setConfigMountRows((rows) => rows.filter((_, j) => j !== i))} />
+                </SpaceBetween>
+              ))}
+              <Button iconName="add-plus" onClick={() => setConfigMountRows((rows) => [...rows, { service: "", configName: "", target: "", mode: "" }])}>Add config file mount</Button>
             </SpaceBetween>
           </FormField>
           {hasDirectHostBinding(fields.compose_yaml) && (
