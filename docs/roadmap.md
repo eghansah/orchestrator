@@ -54,6 +54,35 @@ instead of `localhost` and reach each other directly across nodes.
   `--vip`); NAT traversal / relay for nodes behind routers (deferred); MTU
   default (~1380); kernel-WireGuard fast path when the module is present.
 
+## 🟢 Workload recovery and idempotent placement
+
+Recover stranded `Scheduled` workloads, rediscover workloads after an agent
+restart, reconcile exited containers via a restart policy, make placement
+idempotent, keep teardown retryable, and self-heal compose stacks.
+
+- **Design:** [`hardening-designs.md`](hardening-designs.md) §A
+- **Needs:** review of the restart-policy and fencing decisions, then
+  implementation in the listed rollout order.
+
+## 🟢 Cron recovery across leadership changes
+
+Recover claimed/running firings after a leader change via an agent-side
+execution journal and a `GetCronFiring` RPC; fence stale results in the FSM.
+
+- **Design:** [`hardening-designs.md`](hardening-designs.md) §B (extends
+  [`crond-design.md`](crond-design.md))
+- **Needs:** review of the at-most-once "never started" decision, then
+  implementation.
+
+## 🟢 Raft and CLI transport security
+
+Raft over mTLS with the existing pinned node identities, an authenticated join
+string (`token@sha256:pin`), and certificate verification by default in `ctl`.
+
+- **Design:** [`hardening-designs.md`](hardening-designs.md) §C
+- **Needs:** review of the pinning-vs-CA and migration decisions; requires a
+  coordinated full-cluster restart to deploy. A blocker for untrusted networks.
+
 ## 🟡 OpenBao secret rotation policies
 
 The Level 1 foundation (token auth, KV v2, orchestrator-mediated injection) has

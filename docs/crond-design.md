@@ -1,5 +1,9 @@
 # Distributed Cron Design
 
+> **Recovery follow-up:** failover recovery of claimed/running firings, result
+> fencing and retry-cap ordering are designed in
+> [`hardening-designs.md`](hardening-designs.md) §B.
+
 > A plain-language design for running scheduled, image-based jobs across the
 > cluster: "at 03:00 every day, pull this image and run it, on whichever node
 > has room" — with a guarantee that a job never silently fires twice or

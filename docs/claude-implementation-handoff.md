@@ -6,6 +6,27 @@ before refactoring or adding features. Recheck each finding against the current
 code before editing: this handoff describes the working tree reviewed on
 2026-10-19, including uncommitted changes.
 
+## Progress (branch `hardening`)
+
+| Task | Status | Commit |
+|---|---|---|
+| In-flight work separated | done | `e3d1036` |
+| 1. Authenticate every node RPC + join hardening | done | `14fad32` |
+| 2. Propagate FSM rejections | done | `e404605` |
+| 3. Immutable state snapshots | done | `6baf501` |
+| 4. Deterministic cron pruning | done | `1bac125` |
+| 5. Workload recovery | designed, awaiting review — [`hardening-designs.md`](hardening-designs.md) §A | — |
+| 6. Replica reconciliation | done | `e6c4c57` |
+| 7. Cron recovery | designed, awaiting review — §B | — |
+| 8. Raft/CLI transport security | designed, awaiting review — §C | — |
+| 9. Bounded cron output | done (live-verified) | `1456347` |
+| 10. Per-arch embedded images | done (arm64 ingressd image not buildable on the dev host) | `772d4dd` |
+| 11. CI + doc refresh | done; the webui→control consolidation is deferred until 5/7/8 land, as this task requires | `6310daf` |
+
+Still needs a live environment: cross-node cluster behavior (join, failover,
+mesh traffic) after Task 1's join changes; `make release` with an arm64 Docker
+builder; booting the arm64 bundle on arm64 hardware.
+
 ## Working constraints
 
 - Read [CLAUDE.md](../CLAUDE.md) first (the repo has no `AGENTS.md`).
