@@ -292,7 +292,7 @@ func main() {
 	dieOnErr(err, "create raft peer")
 	slog.Info("raft peer started", "node-id", cfg.nodeID, "raft-addr", cfg.raftAddr)
 	if cfg.joinToken == "" {
-		slog.Warn("no join token configured; any node can join this cluster")
+		slog.Warn("no join token configured; this node will refuse to admit new nodes if it becomes leader")
 	}
 
 	// 4. Agent ----------------------------------------------------------------
@@ -304,15 +304,7 @@ func main() {
 	})
 
 	// 5. gRPC server ----------------------------------------------------------
-	// isPinned checks cluster state for a matching TLS cert DER.
-	isPinned := func(certDER []byte) bool {
-		for _, n := range peer.State().Nodes {
-			if bytes.Equal(n.TLSCert, certDER) {
-				return true
-			}
-		}
-		return false
-	}
+	isPinned := pinnedInState(peer)
 
 	ns := &nodeServer{
 		Agent:      ag,
@@ -432,16 +424,7 @@ func main() {
 			"listen-port", cfg.meshListenPort, "backend", cfg.meshBackend)
 	}
 
-	serverTLS := tlsutil.ServerTLSConfig(tlsCert, isPinned)
-	grpcSrv := grpc.NewServer(
-		grpc.Creds(credentials.NewTLS(serverTLS)),
-		grpc.ChainUnaryInterceptor(
-			tlsutil.NodeAuthInterceptor(isPinned),
-			tlsutil.ControlAuthInterceptor(cfg.adminToken),
-		),
-	)
-	gen.RegisterNodeServiceServer(grpcSrv, ns)
-	gen.RegisterControlServiceServer(grpcSrv, ctrl)
+	grpcSrv := newGRPCServer(tlsCert, isPinned, cfg.adminToken, ns, ctrl)
 
 	lis, err := net.Listen("tcp", cfg.grpcAddr)
 	dieOnErr(err, "listen "+cfg.grpcAddr)
@@ -523,18 +506,63 @@ func main() {
 
 // ── nodeServer ────────────────────────────────────────────────────────────────
 
+// pinnedInState returns a check reporting whether certDER is the pinned
+// certificate of a node registered in cluster state.
+func pinnedInState(peer *internraft.Peer) func(certDER []byte) bool {
+	return func(certDER []byte) bool {
+		for _, n := range peer.State().Nodes {
+			if bytes.Equal(n.TLSCert, certDER) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// newGRPCServer builds the node's gRPC server: TLS that requests (but does not
+// verify) client certificates, plus unary and stream interceptors that require
+// a pinned certificate for NodeService (except Heartbeat) and the admin bearer
+// token for ControlService.
+func newGRPCServer(cert tls.Certificate, isPinned func([]byte) bool, adminToken string, node gen.NodeServiceServer, ctrl gen.ControlServiceServer) *grpc.Server {
+	srv := grpc.NewServer(
+		grpc.Creds(credentials.NewTLS(tlsutil.ServerTLSConfig(cert))),
+		grpc.ChainUnaryInterceptor(
+			tlsutil.NodeAuthInterceptor(isPinned),
+			tlsutil.ControlAuthInterceptor(adminToken),
+		),
+		grpc.ChainStreamInterceptor(
+			tlsutil.NodeAuthStreamInterceptor(isPinned),
+			tlsutil.ControlAuthStreamInterceptor(adminToken),
+		),
+	)
+	gen.RegisterNodeServiceServer(srv, node)
+	gen.RegisterControlServiceServer(srv, ctrl)
+	return srv
+}
+
 // nodeServer wraps agent.Agent and overrides Heartbeat with Raft membership logic.
 type nodeServer struct {
 	*agent.Agent
 	peer       *internraft.Peer
 	grpcAddr   string
-	joinToken  string // empty = warn-only; non-empty = enforced
+	joinToken  string // empty = no new nodes admitted; non-empty = enforced
 	ownCertDER []byte // returned in HeartbeatResponse so joining nodes can pin us
 }
 
-func (ns *nodeServer) Heartbeat(_ context.Context, req *gen.HeartbeatRequest) (*gen.HeartbeatResponse, error) {
+func (ns *nodeServer) Heartbeat(ctx context.Context, req *gen.HeartbeatRequest) (*gen.HeartbeatResponse, error) {
 	if req.NodeId == "" || req.Address == "" {
 		return nil, status.Error(codes.InvalidArgument, "node_id and address are required")
+	}
+
+	// The certificate the caller actually holds — the claimed req.TlsCert is
+	// only accepted when it matches, so a token holder cannot pin a
+	// certificate it does not possess.
+	presented := tlsutil.PeerCertDER(ctx)
+	if len(presented) == 0 {
+		return nil, status.Error(codes.Unauthenticated, "mTLS client certificate required")
+	}
+	if len(req.TlsCert) > 0 && !bytes.Equal(req.TlsCert, presented) {
+		return nil, status.Error(codes.Unauthenticated, "tls_cert does not match the certificate presented on the connection")
 	}
 
 	// Enforce join token when configured. Constant-time compare prevents timing attacks.
@@ -549,16 +577,26 @@ func (ns *nodeServer) Heartbeat(_ context.Context, req *gen.HeartbeatRequest) (*
 	if ns.peer.IsLeader() {
 		state := ns.peer.State()
 		if existing, known := state.Nodes[req.NodeId]; known {
+			// A registered node ID may only be claimed by the holder of its
+			// pinned certificate.
+			if !bytes.Equal(existing.TLSCert, presented) {
+				return nil, status.Errorf(codes.Unauthenticated, "node %q is registered with a different certificate", req.NodeId)
+			}
 			if existing.Address != req.Address {
 				slog.Warn("heartbeat from known node with mismatched address — ignoring",
 					"node", req.NodeId, "registered", existing.Address, "received", req.Address)
 			}
 		} else {
+			// Without a join token there is no way to authenticate a new
+			// member, so admit nobody rather than everybody.
+			if ns.joinToken == "" {
+				return nil, status.Error(codes.PermissionDenied, "this leader has no join token configured; new nodes cannot be admitted")
+			}
 			n := types.Node{
 				ID:           req.NodeId,
 				Address:      req.Address,
 				Status:       types.NodeHealthy,
-				TLSCert:      req.TlsCert,
+				TLSCert:      presented,
 				DataIP:       req.DataIp,
 				MeshPubKey:   req.MeshPubKey,
 				MeshEndpoint: req.MeshEndpoint,

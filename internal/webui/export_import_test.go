@@ -80,7 +80,10 @@ func newTestServer(t *testing.T) *Server {
 		t.Fatalf("listen for node service: %v", err)
 	}
 	isPinned := func(d []byte) bool { return string(d) == string(certDER) }
-	grpcSrv := grpc.NewServer(grpc.Creds(credentials.NewTLS(tlsutil.ServerTLSConfig(cert, isPinned))))
+	grpcSrv := grpc.NewServer(
+		grpc.Creds(credentials.NewTLS(tlsutil.ServerTLSConfig(cert))),
+		grpc.UnaryInterceptor(tlsutil.NodeAuthInterceptor(isPinned)),
+	)
 	gen.RegisterNodeServiceServer(grpcSrv, stubNodeAgent{})
 	go func() { _ = grpcSrv.Serve(lis) }()
 	t.Cleanup(grpcSrv.Stop)

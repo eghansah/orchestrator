@@ -318,11 +318,21 @@ ctl --token <token> ps
 
 Every node generates a self-signed ECDSA P-256 certificate on first start, stored in `<data-dir>/tls.{crt,key}`. All node-to-node gRPC calls use mutual TLS with cert pinning — each node's cert DER is stored in the Raft state after the first heartbeat, and subsequent connections are verified against it.
 
+Every NodeService RPC (workload placement/removal, state reports, cron execution, HTTP/TCP forwarding, and any method added later) requires the caller's client certificate to be pinned in cluster state. The only exception is `Heartbeat`, the join path, which authenticates itself:
+
+- the caller must present a client certificate, and the certificate it registers is the one presented on the connection (a `tls_cert` claim that differs is rejected);
+- a heartbeat for an already-registered node ID must come from that node's pinned certificate;
+- a new node is admitted only with the correct join token.
+
+Because a node's identity is its pinned certificate, deleting `<data-dir>/tls.{crt,key}` locks that node out of the cluster; remove the node record and rejoin it under a new node ID.
+
 The `ctl` client uses TLS without cert verification (it is a local admin tool). For remote `ctl` access, put a TLS-terminating reverse proxy in front of the gRPC port or use SSH tunnelling.
 
 ### Join token
 
 The join token is a 128-bit random hex string generated on bootstrap and written to `<data-dir>/join-token`. Every incoming heartbeat from a new node is checked against this token. Nodes that present the wrong token are rejected with `Unauthenticated`.
+
+Any node can become leader, so every node needs the token: joining nodes persist the `--join-token` they were started with into their own `<data-dir>/join-token`. A leader with no join token configured refuses to admit new nodes (`PermissionDenied`); already-registered nodes keep working. Nodes joined before the token was persisted on joining nodes should be given `--join-token` (or the file) once, so a later leadership change does not block new joins.
 
 If the token file is lost: stop all nodes, delete all `<data-dir>/join-token` files, restart the bootstrap node (it regenerates and prints a new token), then rejoin all other nodes with the new token. The Raft log and workload state are preserved.
 
@@ -515,6 +525,8 @@ nerdctl --namespace orchestrator exec CONTAINER_NAME -- cat /etc/resolv.conf
 **Join token rejected**
 
 The joining node's `--join-token` does not match the cluster's stored token. Read the correct token from `<data-dir>/join-token` on the bootstrap node.
+
+If the error is `PermissionDenied: this leader has no join token configured`, the current leader has no `<data-dir>/join-token`. Copy the cluster's token into that node's data directory (or pass `--join-token`) and restart it.
 
 **proxyd listener not starting for a service**
 
