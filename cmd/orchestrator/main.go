@@ -772,6 +772,12 @@ func selfRegisterLoop(ctx context.Context, peer *internraft.Peer, nodeID, grpcAd
 				LastSeenAt: time.Now(),
 			}
 			if err := peer.RegisterNode(n); err != nil {
+				if internraft.IsRejected(err) {
+					// Permanent (e.g. mesh subnet pool exhausted); retrying every
+					// second would only repeat the rejection.
+					slog.Error("self-register rejected by cluster state", "err", err)
+					return
+				}
 				slog.Warn("self-register failed", "err", err)
 				continue
 			}
@@ -851,6 +857,11 @@ func registryRegisterLoop(ctx context.Context, peer *internraft.Peer, nodeID, re
 				CreatedAt: time.Now(),
 			}
 			if err := peer.ApplyRegistry(r); err != nil {
+				if internraft.IsRejected(err) {
+					// Permanent (e.g. the name is taken by a user-created registry).
+					slog.Error("local registry auto-register rejected by cluster state", "err", err)
+					return
+				}
 				slog.Warn("local registry auto-register failed", "err", err)
 				continue
 			}

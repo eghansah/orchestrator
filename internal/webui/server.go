@@ -402,7 +402,7 @@ func (s *Server) handleMFA(w http.ResponseWriter, r *http.Request) {
 		u.MFASecret = secret
 		u.MFAEnabled = true
 		if err := s.peer.ApplyUser(u); err != nil {
-			writeError(w, http.StatusInternalServerError, "save mfa: "+err.Error())
+			writeError(w, raftHTTPStatus(err), "save mfa: "+err.Error())
 			return
 		}
 	}
@@ -892,7 +892,7 @@ func (s *Server) handleCreateIngress(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:     time.Now(),
 	}
 	if err := s.peer.ApplyIngress(rule); err != nil {
-		writeError(w, http.StatusInternalServerError, "apply ingress: "+err.Error())
+		writeError(w, raftHTTPStatus(err), "apply ingress: "+err.Error())
 		return
 	}
 	committed := s.peer.State().IngressRules[rule.ID]
@@ -966,7 +966,7 @@ func (s *Server) handleUpdateIngress(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:     existing.CreatedAt,
 	}
 	if err := s.peer.ApplyIngress(updated); err != nil {
-		writeError(w, http.StatusInternalServerError, "apply ingress: "+err.Error())
+		writeError(w, raftHTTPStatus(err), "apply ingress: "+err.Error())
 		return
 	}
 	writeJSON(w, map[string]any{
@@ -1113,7 +1113,7 @@ func (s *Server) handleUpdateService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.peer.ApplyService(updated); err != nil {
-		writeError(w, http.StatusInternalServerError, "apply service: "+err.Error())
+		writeError(w, raftHTTPStatus(err), "apply service: "+err.Error())
 		return
 	}
 	writeJSON(w, map[string]any{
@@ -1342,6 +1342,15 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// raftHTTPStatus maps an error from a Peer mutation to an HTTP status: FSM
+// rejections (name taken, pool exhausted) are 409 Conflict, anything else 500.
+func raftHTTPStatus(err error) int {
+	if internraft.IsRejected(err) {
+		return http.StatusConflict
+	}
+	return http.StatusInternalServerError
+}
+
 func writeError(w http.ResponseWriter, code int, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
@@ -1505,7 +1514,7 @@ func (s *Server) handleCreateDomain(w http.ResponseWriter, r *http.Request) {
 		CreatedAt: time.Now(),
 	}
 	if err := s.peer.ApplyDomain(d); err != nil {
-		writeError(w, http.StatusInternalServerError, "apply domain: "+err.Error())
+		writeError(w, raftHTTPStatus(err), "apply domain: "+err.Error())
 		return
 	}
 	writeJSON(w, domainWithKeyJSON{
@@ -1588,7 +1597,7 @@ func (s *Server) handleUpdateDomain(w http.ResponseWriter, r *http.Request) {
 		CreatedAt: existing.CreatedAt,
 	}
 	if err := s.peer.ApplyDomain(updated); err != nil {
-		writeError(w, http.StatusInternalServerError, "apply domain: "+err.Error())
+		writeError(w, raftHTTPStatus(err), "apply domain: "+err.Error())
 		return
 	}
 	writeJSON(w, domainToJSON(updated))
@@ -1604,7 +1613,7 @@ func (s *Server) handleToggleDomain(w http.ResponseWriter, r *http.Request) {
 	}
 	existing.Enabled = !existing.Enabled
 	if err := s.peer.ApplyDomain(existing); err != nil {
-		writeError(w, http.StatusInternalServerError, "apply domain: "+err.Error())
+		writeError(w, raftHTTPStatus(err), "apply domain: "+err.Error())
 		return
 	}
 	writeJSON(w, domainToJSON(existing))
@@ -1613,7 +1622,7 @@ func (s *Server) handleToggleDomain(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDeleteDomain(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if err := s.peer.RemoveDomain(id); err != nil {
-		writeError(w, http.StatusInternalServerError, "remove domain: "+err.Error())
+		writeError(w, raftHTTPStatus(err), "remove domain: "+err.Error())
 		return
 	}
 	writeJSON(w, map[string]bool{"accepted": true})
@@ -1653,7 +1662,7 @@ func (s *Server) handleRegenerateDomainKeys(w http.ResponseWriter, r *http.Reque
 		CreatedAt: existing.CreatedAt,
 	}
 	if err := s.peer.ApplyDomain(updated); err != nil {
-		writeError(w, http.StatusInternalServerError, "apply domain: "+err.Error())
+		writeError(w, raftHTTPStatus(err), "apply domain: "+err.Error())
 		return
 	}
 	writeJSON(w, domainWithKeyJSON{
@@ -1689,7 +1698,7 @@ func (s *Server) handleImportDomainCert(w http.ResponseWriter, r *http.Request) 
 	updated := existing
 	updated.TLSCert = req.TLSCert
 	if err := s.peer.ApplyDomain(updated); err != nil {
-		writeError(w, http.StatusInternalServerError, "apply domain: "+err.Error())
+		writeError(w, raftHTTPStatus(err), "apply domain: "+err.Error())
 		return
 	}
 	writeJSON(w, domainToJSON(updated))
@@ -1753,7 +1762,7 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		CreatedAt: time.Now(),
 	}
 	if err := s.peer.ApplyUser(u); err != nil {
-		writeError(w, http.StatusInternalServerError, "apply user: "+err.Error())
+		writeError(w, raftHTTPStatus(err), "apply user: "+err.Error())
 		return
 	}
 	writeJSON(w, userJSON{
@@ -1775,7 +1784,7 @@ func (s *Server) handleToggleUser(w http.ResponseWriter, r *http.Request) {
 	}
 	existing.Enabled = !existing.Enabled
 	if err := s.peer.ApplyUser(existing); err != nil {
-		writeError(w, http.StatusInternalServerError, "apply user: "+err.Error())
+		writeError(w, raftHTTPStatus(err), "apply user: "+err.Error())
 		return
 	}
 	writeJSON(w, userJSON{
@@ -1790,7 +1799,7 @@ func (s *Server) handleToggleUser(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if err := s.peer.RemoveUser(id); err != nil {
-		writeError(w, http.StatusInternalServerError, "remove user: "+err.Error())
+		writeError(w, raftHTTPStatus(err), "remove user: "+err.Error())
 		return
 	}
 	writeJSON(w, map[string]bool{"accepted": true})
@@ -1811,7 +1820,7 @@ func (s *Server) handleResetUserMFA(w http.ResponseWriter, r *http.Request) {
 	u.MFASecret = ""
 	u.MFAEnabled = false
 	if err := s.peer.ApplyUser(u); err != nil {
-		writeError(w, http.StatusInternalServerError, "reset mfa: "+err.Error())
+		writeError(w, raftHTTPStatus(err), "reset mfa: "+err.Error())
 		return
 	}
 	writeJSON(w, map[string]bool{"ok": true})
@@ -1872,7 +1881,7 @@ func (s *Server) handleCreateRegistry(w http.ResponseWriter, r *http.Request) {
 		CreatedAt: time.Now().UTC(),
 	}
 	if err := s.peer.ApplyRegistry(reg); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, raftHTTPStatus(err), err.Error())
 		return
 	}
 	writeJSON(w, registryJSON{
@@ -1925,7 +1934,7 @@ func (s *Server) handleUpdateRegistry(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.peer.ApplyRegistry(updated); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, raftHTTPStatus(err), err.Error())
 		return
 	}
 	writeJSON(w, registryJSON{
@@ -1940,7 +1949,7 @@ func (s *Server) handleUpdateRegistry(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDeleteRegistry(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if err := s.peer.RemoveRegistry(id); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, raftHTTPStatus(err), err.Error())
 		return
 	}
 	writeJSON(w, map[string]bool{"accepted": true})
@@ -2377,7 +2386,7 @@ func (s *Server) handleCreateTemplate(w http.ResponseWriter, r *http.Request) {
 	t.ID = newTemplateID()
 	t.CreatedAt = time.Now()
 	if err := s.peer.ApplyTemplate(t); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, raftHTTPStatus(err), err.Error())
 		return
 	}
 	writeJSON(w, templateToJSON(t))
@@ -2403,7 +2412,7 @@ func (s *Server) handleUpdateTemplate(w http.ResponseWriter, r *http.Request) {
 	t.ID = id
 	t.CreatedAt = state.Templates[id].CreatedAt
 	if err := s.peer.ApplyTemplate(t); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, raftHTTPStatus(err), err.Error())
 		return
 	}
 	writeJSON(w, templateToJSON(t))
@@ -2412,7 +2421,7 @@ func (s *Server) handleUpdateTemplate(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDeleteTemplate(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if err := s.peer.RemoveTemplate(id); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, raftHTTPStatus(err), err.Error())
 		return
 	}
 	writeJSON(w, map[string]bool{"accepted": true})
@@ -2531,7 +2540,7 @@ func (s *Server) handleImportTemplate(w http.ResponseWriter, r *http.Request) {
 
 	t := templateFromEntry(bundle.Template, id, createdAt)
 	if err := s.peer.ApplyTemplate(t); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, raftHTTPStatus(err), err.Error())
 		return
 	}
 	writeJSON(w, templateToJSON(t))
@@ -2755,6 +2764,14 @@ func (s *Server) handleCreateSecret(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "name and value are required")
 		return
 	}
+	// The OpenBao path is derived from the name, so writing first for a name
+	// that already exists would overwrite that secret's value.
+	for _, existing := range s.peer.State().Secrets {
+		if existing.Name == req.Name {
+			writeError(w, http.StatusConflict, fmt.Sprintf("secret name %q already exists", req.Name))
+			return
+		}
+	}
 	bao, err := s.ctrl.BaoClient(r.Context())
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, err.Error())
@@ -2775,8 +2792,12 @@ func (s *Server) handleCreateSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.peer.ApplySecret(sec); err != nil {
-		_ = bao.Delete(r.Context(), sec.BaoPath)
-		writeError(w, http.StatusInternalServerError, err.Error())
+		// See CreateSecret in internal/control: a rejected name means the path
+		// belongs to a secret that won a concurrent create.
+		if !internraft.IsRejected(err) {
+			_ = bao.Delete(r.Context(), sec.BaoPath)
+		}
+		writeError(w, raftHTTPStatus(err), err.Error())
 		return
 	}
 	writeJSON(w, secretJSON{ID: sec.ID, Name: sec.Name, CreatedAt: sec.CreatedAt.Unix()})
@@ -2794,7 +2815,7 @@ func (s *Server) handleDeleteSecret(w http.ResponseWriter, r *http.Request) {
 		_ = bao.Delete(r.Context(), sec.BaoPath)
 	}
 	if err := s.peer.RemoveSecret(id); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, raftHTTPStatus(err), err.Error())
 		return
 	}
 	writeJSON(w, map[string]bool{"accepted": true})
@@ -2892,7 +2913,7 @@ func (s *Server) handleCreateConfigValue(w http.ResponseWriter, r *http.Request)
 		UpdatedAt: now,
 	}
 	if err := s.peer.ApplyConfigValue(cv); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, raftHTTPStatus(err), err.Error())
 		return
 	}
 	writeJSON(w, configValueToJSON(cv))
@@ -2920,7 +2941,7 @@ func (s *Server) handleUpdateConfigValue(w http.ResponseWriter, r *http.Request)
 	cv.Value = req.Value
 	cv.UpdatedAt = time.Now().UTC()
 	if err := s.peer.ApplyConfigValue(cv); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, raftHTTPStatus(err), err.Error())
 		return
 	}
 	writeJSON(w, configValueToJSON(cv))
@@ -2934,7 +2955,7 @@ func (s *Server) handleDeleteConfigValue(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if err := s.peer.RemoveConfigValue(id); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, raftHTTPStatus(err), err.Error())
 		return
 	}
 	writeJSON(w, map[string]bool{"accepted": true})
@@ -3224,7 +3245,7 @@ func (s *Server) handleSetOpenBaoConfig(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if err := s.peer.SetOpenBaoConfig(cfg); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, raftHTTPStatus(err), err.Error())
 		return
 	}
 	writeJSON(w, map[string]bool{"accepted": true})
@@ -3383,7 +3404,7 @@ func (s *Server) handleCreateTrustedCA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.peer.ApplyTrustedCA(ca); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, raftHTTPStatus(err), err.Error())
 		return
 	}
 	writeJSON(w, trustedCAToJSON(ca))
@@ -3430,7 +3451,7 @@ func (s *Server) handleUpdateTrustedCA(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.peer.ApplyTrustedCA(updated); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, raftHTTPStatus(err), err.Error())
 		return
 	}
 	writeJSON(w, trustedCAToJSON(updated))
@@ -3439,7 +3460,7 @@ func (s *Server) handleUpdateTrustedCA(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDeleteTrustedCA(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if err := s.peer.RemoveTrustedCA(id); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, raftHTTPStatus(err), err.Error())
 		return
 	}
 	writeJSON(w, map[string]bool{"accepted": true})
