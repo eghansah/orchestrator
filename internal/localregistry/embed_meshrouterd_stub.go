@@ -1,4 +1,4 @@
-//go:build !with_meshrouterd_image
+//go:build !with_meshrouterd_image || !(amd64 || arm64)
 
 package localregistry
 
