@@ -169,9 +169,13 @@ func nextSlash24(a netip.Addr) netip.Addr {
 	return netip.AddrFrom4([4]byte{byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)})
 }
 
+// fsm owns state exclusively: Apply mutates it in place and it is never handed
+// out. Readers get published, a deep copy made lazily on the first State()
+// call after a change and then shared by every reader until the next change.
 type fsm struct {
-	mu    sync.RWMutex
-	state ClusterState
+	mu        sync.RWMutex
+	state     ClusterState
+	published *ClusterState // nil when state changed since the last copy
 }
 
 func newFSM() *fsm {
@@ -187,6 +191,7 @@ func (f *fsm) Apply(l *raft.Log) any {
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.published = nil
 
 	switch cmd.Type {
 	case cmdApplyWorkload:
@@ -704,15 +709,39 @@ func (f *fsm) Restore(rc io.ReadCloser) error {
 	}
 	f.mu.Lock()
 	f.state = state
+	f.published = nil
 	f.mu.Unlock()
 	return nil
 }
 
-// State returns a shallow copy of the current cluster state.
+// State returns a snapshot of the current cluster state that later commands
+// never change, and whose mutation can never reach the FSM.
+//
+// The snapshot is shared with other readers of the same state version, so
+// callers must treat it as read-only: writing to it would race with, and be
+// visible to, those other readers. Callers that need a private mutable copy
+// should use ClusterState.Clone.
 func (f *fsm) State() ClusterState {
 	f.mu.RLock()
-	defer f.mu.RUnlock()
-	return f.state
+	p := f.published
+	f.mu.RUnlock()
+	if p != nil {
+		return *p
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.published == nil {
+		c := deepCopy(f.state)
+		f.published = &c
+	}
+	return *f.published
+}
+
+// Clone returns a deep copy of s that shares no maps, slices or pointers with
+// it, for callers that need to modify a snapshot returned by State.
+func (s ClusterState) Clone() ClusterState {
+	return deepCopy(s)
 }
 
 type fsmSnapshot struct {
