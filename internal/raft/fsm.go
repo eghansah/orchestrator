@@ -643,7 +643,7 @@ func (f *fsm) Apply(l *raft.Log) any {
 		f.state.CronFirings[existing.ID] = existing
 
 		// Bounded history: gather this job's terminal firings, oldest-first
-		// by ScheduledAt, and delete the overflow beyond maxCronHistory in
+		// by (ScheduledAt, Attempt, ID), and delete the overflow beyond maxCronHistory in
 		// this same Apply pass — the first bounded/pruned history pattern
 		// in this FSM, since unbounded growth here would make every
 		// snapshot bigger and slower to marshal/unmarshal.
@@ -658,8 +658,18 @@ func (f *fsm) Apply(l *raft.Log) any {
 			}
 		}
 		if len(terminal) > maxCronHistory {
+			// Every peer must delete the same firings, so the order must be
+			// total: retries share ScheduledAt, and terminal was gathered in
+			// map-iteration order, which differs per peer.
 			sort.Slice(terminal, func(i, j int) bool {
-				return terminal[i].ScheduledAt.Before(terminal[j].ScheduledAt)
+				a, b := terminal[i], terminal[j]
+				if !a.ScheduledAt.Equal(b.ScheduledAt) {
+					return a.ScheduledAt.Before(b.ScheduledAt)
+				}
+				if a.Attempt != b.Attempt {
+					return a.Attempt < b.Attempt
+				}
+				return a.ID < b.ID
 			})
 			for _, victim := range terminal[:len(terminal)-maxCronHistory] {
 				delete(f.state.CronFirings, victim.ID)
