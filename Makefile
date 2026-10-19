@@ -9,11 +9,25 @@ INGRESSD_SRCS        := $(shell find cmd/ingressd internal pkg -name '*.go') go.
 PROXYD_SRCS          := $(shell find cmd/proxyd internal pkg -name '*.go') go.mod go.sum
 MESHROUTERD_SRCS     := $(shell find cmd/meshrouterd internal pkg -name '*.go') go.mod go.sum
 NETTEST_SRCS         := $(shell find cmd/nettest internal pkg -name '*.go') go.mod go.sum
-INGRESSD_IMAGE       := internal/localregistry/images/ingressd.tar
-MESHROUTERD_IMAGE    := internal/localregistry/images/meshrouterd.tar
-NETTEST_IMAGE        := internal/localregistry/images/nettest.tar
-# Backwards-compat alias used by release targets
-REGISTRY_IMAGE       := $(INGRESSD_IMAGE)
+# Embedded system images, one directory per architecture (see
+# internal/localregistry/images/README.md). images_for,<arch> lists the tars
+# a binary for <arch> embeds; each architecture's tars and intermediate
+# binaries have their own paths, so builds for different architectures can
+# run in any order or in parallel without overwriting each other's inputs.
+RELEASE_ARCHES := amd64 arm64
+HOST_ARCH      := $(shell go env GOARCH)
+IMAGES_DIR     := internal/localregistry/images
+IMAGE_NAMES    := ingressd meshrouterd nettest
+images_for      = $(foreach n,$(IMAGE_NAMES),$(IMAGES_DIR)/$(1)/$(n).tar)
+EMBED_TAGS     := with_ingressd_image,with_meshrouterd_image,with_nettest_image
+# The tars are committed and rebuilt only when cutting a release: under
+# `make release`/`offline-release` (or REBUILD_IMAGES=1) they track their
+# sources; otherwise an existing tar is used as committed and only a missing
+# one is built.
+ifneq ($(filter release offline-release,$(MAKECMDGOALS)),)
+REBUILD_IMAGES := 1
+endif
+image_deps      = $(if $(REBUILD_IMAGES),$(1))
 
 # Web UI: vite writes to internal/webui/dist, which is embedded into the
 # orchestrator binary. index.html is the rule's stamp file.
@@ -36,7 +50,7 @@ NERDCTL_FULL_ARM64  := nerdctl-full-$(NERDCTL_VERSION)-linux-arm64.tar.gz
 VENDOR_DIR          := $(DIST)/vendor
 include mk/nerdctl-checksums.mk
 
-.PHONY: all build web registry-image meshrouterd-image nettest-image release vendor-nerdctl offline-release clean
+.PHONY: all build web images registry-image meshrouterd-image nettest-image release check-image-platforms vendor-nerdctl offline-release clean
 
 # ── Local build ───────────────────────────────────────────────────────────────
 
@@ -48,10 +62,9 @@ $(DIST)/orchestrator: $(ORCHESTRATOR_SRCS) $(WEBUI_DIST)
 	@mkdir -p $(DIST)
 	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o $@ ./cmd/orchestrator
 
-$(DIST)/orchestrator-full: $(ORCHESTRATOR_SRCS) $(WEBUI_DIST) $(INGRESSD_IMAGE) $(MESHROUTERD_IMAGE) $(NETTEST_IMAGE)
+$(DIST)/orchestrator-full: $(ORCHESTRATOR_SRCS) $(WEBUI_DIST) $(call images_for,$(HOST_ARCH))
 	@mkdir -p $(DIST)
-	CGO_ENABLED=0 go build \
-	  -tags with_ingressd_image,with_meshrouterd_image,with_nettest_image \
+	CGO_ENABLED=0 go build -tags $(EMBED_TAGS) \
 	  -ldflags "$(LDFLAGS)" -o $@ ./cmd/orchestrator
 
 $(DIST)/ctl: $(CTL_SRCS)
@@ -82,112 +95,88 @@ $(WEBUI_DIST): $(WEB_SRCS)
 	cd web && npm run build
 
 # ── Registry images ───────────────────────────────────────────────────────────
+# Pattern rules: % is the target architecture. Each writes to a temp file
+# and renames, so an interrupted build never leaves a truncated tar behind.
 
-# ingressd image: uses haproxy base (requires Docker or the pure-Go build-image tool)
-$(INGRESSD_IMAGE): $(INGRESSD_SRCS)
-	docker build -t ingressd:latest -f cmd/ingressd/Dockerfile .
-	docker save ingressd:latest -o $(INGRESSD_IMAGE)
-	@echo "ingressd image saved to $(INGRESSD_IMAGE)"
-
-registry-image: $(INGRESSD_IMAGE)
+# ingressd image: haproxy base, built with Docker (buildx/QEMU for foreign arches)
+$(IMAGES_DIR)/%/ingressd.tar: $(call image_deps,$(INGRESSD_SRCS))
+	@mkdir -p $(@D)
+	docker build --platform linux/$* -t ingressd:linux-$* -f cmd/ingressd/Dockerfile .
+	docker save ingressd:linux-$* -o $@.tmp
+	mv $@.tmp $@
 
 # meshrouterd image: scratch base, built with the pure-Go build-image tool
-$(MESHROUTERD_IMAGE): $(MESHROUTERD_SRCS)
-	@mkdir -p $(DIST)
-	CGO_ENABLED=0 GOOS=linux go build -ldflags "$(LDFLAGS)" -o $(DIST)/meshrouterd ./cmd/meshrouterd
+$(IMAGES_DIR)/%/meshrouterd.tar: $(call image_deps,$(MESHROUTERD_SRCS))
+	@mkdir -p $(@D) $(DIST)/build/$*
+	CGO_ENABLED=0 GOOS=linux GOARCH=$* go build -ldflags "$(LDFLAGS)" \
+	  -o $(DIST)/build/$*/meshrouterd ./cmd/meshrouterd
 	go run ./cmd/build-image \
-	  --binary $(DIST)/meshrouterd \
-	  --base scratch \
-	  --binary-dest /meshrouterd \
-	  --entrypoint /meshrouterd \
-	  --dirs data/mesh,etc \
-	  --files etc/passwd,etc/group \
+	  --binary $(DIST)/build/$*/meshrouterd --base scratch \
+	  --binary-dest /meshrouterd --entrypoint /meshrouterd \
+	  --dirs data/mesh,etc --files etc/passwd,etc/group \
 	  --tag meshrouterd:$(VERSION) \
-	  --output $(MESHROUTERD_IMAGE)
-	@echo "meshrouterd image saved to $(MESHROUTERD_IMAGE)"
-
-meshrouterd-image: $(MESHROUTERD_IMAGE)
+	  --platform linux/$* --output $@.tmp
+	mv $@.tmp $@
 
 # nettest image: scratch base, the throwaway connectivity-test probe run by
 # the network troubleshooter. No bind-mount targets needed (no data volumes).
-$(NETTEST_IMAGE): $(NETTEST_SRCS)
-	@mkdir -p $(DIST)
-	CGO_ENABLED=0 GOOS=linux go build -ldflags "$(LDFLAGS)" -o $(DIST)/nettest ./cmd/nettest
+$(IMAGES_DIR)/%/nettest.tar: $(call image_deps,$(NETTEST_SRCS))
+	@mkdir -p $(@D) $(DIST)/build/$*
+	CGO_ENABLED=0 GOOS=linux GOARCH=$* go build -ldflags "$(LDFLAGS)" \
+	  -o $(DIST)/build/$*/nettest ./cmd/nettest
 	go run ./cmd/build-image \
-	  --binary $(DIST)/nettest \
-	  --base scratch \
-	  --binary-dest /nettest \
-	  --entrypoint /nettest \
+	  --binary $(DIST)/build/$*/nettest --base scratch \
+	  --binary-dest /nettest --entrypoint /nettest \
 	  --files etc/passwd,etc/group \
 	  --tag nettest:$(VERSION) \
-	  --output $(NETTEST_IMAGE)
-	@echo "nettest image saved to $(NETTEST_IMAGE)"
+	  --platform linux/$* --output $@.tmp
+	mv $@.tmp $@
 
-nettest-image: $(NETTEST_IMAGE)
+# Host-architecture convenience targets.
+images: $(call images_for,$(HOST_ARCH))
+registry-image: $(IMAGES_DIR)/$(HOST_ARCH)/ingressd.tar
+meshrouterd-image: $(IMAGES_DIR)/$(HOST_ARCH)/meshrouterd.tar
+nettest-image: $(IMAGES_DIR)/$(HOST_ARCH)/nettest.tar
+
+# Fails if a tar declares a platform other than its directory's, or an
+# architecture's set is incomplete. ARCH=<arch> limits the check to one
+# architecture (used by each release rule, so parallel arches don't race).
+check-image-platforms:
+	EMBED_IMAGE_ARCH=$(ARCH) go test -count=1 -run 'TestEmbeddedImagePlatforms|TestEveryArchHasEveryImage' ./internal/localregistry/
 
 # ── Release ───────────────────────────────────────────────────────────────────
-# Produces dist/orchestrator-<version>-<os>-<arch>.tar.gz for each platform
-# plus dist/checksums.sha256.
+# Produces dist/orchestrator-<version>-linux-<arch>.tar.gz for each arch in
+# RELEASE_ARCHES plus dist/checksums.sha256. Each arch embeds only its own
+# images and stages in its own directory, so `make -j release` is safe.
 
 release: $(DIST)/checksums.sha256
 
-$(DIST)/checksums.sha256: $(foreach p,$(PLATFORMS),$(DIST)/orchestrator-$(VERSION)-$(subst /,-,$(p)).tar.gz)
-	cd $(DIST) && sha256sum *.tar.gz > checksums.sha256
+$(DIST)/checksums.sha256: $(foreach a,$(RELEASE_ARCHES),$(DIST)/orchestrator-$(VERSION)-linux-$(a).tar.gz)
+	cd $(DIST) && sha256sum orchestrator-$(VERSION)-*.tar.gz > checksums.sha256
 	@echo ""
 	@echo "Release artifacts in $(DIST)/:"
 	@ls -lh $(DIST)/
 	@echo ""
 	@cat $(DIST)/checksums.sha256
 
-$(DIST)/orchestrator-$(VERSION)-linux-amd64.tar.gz: $(ORCHESTRATOR_SRCS) $(CTL_SRCS) $(PROXYD_SRCS) $(WEBUI_DIST) $(INGRESSD_IMAGE) $(MESHROUTERD_IMAGE) $(NETTEST_IMAGE) scripts/install.sh
-	@mkdir -p $(DIST)/tmp/orchestrator-$(VERSION)-linux-amd64
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
-	  go build -tags with_ingressd_image,with_meshrouterd_image,with_nettest_image -ldflags "$(LDFLAGS)" \
-		-o $(DIST)/tmp/orchestrator-$(VERSION)-linux-amd64/orchestrator ./cmd/orchestrator
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags "$(LDFLAGS)" \
-		-o $(DIST)/tmp/orchestrator-$(VERSION)-linux-amd64/ctl ./cmd/ctl
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags "$(LDFLAGS)" \
-		-o $(DIST)/tmp/orchestrator-$(VERSION)-linux-amd64/proxyd ./cmd/proxyd
+define release_rule
+$(DIST)/orchestrator-$(VERSION)-linux-$(1).tar.gz: $(ORCHESTRATOR_SRCS) $(CTL_SRCS) $(PROXYD_SRCS) $(WEBUI_DIST) $(call images_for,$(1)) scripts/install.sh
+	$(MAKE) --no-print-directory check-image-platforms ARCH=$(1)
+	@rm -rf $(DIST)/tmp/orchestrator-$(VERSION)-linux-$(1)
+	@mkdir -p $(DIST)/tmp/orchestrator-$(VERSION)-linux-$(1)
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(1) go build -tags $(EMBED_TAGS) -ldflags "$(LDFLAGS)" \
+		-o $(DIST)/tmp/orchestrator-$(VERSION)-linux-$(1)/orchestrator ./cmd/orchestrator
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(1) go build -ldflags "$(LDFLAGS)" \
+		-o $(DIST)/tmp/orchestrator-$(VERSION)-linux-$(1)/ctl ./cmd/ctl
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(1) go build -ldflags "$(LDFLAGS)" \
+		-o $(DIST)/tmp/orchestrator-$(VERSION)-linux-$(1)/proxyd ./cmd/proxyd
 	cp README.md docs/deploy.md docs/production.md scripts/install.sh \
-		$(DIST)/tmp/orchestrator-$(VERSION)-linux-amd64/
-	chmod +x $(DIST)/tmp/orchestrator-$(VERSION)-linux-amd64/install.sh
-	tar -czf $@ -C $(DIST)/tmp orchestrator-$(VERSION)-linux-amd64
-	rm -rf $(DIST)/tmp/orchestrator-$(VERSION)-linux-amd64
-
-$(DIST)/orchestrator-$(VERSION)-linux-arm64.tar.gz: $(ORCHESTRATOR_SRCS) $(CTL_SRCS) $(PROXYD_SRCS) $(WEBUI_DIST) scripts/install.sh
-	@mkdir -p $(DIST)/tmp/orchestrator-$(VERSION)-linux-arm64
-	docker build --platform linux/arm64 -t ingressd:linux-arm64 -f cmd/ingressd/Dockerfile .
-	docker save ingressd:linux-arm64 -o $(INGRESSD_IMAGE)
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
-	  go build -ldflags "$(LDFLAGS)" \
-	  -o $(DIST)/meshrouterd-arm64 ./cmd/meshrouterd
-	go run ./cmd/build-image \
-	  --binary $(DIST)/meshrouterd-arm64 --base scratch \
-	  --binary-dest /meshrouterd --entrypoint /meshrouterd \
-	  --dirs data/mesh,etc --files etc/passwd,etc/group \
-	  --tag meshrouterd:$(VERSION) \
-	  --platform linux/arm64 --output $(MESHROUTERD_IMAGE)
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
-	  go build -ldflags "$(LDFLAGS)" \
-	  -o $(DIST)/nettest-arm64 ./cmd/nettest
-	go run ./cmd/build-image \
-	  --binary $(DIST)/nettest-arm64 --base scratch \
-	  --binary-dest /nettest --entrypoint /nettest \
-	  --files etc/passwd,etc/group \
-	  --tag nettest:$(VERSION) \
-	  --platform linux/arm64 --output $(NETTEST_IMAGE)
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
-	  go build -tags with_ingressd_image,with_meshrouterd_image,with_nettest_image -ldflags "$(LDFLAGS)" \
-		-o $(DIST)/tmp/orchestrator-$(VERSION)-linux-arm64/orchestrator ./cmd/orchestrator
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags "$(LDFLAGS)" \
-		-o $(DIST)/tmp/orchestrator-$(VERSION)-linux-arm64/ctl ./cmd/ctl
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags "$(LDFLAGS)" \
-		-o $(DIST)/tmp/orchestrator-$(VERSION)-linux-arm64/proxyd ./cmd/proxyd
-	cp README.md docs/deploy.md docs/production.md scripts/install.sh \
-		$(DIST)/tmp/orchestrator-$(VERSION)-linux-arm64/
-	chmod +x $(DIST)/tmp/orchestrator-$(VERSION)-linux-arm64/install.sh
-	tar -czf $@ -C $(DIST)/tmp orchestrator-$(VERSION)-linux-arm64
-	rm -rf $(DIST)/tmp/orchestrator-$(VERSION)-linux-arm64
+		$(DIST)/tmp/orchestrator-$(VERSION)-linux-$(1)/
+	chmod +x $(DIST)/tmp/orchestrator-$(VERSION)-linux-$(1)/install.sh
+	tar -czf $$@ -C $(DIST)/tmp orchestrator-$(VERSION)-linux-$(1)
+	rm -rf $(DIST)/tmp/orchestrator-$(VERSION)-linux-$(1)
+endef
+$(foreach a,$(RELEASE_ARCHES),$(eval $(call release_rule,$(a))))
 
 # ── Air-gapped offline release ──────────────────────────────────────────────
 # Produces dist/orchestrator-offline-<version>-<os>-<arch>.tar.gz: the same

@@ -1,4 +1,4 @@
-//go:build !with_ingressd_image
+//go:build !with_ingressd_image || !(amd64 || arm64)
 
 package localregistry
 
