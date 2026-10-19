@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    name: Web console build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install (from lockfile)
+        working-directory: web
+        run: npm ci
+      - name: Type-check and production build
+        working-directory: web
+        run: npm run build
+      # internal/webui embeds dist via go:embed and it is not committed, so
+      # the Go job needs this build output.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webui-dist
+          path: internal/webui/dist
+          if-no-files-found: error
+
+  go:
+    name: Go vet, test, race
+    needs: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: webui-dist
+          path: internal/webui/dist
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./...
+      - run: go test -race ./...
+      - name: Cross-compile release architectures
+        run: |
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build ./...
+          done
+      - name: Embedded image platforms match their directories
+        run: make check-image-platforms
+
+# Not covered here (need a live rootless environment or extra tooling):
+#   - go test -tags live ./internal/nerdctl/  (real rootless nerdctl)
+#   - multi-node cluster behavior: join, failover, cross-node mesh traffic
+#   - make release: Docker with a linux/arm64 builder for the ingressd image,
+#     and booting the arm64 bundle on arm64 hardware
