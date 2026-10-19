@@ -167,7 +167,7 @@ func (s *Server) scheduleAndPlace(ctx context.Context, wl types.Workload) (*gen.
 	if replicas(wl) > 1 {
 		wl.Phase = types.PhasePending
 		if err := s.peer.ApplyWorkload(wl); err != nil {
-			return nil, status.Errorf(codes.Internal, "apply workload: %v", err)
+			return nil, raftStatus(err, "apply workload: %v", err)
 		}
 		return &gen.SubmitResponse{WorkloadId: wl.ID, Accepted: true}, nil
 	}
@@ -179,7 +179,7 @@ func (s *Server) scheduleAndPlace(ctx context.Context, wl types.Workload) (*gen.
 	wl.NodeID = nodeID
 	wl.Phase = types.PhaseScheduled
 	if err := s.peer.ApplyWorkload(wl); err != nil {
-		return nil, status.Errorf(codes.Internal, "apply workload: %v", err)
+		return nil, raftStatus(err, "apply workload: %v", err)
 	}
 
 	// Read back from state so we have the FSM-assigned port allocations.
@@ -481,7 +481,7 @@ func (s *Server) RemoveWorkload(ctx context.Context, req *gen.RemoveWorkloadRequ
 
 	for _, target := range targets {
 		if err := s.peer.RemoveWorkload(target.ID); err != nil {
-			return nil, status.Errorf(codes.Internal, "remove from raft: %v", err)
+			return nil, raftStatus(err, "remove from raft: %v", err)
 		}
 	}
 	return &gen.RemoveWorkloadResponse{Accepted: true}, nil
@@ -524,7 +524,7 @@ func (s *Server) DrainNode(_ context.Context, req *gen.DrainNodeRequest) (*gen.D
 	}
 	n.Status = types.NodeDraining
 	if err := s.peer.RegisterNode(n); err != nil {
-		return nil, status.Errorf(codes.Internal, "update node: %v", err)
+		return nil, raftStatus(err, "update node: %v", err)
 	}
 	return &gen.DrainNodeResponse{Accepted: true}, nil
 }
@@ -630,7 +630,7 @@ func (s *Server) CreateIngress(_ context.Context, req *gen.CreateIngressRequest)
 		CreatedAt:     time.Now(),
 	}
 	if err := s.peer.ApplyIngress(rule); err != nil {
-		return nil, status.Errorf(codes.Internal, "apply ingress: %v", err)
+		return nil, raftStatus(err, "apply ingress: %v", err)
 	}
 	committed := s.peer.State().IngressRules[rule.ID]
 	return &gen.CreateIngressResponse{RuleId: rule.ID, Accepted: true, SystemPort: committed.SystemPort}, nil
@@ -644,7 +644,7 @@ func (s *Server) DeleteIngress(_ context.Context, req *gen.DeleteIngressRequest)
 		return nil, err
 	}
 	if err := s.peer.RemoveIngress(req.RuleId); err != nil {
-		return nil, status.Errorf(codes.Internal, "remove ingress: %v", err)
+		return nil, raftStatus(err, "remove ingress: %v", err)
 	}
 	return &gen.DeleteIngressResponse{Accepted: true}, nil
 }
@@ -681,7 +681,7 @@ func (s *Server) CreateService(_ context.Context, req *gen.CreateServiceRequest)
 		CreatedAt:     time.Now(),
 	}
 	if err := s.peer.ApplyService(svc); err != nil {
-		return nil, status.Errorf(codes.Internal, "apply service: %v", err)
+		return nil, raftStatus(err, "apply service: %v", err)
 	}
 	committed := s.peer.State().Services[svc.ID]
 	return &gen.CreateServiceResponse{ServiceId: svc.ID, SystemPort: committed.SystemPort, Accepted: true}, nil
@@ -695,7 +695,7 @@ func (s *Server) DeleteService(_ context.Context, req *gen.DeleteServiceRequest)
 		return nil, err
 	}
 	if err := s.peer.RemoveService(req.ServiceId); err != nil {
-		return nil, status.Errorf(codes.Internal, "remove service: %v", err)
+		return nil, raftStatus(err, "remove service: %v", err)
 	}
 	return &gen.DeleteServiceResponse{Accepted: true}, nil
 }
@@ -721,6 +721,13 @@ func (s *Server) CreateSecret(ctx context.Context, req *gen.CreateSecretRequest)
 	if err := s.requireLeader(); err != nil {
 		return nil, err
 	}
+	// The OpenBao path is derived from the name, so writing first for a name
+	// that already exists would overwrite that secret's value.
+	for _, existing := range s.peer.State().Secrets {
+		if existing.Name == req.Name {
+			return nil, status.Errorf(codes.AlreadyExists, "secret name %q already exists", req.Name)
+		}
+	}
 	bao, err := s.baoClient(ctx)
 	if err != nil {
 		return nil, status.Errorf(codes.FailedPrecondition, "openbao not configured: %v", err)
@@ -738,9 +745,13 @@ func (s *Server) CreateSecret(ctx context.Context, req *gen.CreateSecretRequest)
 		return nil, status.Errorf(codes.Internal, "write to openbao: %v", err)
 	}
 	if err := s.peer.ApplySecret(sec); err != nil {
-		// Best-effort: try to delete the value we just wrote so we don't leave orphans.
-		_ = bao.Delete(ctx, sec.BaoPath)
-		return nil, status.Errorf(codes.Internal, "apply secret to raft: %v", err)
+		// Best-effort: delete the value we just wrote so we don't leave orphans —
+		// unless the FSM rejected the name, in which case the path belongs to
+		// a secret that won a concurrent create.
+		if !internraft.IsRejected(err) {
+			_ = bao.Delete(ctx, sec.BaoPath)
+		}
+		return nil, raftStatus(err, "apply secret to raft: %v", err)
 	}
 	return &gen.CreateSecretResponse{SecretId: sec.ID, Accepted: true}, nil
 }
@@ -761,7 +772,7 @@ func (s *Server) DeleteSecret(ctx context.Context, req *gen.DeleteSecretRequest)
 		_ = bao.Delete(ctx, sec.BaoPath) // best-effort; don't block Raft removal on OpenBao errors
 	}
 	if err := s.peer.RemoveSecret(req.SecretId); err != nil {
-		return nil, status.Errorf(codes.Internal, "remove secret: %v", err)
+		return nil, raftStatus(err, "remove secret: %v", err)
 	}
 	return &gen.DeleteSecretResponse{Accepted: true}, nil
 }
@@ -796,7 +807,7 @@ func (s *Server) CreateConfigValue(_ context.Context, req *gen.CreateConfigValue
 		UpdatedAt: now,
 	}
 	if err := s.peer.ApplyConfigValue(cv); err != nil {
-		return nil, status.Errorf(codes.Internal, "apply config value to raft: %v", err)
+		return nil, raftStatus(err, "apply config value to raft: %v", err)
 	}
 	return &gen.CreateConfigValueResponse{ConfigId: cv.ID, Accepted: true}, nil
 }
@@ -826,7 +837,7 @@ func (s *Server) UpdateConfigValue(_ context.Context, req *gen.UpdateConfigValue
 	found.Value = req.Value
 	found.UpdatedAt = time.Now()
 	if err := s.peer.ApplyConfigValue(*found); err != nil {
-		return nil, status.Errorf(codes.Internal, "apply config value to raft: %v", err)
+		return nil, raftStatus(err, "apply config value to raft: %v", err)
 	}
 	return &gen.UpdateConfigValueResponse{Accepted: true}, nil
 }
@@ -843,7 +854,7 @@ func (s *Server) DeleteConfigValue(_ context.Context, req *gen.DeleteConfigValue
 		return nil, status.Errorf(codes.NotFound, "config value %q not found", req.ConfigId)
 	}
 	if err := s.peer.RemoveConfigValue(req.ConfigId); err != nil {
-		return nil, status.Errorf(codes.Internal, "remove config value: %v", err)
+		return nil, raftStatus(err, "remove config value: %v", err)
 	}
 	return &gen.DeleteConfigValueResponse{Accepted: true}, nil
 }
@@ -896,7 +907,7 @@ func (s *Server) CreateCronJob(_ context.Context, req *gen.CreateCronJobRequest)
 		job.DeliveryTag = types.AtLeastOnce
 	}
 	if err := s.peer.ApplyCronJob(job); err != nil {
-		return nil, status.Errorf(codes.Internal, "apply cron job to raft: %v", err)
+		return nil, raftStatus(err, "apply cron job to raft: %v", err)
 	}
 	return &gen.CreateCronJobResponse{JobId: job.ID, Accepted: true}, nil
 }
@@ -913,7 +924,7 @@ func (s *Server) DeleteCronJob(_ context.Context, req *gen.DeleteCronJobRequest)
 		return nil, status.Errorf(codes.NotFound, "cron job %q not found", req.JobId)
 	}
 	if err := s.peer.RemoveCronJob(req.JobId); err != nil {
-		return nil, status.Errorf(codes.Internal, "remove cron job: %v", err)
+		return nil, raftStatus(err, "remove cron job: %v", err)
 	}
 	return &gen.DeleteCronJobResponse{Accepted: true}, nil
 }
@@ -942,7 +953,7 @@ func (s *Server) SetCronJobPaused(_ context.Context, req *gen.SetCronJobPausedRe
 	job.Paused = req.Paused
 	job.UpdatedAt = time.Now()
 	if err := s.peer.ApplyCronJob(job); err != nil {
-		return nil, status.Errorf(codes.Internal, "apply cron job to raft: %v", err)
+		return nil, raftStatus(err, "apply cron job to raft: %v", err)
 	}
 	return &gen.SetCronJobPausedResponse{Accepted: true}, nil
 }
@@ -1013,7 +1024,7 @@ func (s *Server) SetOpenBaoConfig(ctx context.Context, req *gen.SetOpenBaoConfig
 		return &gen.SetOpenBaoConfigResponse{Accepted: false, Reason: err.Error()}, nil
 	}
 	if err := s.peer.SetOpenBaoConfig(cfg); err != nil {
-		return nil, status.Errorf(codes.Internal, "store openbao config: %v", err)
+		return nil, raftStatus(err, "store openbao config: %v", err)
 	}
 	return &gen.SetOpenBaoConfigResponse{Accepted: true}, nil
 }
@@ -1143,4 +1154,15 @@ func phaseIn(phase types.WorkloadPhase, phases []gen.WorkloadPhase) bool {
 		}
 	}
 	return false
+}
+
+// raftStatus formats a gRPC status for an error from a Peer mutation: FSM
+// rejections (name taken, pool exhausted) are FailedPrecondition, anything
+// else (lost leadership, timeouts) is Internal.
+func raftStatus(err error, format string, args ...any) error {
+	code := codes.Internal
+	if internraft.IsRejected(err) {
+		code = codes.FailedPrecondition
+	}
+	return status.Errorf(code, format, args...)
 }

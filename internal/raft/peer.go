@@ -2,6 +2,7 @@ package raft
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -320,5 +321,28 @@ func (p *Peer) apply(t cmdType, payload any) error {
 	if err != nil {
 		return err
 	}
-	return p.raft.Apply(cmd, applyTimeout).Error()
+	fut := p.raft.Apply(cmd, applyTimeout)
+	if err := fut.Error(); err != nil {
+		return err // Raft-level failure: leadership lost, timeout, shutdown
+	}
+	// The FSM's own verdict travels in Response(), not Error().
+	if err, ok := fut.Response().(error); ok && err != nil {
+		return &RejectedError{err: err}
+	}
+	return nil
+}
+
+// RejectedError is returned when a command was committed to the Raft log but
+// the FSM refused to apply it (name already taken, pool exhausted, conflicting
+// cron claim, ...). Cluster state is unchanged by a rejected command.
+type RejectedError struct{ err error }
+
+func (e *RejectedError) Error() string { return e.err.Error() }
+func (e *RejectedError) Unwrap() error { return e.err }
+
+// IsRejected reports whether err is an FSM rejection rather than a Raft or
+// transport failure.
+func IsRejected(err error) bool {
+	var r *RejectedError
+	return errors.As(err, &r)
 }
