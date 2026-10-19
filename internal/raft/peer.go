@@ -138,7 +138,11 @@ func (p *Peer) LeaderID() string {
 	return string(id)
 }
 
-// State returns the current desired cluster state as seen by this node.
+// State returns the current desired cluster state as seen by this node. The
+// result is an immutable snapshot shared with other readers: later commands do
+// not change it and writing to it cannot change cluster state, but callers must
+// not modify it — use ClusterState.Clone for a private copy. All changes go
+// through the Raft-backed mutation methods.
 func (p *Peer) State() ClusterState {
 	return p.fsm.State()
 }
