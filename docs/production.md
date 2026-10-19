@@ -448,6 +448,30 @@ For musl/Alpine containers where `options port:N` is not supported, connect dire
 
 ---
 
+### Scheduled jobs (cron)
+
+```bash
+# Run an image on a 5-field cron schedule, on whichever healthy node has the fewest workloads
+ctl cron create --name nightly-backup --schedule "0 3 * * *" --timeout 10m \
+  -e TARGET=s3://bucket alpine:latest sh -c 'backup.sh'
+
+ctl cron list
+ctl cron status JOB_ID         # recent firings: status, exit code, duration, output tail
+ctl cron run-now JOB_ID
+ctl cron pause|resume JOB_ID
+ctl cron delete JOB_ID
+```
+
+How it behaves today:
+
+- The leader evaluates schedules every 5 s. Each firing is claimed through Raft before it runs, and the FSM rejects a second live claim for the same job and scheduled time, so two leaders cannot both start the same firing. A job with a firing still claimed or running is skipped (no overlap).
+- A newly elected leader schedules forward from the moment it took over; missed schedules are not replayed.
+- The job runs as `nerdctl run --rm` on the chosen node. Output is collected as a bounded 4 KiB tail of combined stdout/stderr. On timeout the job's container is removed and the firing is marked failed.
+- Exit code 0 is `succeeded`; a nonzero exit, a timeout or a rejected start is `failed` and is never retried. If the leader loses contact with the node mid-run the firing is `lost`: `--delivery at-least-once` (default) retries it, up to a fixed cap, which can run the job's external effects twice; `--delivery at-most-once` records it as failed and never retries.
+- The last 50 finished firings per job are kept.
+
+Known gaps (tracked in [`hardening-designs.md`](hardening-designs.md)): a firing that is claimed or running when the leader fails is not recovered by the new leader and blocks that job's later runs until it is resolved, and a result whose commit fails after a leadership change is lost. A committed claim means the job was started at most once by the orchestrator, not that its external effects happened exactly once.
+
 ## Web console
 
 The web console is available at `http://<node>:7948`. It provides:

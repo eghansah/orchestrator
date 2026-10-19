@@ -99,4 +99,4 @@ ctl service list
 - `nerdctl` + `containerd` in rootless mode
 - `slirp4netns` or `pasta`
 - `newuidmap` / `newgidmap` (`uidmap` package)
-- Go 1.21+ (build only)
+- Go 1.26.3+ (build only; the version in `go.mod`)

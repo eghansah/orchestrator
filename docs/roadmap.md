@@ -43,31 +43,16 @@ instead of `localhost` and reach each other directly across nodes.
      gives the *orchestrator process* mesh reachability). Approach: a managed WireGuard router
      container (`meshrouterd`, `--network host` = RootlessKit netns) — design + tasks (4b) in
      [`mesh-wg-router.md`](mesh-wg-router.md).
-  5. `Replicas` field on `Workload` + scheduler fan-out across nodes.
-  6. `*.mesh` (and existing `*.svc.local`) DNS → all live replica mesh IPs.
+     **Shipped since:** `meshrouterd` (embedded image) and the `--internal` mesh0 + conflist route
+     injection fix; verified on a single host. **Still pending:** verification of cross-node container
+     traffic on a real multi-node cluster.
+  5. ✅ `Replicas` field on `Workload` + reconciler fan-out across distinct nodes (continuously
+     reconciled; see "Replicas" in `production.md`).
+  6. ✅ `*.mesh` DNS → all live replica mesh IPs (multi-A).
   7. Retire east-west `ForwardHTTP` tunneling + internal `SystemPort` remaps; point ingress/proxyd at mesh addresses.
 - **Open questions:** load-balancing style (multi-A DNS by default vs. optional
   `--vip`); NAT traversal / relay for nodes behind routers (deferred); MTU
   default (~1380); kernel-WireGuard fast path when the module is present.
-
-## 🟢 crond — distributed cron service
-
-Scheduled, image-based jobs ("pull this image and run it at 03:00, on
-whichever node has room") coordinated through the cluster's existing Raft log
-instead of a new database — a job firing is just another Raft-committed state
-transition, so the FSM's own conflict rejection gives the exactly-once
-guarantee that was previously going to require Postgres.
-
-- **Design:** [`crond-design.md`](crond-design.md)
-- **Settled:** no separate `crond` binary and no external DB/Temporal — cron is
-  a subsystem of the orchestrator, reusing Raft consensus + existing node
-  liveness + existing `pickNodeExcluding` placement.
-- **Covers:** any-node placement, per-job at-least-once/at-most-once delivery
-  tags, failover-aware rescheduling on node loss, concurrency policy
-  (Allow/Forbid/Replace), catch-up window for missed schedules, bounded firing
-  history, and a `CronJobs`/`CronJobDetail` web UI pair for creating jobs and
-  watching firings.
-- **Needs:** implementation, following the rollout order in the design doc.
 
 ## 🟡 OpenBao secret rotation policies
 
@@ -90,9 +75,9 @@ shipped. What remains is the per-secret rotation policy system:
     table. `cutover` is a single shared credential, so a brief window where un-restarted
     apps hold the old password is unavoidable (no zero-downtime overlap without CREATEROLE).
 - **Caveats:** self-password-change breaks under external/IAM auth and some managed DBs;
-  rolling restart requires the replica work in [`mesh-network.md`](mesh-network.md) — until
-  replicas land, `restart`/`cutover` are a brief single-instance blip rather than rolling.
-- **Needs:** design doc; depends on replica/mesh work for true rolling restarts.
+  replicas exist, but there is no rolling-restart orchestration across them yet, so
+  `restart`/`cutover` would be a brief blip per instance rather than a coordinated roll.
+- **Needs:** design doc; rolling-restart support across replicas.
 
 ## 🔴 Network isolation (per-workload network segmentation)
 
@@ -147,7 +132,7 @@ uploaded to external document/object storage once closed out.
   human-readable per-source files — none of them are natively "copyable" to
   something like SharePoint. A real archival path likely means a distinct
   rotating-file sink plus a periodic upload job (a natural fit for
-  [crond](crond-design.md) once it exists) rather than exporting from the
+  [crond](crond-design.md)) rather than exporting from the
   live log store after the fact. SharePoint itself isn't a supported backend
   for any of those log stores (no S3/GCS/Blob-compatible API) — if the goal
   is "keep it in Microsoft's cloud," Azure Blob Storage is the actual fit,
