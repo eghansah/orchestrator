@@ -3,6 +3,7 @@ package raft
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -66,8 +67,42 @@ func NewPeer(cfg Config) (*Peer, error) {
 		return nil, fmt.Errorf("create TCP transport: %w", err)
 	}
 
+	return startPeer(cfg, rc, boltStore, boltStore, snapStore, transport)
+}
+
+// NewInmemPeer starts a single-voter peer backed by in-memory log, snapshot
+// and transport, and waits until it is leader. Intended for tests that need a
+// real Raft-backed Peer without touching disk or the network.
+func NewInmemPeer(nodeID string) (*Peer, error) {
+	rc := raft.DefaultConfig()
+	rc.LocalID = raft.ServerID(nodeID)
+	rc.HeartbeatTimeout = 50 * time.Millisecond
+	rc.ElectionTimeout = 50 * time.Millisecond
+	rc.LeaderLeaseTimeout = 50 * time.Millisecond
+	rc.CommitTimeout = 5 * time.Millisecond
+	rc.LogOutput = io.Discard
+
+	store := raft.NewInmemStore()
+	addr, transport := raft.NewInmemTransport("")
+	cfg := Config{NodeID: nodeID, BindAddr: string(addr), Bootstrap: true}
+	p, err := startPeer(cfg, rc, store, store, raft.NewInmemSnapshotStore(), transport)
+	if err != nil {
+		return nil, err
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for !p.IsLeader() {
+		if time.Now().After(deadline) {
+			_ = p.Shutdown()
+			return nil, fmt.Errorf("in-memory peer %q did not become leader", nodeID)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return p, nil
+}
+
+func startPeer(cfg Config, rc *raft.Config, logs raft.LogStore, stable raft.StableStore, snaps raft.SnapshotStore, transport raft.Transport) (*Peer, error) {
 	f := newFSM()
-	r, err := raft.NewRaft(rc, f, boltStore, boltStore, snapStore, transport)
+	r, err := raft.NewRaft(rc, f, logs, stable, snaps, transport)
 	if err != nil {
 		return nil, fmt.Errorf("create raft: %w", err)
 	}

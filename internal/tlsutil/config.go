@@ -19,23 +19,17 @@ import (
 
 // ServerTLSConfig returns a tls.Config for the gRPC server.
 //
-// The server presents ownCert. Client certs are optional at the TLS level
-// (Heartbeat doesn't present one during join). When a client cert IS presented,
-// isPinned is called with the raw DER bytes; if it returns false the handshake
-// is rejected. Methods that require a cert are enforced by NodeAuthInterceptor.
-func ServerTLSConfig(ownCert tls.Certificate, isPinned func(certDER []byte) bool) *tls.Config {
+// The server presents ownCert. Client certs are requested but neither required
+// nor verified at the TLS layer: a joining node presents a certificate that is
+// not yet pinned, and Heartbeat must see that certificate to bind it to the
+// node record. Authorization therefore happens per RPC, in the interceptors
+// returned by NodeAuthInterceptor/NodeAuthStreamInterceptor, which deny every
+// NodeService method except the join/heartbeat exemption unless the presented
+// certificate is pinned in cluster state.
+func ServerTLSConfig(ownCert tls.Certificate) *tls.Config {
 	return &tls.Config{
 		Certificates: []tls.Certificate{ownCert},
 		ClientAuth:   tls.RequestClientCert,
-		VerifyPeerCertificate: func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
-			if len(rawCerts) == 0 {
-				return nil
-			}
-			if !isPinned(rawCerts[0]) {
-				return errors.New("client certificate not registered in cluster")
-			}
-			return nil
-		},
 	}
 }
 
@@ -64,57 +58,117 @@ func ClientTLSConfig(ownCert tls.Certificate, serverCertDER []byte) *tls.Config 
 	return cfg
 }
 
+// authorizeControl enforces bearer-token authentication for ControlService
+// methods. Non-ControlService methods are left to their own interceptors.
+func authorizeControl(ctx context.Context, fullMethod, token string) error {
+	if !strings.HasPrefix(fullMethod, "/orchestrator.ControlService/") {
+		return nil
+	}
+	if token == "" {
+		return status.Error(codes.Unauthenticated, "ControlService authentication is not configured")
+	}
+	md, ok := metadata.FromIncomingContext(ctx)
+	if !ok {
+		return status.Error(codes.Unauthenticated, "missing metadata")
+	}
+	vals := md.Get("authorization")
+	if len(vals) == 0 {
+		return status.Error(codes.Unauthenticated, "authorization token required")
+	}
+	provided := strings.TrimPrefix(vals[0], "Bearer ")
+	if subtle.ConstantTimeCompare([]byte(provided), []byte(token)) != 1 {
+		return status.Error(codes.Unauthenticated, "invalid token")
+	}
+	return nil
+}
+
 // ControlAuthInterceptor is a gRPC unary server interceptor that enforces bearer
 // token authentication for all ControlService RPCs. NodeService RPCs are skipped
-// because they are already protected by mTLS cert pinning.
+// because NodeAuthInterceptor covers them.
 func ControlAuthInterceptor(token string) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-		if !strings.HasPrefix(info.FullMethod, "/orchestrator.ControlService/") {
-			return handler(ctx, req)
-		}
-		if token == "" {
-			return nil, status.Error(codes.Unauthenticated, "ControlService authentication is not configured")
-		}
-		md, ok := metadata.FromIncomingContext(ctx)
-		if !ok {
-			return nil, status.Error(codes.Unauthenticated, "missing metadata")
-		}
-		vals := md.Get("authorization")
-		if len(vals) == 0 {
-			return nil, status.Error(codes.Unauthenticated, "authorization token required")
-		}
-		provided := strings.TrimPrefix(vals[0], "Bearer ")
-		if subtle.ConstantTimeCompare([]byte(provided), []byte(token)) != 1 {
-			return nil, status.Error(codes.Unauthenticated, "invalid token")
+		if err := authorizeControl(ctx, info.FullMethod, token); err != nil {
+			return nil, err
 		}
 		return handler(ctx, req)
 	}
 }
 
-// NodeAuthInterceptor is a gRPC unary server interceptor that enforces mTLS
-// for protected NodeService methods. The Heartbeat RPC is intentionally excluded
-// because joining nodes are not yet registered and present no client cert.
-func NodeAuthInterceptor(isPinned func(certDER []byte) bool) grpc.UnaryServerInterceptor {
-	protected := map[string]struct{}{
-		"/orchestrator.NodeService/PlaceWorkload":  {},
-		"/orchestrator.NodeService/RemoveWorkload": {},
-		"/orchestrator.NodeService/ReportState":    {},
+// ControlAuthStreamInterceptor is the streaming counterpart of
+// ControlAuthInterceptor, so a streaming ControlService method cannot bypass
+// the bearer token.
+func ControlAuthStreamInterceptor(token string) grpc.StreamServerInterceptor {
+	return func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+		if err := authorizeControl(ss.Context(), info.FullMethod, token); err != nil {
+			return err
+		}
+		return handler(srv, ss)
 	}
+}
+
+const nodeServicePrefix = "/orchestrator.NodeService/"
+
+// NodeServiceUnauthenticated lists the NodeService methods reachable without a
+// pinned client certificate. Heartbeat is the join path: it authenticates
+// callers itself with the join token and by binding the certificate presented
+// on the connection (see PeerCertDER). Every other NodeService method, including
+// ones added later, requires a pinned certificate.
+var NodeServiceUnauthenticated = map[string]struct{}{
+	nodeServicePrefix + "Heartbeat": {},
+}
+
+// PeerCertDER returns the leaf certificate the client presented on the TLS
+// connection carrying ctx, or nil when none was presented.
+func PeerCertDER(ctx context.Context) []byte {
+	p, ok := peer.FromContext(ctx)
+	if !ok {
+		return nil
+	}
+	tlsInfo, ok := p.AuthInfo.(credentials.TLSInfo)
+	if !ok || len(tlsInfo.State.PeerCertificates) == 0 {
+		return nil
+	}
+	return tlsInfo.State.PeerCertificates[0].Raw
+}
+
+// authorizeNode enforces pinned-certificate identity for NodeService methods.
+// Non-NodeService methods are left to their own interceptors.
+func authorizeNode(ctx context.Context, fullMethod string, isPinned func(certDER []byte) bool) error {
+	if !strings.HasPrefix(fullMethod, nodeServicePrefix) {
+		return nil
+	}
+	if _, ok := NodeServiceUnauthenticated[fullMethod]; ok {
+		return nil
+	}
+	der := PeerCertDER(ctx)
+	if der == nil {
+		return status.Error(codes.Unauthenticated, "mTLS client certificate required")
+	}
+	if !isPinned(der) {
+		return status.Error(codes.Unauthenticated, "client certificate not registered in cluster")
+	}
+	return nil
+}
+
+// NodeAuthInterceptor is a gRPC unary server interceptor that requires a pinned
+// client certificate for every NodeService method except those listed in
+// NodeServiceUnauthenticated.
+func NodeAuthInterceptor(isPinned func(certDER []byte) bool) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-		if _, ok := protected[info.FullMethod]; !ok {
-			return handler(ctx, req)
-		}
-		p, ok := peer.FromContext(ctx)
-		if !ok {
-			return nil, status.Error(codes.Unauthenticated, "no peer info")
-		}
-		tlsInfo, ok := p.AuthInfo.(credentials.TLSInfo)
-		if !ok || len(tlsInfo.State.PeerCertificates) == 0 {
-			return nil, status.Error(codes.Unauthenticated, "mTLS client certificate required")
-		}
-		if !isPinned(tlsInfo.State.PeerCertificates[0].Raw) {
-			return nil, status.Error(codes.Unauthenticated, "client certificate not registered in cluster")
+		if err := authorizeNode(ctx, info.FullMethod, isPinned); err != nil {
+			return nil, err
 		}
 		return handler(ctx, req)
+	}
+}
+
+// NodeAuthStreamInterceptor is the streaming counterpart of NodeAuthInterceptor
+// (ForwardTCP and any future streaming NodeService method).
+func NodeAuthStreamInterceptor(isPinned func(certDER []byte) bool) grpc.StreamServerInterceptor {
+	return func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+		if err := authorizeNode(ss.Context(), info.FullMethod, isPinned); err != nil {
+			return err
+		}
+		return handler(srv, ss)
 	}
 }
