@@ -26,6 +26,7 @@ func nodesCmd(server string, args []string) {
 
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
 	fmt.Fprintln(tw, "ID\tADDRESS\tSTATUS\tCPUS")
+	sortByName(resp.Nodes, func(n *gen.Node) string { return n.NodeId })
 	for _, n := range resp.Nodes {
 		cpus := "—"
 		if n.Resources != nil && n.Resources.CpuCores > 0 {

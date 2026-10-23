@@ -9,8 +9,96 @@ import Header from "@cloudscape-design/components/header";
 import Input from "@cloudscape-design/components/input";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
-import Table from "@cloudscape-design/components/table";
-import { api, NetworkTroubleshootResponse } from "../api";
+import Table from "./SortedTable";
+import KeyValuePairs from "@cloudscape-design/components/key-value-pairs";
+import { api, MeshCheck, MeshStatus, NetworkTroubleshootResponse } from "../api";
+
+function CheckStatus({ check, unknownLabel }: { check?: MeshCheck; unknownLabel?: string }) {
+  if (!check || (!check.ok && !check.error)) {
+    return <StatusIndicator type="pending">{unknownLabel ?? "Unknown"}</StatusIndicator>;
+  }
+  return check.ok ? (
+    <StatusIndicator type="success">OK</StatusIndicator>
+  ) : (
+    <StatusIndicator type="error">{check.error}</StatusIndicator>
+  );
+}
+
+const trafficLabel: Record<MeshStatus["traffic"], [string, "success" | "info" | "pending" | "stopped"]> = {
+  verified: ["Verified (recent handshake with data)", "success"],
+  configured: ["Configured, unverified — no recent handshake (idle is not an outage)", "info"],
+  "single-node": ["Single node — no peers expected", "stopped"],
+  unknown: ["Unknown — router status unavailable or stale", "pending"],
+};
+
+function MeshSection({ mesh }: { mesh: MeshStatus }) {
+  const [label, type] = trafficLabel[mesh.traffic] ?? trafficLabel.unknown;
+  const peers = mesh.router?.peers ?? [];
+  return (
+    <SpaceBetween size="s">
+      <Header variant="h3">Mesh</Header>
+      {(mesh.pending_compose?.length ?? 0) > 0 && (
+        <Alert type="warning" header="Mesh migration incomplete">
+          Compose projects awaiting recovery (retrying): {mesh.pending_compose!.join(", ")}
+        </Alert>
+      )}
+      {(mesh.needs_recreation?.length ?? 0) > 0 && (
+        <Alert type="info" header="Containers need recreation for mesh discovery">
+          {mesh.needs_recreation!.join("; ")}
+        </Alert>
+      )}
+      <KeyValuePairs
+        columns={3}
+        items={[
+          { label: "Subnet / gateway", value: `${mesh.subnet || "—"} via ${mesh.gateway || "—"}` },
+          { label: "Traffic", value: <StatusIndicator type={type}>{label}</StatusIndicator> },
+          { label: "Network", value: <CheckStatus check={mesh.network} /> },
+          { label: "Gateway address", value: <CheckStatus check={mesh.router?.gateway} unknownLabel="Unavailable" /> },
+          { label: "Gateway DNS", value: <CheckStatus check={mesh.router?.dns} unknownLabel="Unavailable" /> },
+          { label: "UDP forward", value: <CheckStatus check={mesh.udp_forward} /> },
+          {
+            label: "Peers",
+            value: `${mesh.configured_peers} configured of ${mesh.expected_peers} other nodes`,
+          },
+          {
+            label: "Last good network check",
+            value: mesh.last_reconcile ? new Date(mesh.last_reconcile).toLocaleString() : "—",
+          },
+          {
+            label: "Router observed",
+            value: mesh.router
+              ? `${new Date(mesh.router.observed_at).toLocaleString()}${mesh.router_stale ? " (stale)" : ""}`
+              : "—",
+          },
+        ]}
+      />
+      {(mesh.network_drift?.length ?? 0) > 0 && (
+        <Alert type="error" header="Mesh network drift">
+          {mesh.network_drift!.join("; ")}
+        </Alert>
+      )}
+      {mesh.last_error && <Alert type="error" header="Last error">{mesh.last_error}</Alert>}
+      {peers.length > 0 && (
+        <Table
+          items={peers}
+          getName={(p) => p.public_key}
+          columnDefinitions={[
+            { id: "key", header: "Public key", cell: (p) => <code>{p.public_key}</code> },
+            { id: "endpoint", header: "Endpoint", cell: (p) => p.endpoint || "—" },
+            { id: "allowed", header: "Allowed IPs", cell: (p) => (p.allowed_ips ?? []).join(", ") || "—" },
+            {
+              id: "handshake",
+              header: "Last handshake",
+              cell: (p) => (p.last_handshake ? new Date(p.last_handshake).toLocaleString() : "Never"),
+            },
+            { id: "rx", header: "Received", cell: (p) => `${p.rx_bytes} B` },
+            { id: "tx", header: "Sent", cell: (p) => `${p.tx_bytes} B` },
+          ]}
+        />
+      )}
+    </SpaceBetween>
+  );
+}
 
 // On-demand network analysis + connectivity testing. Deliberately not a
 // background poller like SystemWarnings — this can spin up throwaway
@@ -108,10 +196,13 @@ export default function NetworkTroubleshoot() {
               empty={<Box textAlign="center">No networks found.</Box>}
             />
 
+            {report.mesh && <MeshSection mesh={report.mesh} />}
+
             {report.conn_tests && report.conn_tests.length > 0 && (
               <Table
                 header={<Header variant="h3">Connectivity tests</Header>}
                 items={report.conn_tests}
+                getName={(test) => test.networks.join(" + ")}
                 columnDefinitions={[
                   {
                     id: "networks",
@@ -119,6 +210,19 @@ export default function NetworkTroubleshoot() {
                     cell: (c) => c.networks.join(" + "),
                   },
                   { id: "target", header: "Target", cell: (c) => c.target },
+                  {
+                    id: "dns",
+                    header: "DNS",
+                    cell: (c) =>
+                      c.dns_error ? (
+                        <StatusIndicator type="error">{c.dns_error}</StatusIndicator>
+                      ) : c.resolved_ips?.length ? (
+                        `${c.resolved_ips.join(", ")}${c.resolver ? ` (via ${c.resolver})` : ""}`
+                      ) : (
+                        "—"
+                      ),
+                  },
+                  { id: "stage", header: "Failed stage", cell: (c) => c.stage || "—" },
                   {
                     id: "result",
                     header: "Result",

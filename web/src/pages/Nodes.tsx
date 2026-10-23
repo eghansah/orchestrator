@@ -6,7 +6,7 @@ import Header from "@cloudscape-design/components/header";
 import StatusIndicator, {
   StatusIndicatorProps,
 } from "@cloudscape-design/components/status-indicator";
-import Table from "@cloudscape-design/components/table";
+import Table from "../components/SortedTable";
 import { api, ClusterState, NodeInfo } from "../api";
 
 interface Props {

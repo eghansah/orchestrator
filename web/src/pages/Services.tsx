@@ -10,8 +10,8 @@ import {
   Input,
   Modal,
   SpaceBetween,
-  Table,
 } from "@cloudscape-design/components";
+import Table from "../components/SortedTable";
 import { api, Service } from "../api";
 import { formatAge } from "../api";
 
@@ -71,7 +71,7 @@ export default function Services({ onNavigate }: Props) {
       if (!resp.accepted) {
         addFlash("error", resp.reason ?? "rejected");
       } else {
-        addFlash("success", `TCP service ${resp.service_id} created (system port ${resp.system_port})`);
+        addFlash("success", `NodePort ${resp.service_id} created (system port ${resp.system_port})`);
         setCreating(false);
         setCreateForm({ name: "", container_fqdn: "", container_port: "" });
         load();
@@ -100,16 +100,16 @@ export default function Services({ onNavigate }: Props) {
       header={
         <Header
           variant="h1"
-          description="Named TCP endpoints for workloads. Internally, each TCP service allocates a system port on the node running the workload; proxyd listens on that port and forwards traffic to the container. The service is reachable both within the cluster (via DNS at <name>.<workload>.svc.local) and from outside the cluster (directly at <node-data-ip>:<system-port>)."
+          description="Stable TCP ports for workloads across nodes. Internally, each NodePort allocates a system port on the node running the workload; proxyd listens on that port and forwards traffic to the container. The service is reachable both within the cluster (via DNS at <name>.<workload>.svc.local) and from outside the cluster (directly at <node-data-ip>:<system-port>)."
           actions={<Button iconName="refresh" onClick={load}>Refresh</Button>}
         >
-          TCP Services
+          NodePorts
         </Header>
       }
     >
       <Table
         loading={loading}
-        loadingText="Loading TCP services"
+        loadingText="Loading NodePorts"
         header={
           <Header
             actions={
@@ -118,12 +118,12 @@ export default function Services({ onNavigate }: Props) {
                   Delete
                 </Button>
                 <Button variant="primary" onClick={() => setCreating(true)}>
-                  Create TCP service
+                  Create NodePort
                 </Button>
               </SpaceBetween>
             }
           >
-            TCP Services
+            NodePorts
           </Header>
         }
         selectionType="multi"
@@ -148,14 +148,14 @@ export default function Services({ onNavigate }: Props) {
           { id: "age", header: "Age", cell: (s) => formatAge(s.created_at) },
         ]}
         items={services}
-        empty="No TCP services"
+        empty="No NodePorts"
       />
 
       {/* ── Create modal ─────────────────────────────────────────────── */}
       <Modal
         visible={creating}
         onDismiss={() => setCreating(false)}
-        header="Create TCP service"
+        header="Create NodePort"
         footer={
           <SpaceBetween direction="horizontal" size="xs">
             <Button variant="link" onClick={() => setCreating(false)}>

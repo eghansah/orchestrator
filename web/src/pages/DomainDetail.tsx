@@ -14,9 +14,9 @@ import {
   Input,
   Modal,
   SpaceBetween,
-  Table,
   Textarea,
 } from "@cloudscape-design/components";
+import Table from "../components/SortedTable";
 import { api, Domain, IngressRule, CreateDomainRequest, CSRSubject } from "../api";
 import { formatAge } from "../api";
 
@@ -360,6 +360,7 @@ export default function DomainDetail({ domainId, onNavigate }: Props) {
               },
             ]}
             items={rules}
+            getName={(r) => r.path_prefix || "/"}
             empty="No routes — click Add route to connect a container to this domain."
           />
 

@@ -12,9 +12,9 @@ import {
   Input,
   Modal,
   SpaceBetween,
-  Table,
   Textarea,
 } from "@cloudscape-design/components";
+import Table from "../components/SortedTable";
 import { api, Domain, CreateDomainRequest } from "../api";
 import { formatAge } from "../api";
 

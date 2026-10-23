@@ -350,3 +350,37 @@ func TestContainerDevice_NoPeers_ClearsConf(t *testing.T) {
 	}
 }
 
+// A peer's rotated key or moved endpoint, and its removal, reach the device
+// on the next reconcile without restarting anything.
+func TestManagerReconcileAppliesPeerIdentityChangesAndRemoval(t *testing.T) {
+	dev := &fakeDevice{}
+	m, err := NewManager(t.TempDir(), "10.0.0.1:51820", 51820, func(string) (Device, error) { return dev, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldKey, newKey := mustPub(t), mustPub(t)
+	nodes := map[string]types.Node{
+		"self": meshNode("self", m.PublicKey(), "10.0.0.1:51820", "100.64.0.0/24", "100.64.0.1"),
+		"peer": meshNode("peer", oldKey, "10.0.0.2:51820", "100.64.1.0/24", "100.64.1.1"),
+	}
+	hexOf := func(b64 string) string { k, _ := ParseKey(b64); return k.Hex() }
+	if err := m.Reconcile(nodes, "self"); err != nil {
+		t.Fatal(err)
+	}
+	nodes["peer"] = meshNode("peer", newKey, "198.51.100.2:51900", "100.64.1.0/24", "100.64.1.1")
+	if err := m.Reconcile(nodes, "self"); err != nil {
+		t.Fatal(err)
+	}
+	last := dev.configs[len(dev.configs)-1]
+	if !strings.Contains(last, hexOf(newKey)) || strings.Contains(last, hexOf(oldKey)) ||
+		!strings.Contains(last, "endpoint=198.51.100.2:51900") || !strings.Contains(last, "allowed_ip=100.64.1.0/24") {
+		t.Fatalf("updated identity not applied:\n%s", last)
+	}
+	delete(nodes, "peer")
+	if err := m.Reconcile(nodes, "self"); err != nil {
+		t.Fatal(err)
+	}
+	if last := dev.configs[len(dev.configs)-1]; strings.Contains(last, "public_key=") {
+		t.Fatalf("removed node still configured:\n%s", last)
+	}
+}

@@ -24,6 +24,7 @@ func statusCmd(server string, _ []string) {
 	fmt.Println("NODES")
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
 	fmt.Fprintln(tw, "ID\tADDRESS\tSTATUS\tCPUS")
+	sortByName(resp.Nodes, func(n *gen.Node) string { return n.NodeId })
 	for _, n := range resp.Nodes {
 		cpus := "—"
 		if n.Resources != nil && n.Resources.CpuCores > 0 {
@@ -39,6 +40,7 @@ func statusCmd(server string, _ []string) {
 	fmt.Println("WORKLOADS")
 	tw2 := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
 	fmt.Fprintln(tw2, "ID\tNODE\tPHASE\tKIND\tNAME\tAGE")
+	sortByName(resp.Workloads, func(wl *gen.Workload) string { _, name := workloadLabel(wl); return name })
 	for _, wl := range resp.Workloads {
 		kind, name := workloadLabel(wl)
 		fmt.Fprintf(tw2, "%s\t%s\t%s\t%s\t%s\t%s\n",

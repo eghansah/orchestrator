@@ -1,38 +1,126 @@
 package main
 
 import (
+	"fmt"
+	"io"
+	"net"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/eghansah/orchestrator/internal/proxycfg"
+	"github.com/miekg/dns"
 )
 
-// TestResolveBackendsMeshIPsPresent confirms mesh IPs are used whenever known,
-// regardless of whether the workload is local or remote to this node.
-func TestResolveBackendsMeshIPsPresent(t *testing.T) {
-	e := proxycfg.Entry{
-		ServiceName:   "web",
-		SystemPort:    43000,
-		AllocatedPort: 34000, // present but must be ignored — mesh IPs take priority
-		NodeID:        "node-2",
-		NodeDataIP:    "10.0.0.9",
-		ContainerPort: 8080,
-		MeshIPs:       []string{"100.64.1.2", "100.64.1.3"},
-	}
+type dnsReply struct {
+	dns.ResponseWriter
+	msg *dns.Msg
+}
 
-	got := resolveBackends(e, "node-1") // local node id irrelevant when MeshIPs is set
-	want := []string{"100.64.1.2:8080", "100.64.1.3:8080"}
-	if len(got) != len(want) {
-		t.Fatalf("got %v, want %v", got, want)
+func (w *dnsReply) WriteMsg(m *dns.Msg) error { w.msg = m; return nil }
+
+func TestApplyMeshOnlyUpdateAndDisableDNS(t *testing.T) {
+	d := &daemon{nodeID: "node-1", listeners: make(map[string]listenerEntry)}
+	cfg := proxycfg.Config{DNSAddr: "127.0.0.1:0", MeshEntries: []proxycfg.MeshEntry{{Name: "web", MeshIPs: []string{"100.64.1.2"}}}}
+	d.apply(cfg)
+	server := d.dnsServer
+	t.Cleanup(server.Close)
+	q := new(dns.Msg)
+	q.SetQuestion("web.mesh.", dns.TypeA)
+	cfg.MeshEntries = []proxycfg.MeshEntry{{Name: "web", MeshIPs: []string{"100.64.1.9"}}}
+	d.apply(cfg)
+	if d.dnsServer != server {
+		t.Fatal("record update replaced listeners")
 	}
-	for i, w := range want {
-		if got[i] != w {
-			t.Errorf("[%d] got %q, want %q", i, got[i], w)
+	w := new(dnsReply)
+	server.ServeDNS(w, q)
+	if len(w.msg.Answer) != 1 || w.msg.Answer[0].(*dns.A).A.String() != "100.64.1.9" {
+		t.Fatalf("mesh-only update not applied: %s", w.msg)
+	}
+	cfg.DNSAddr = ""
+	d.apply(cfg)
+	if d.dnsServer != nil {
+		t.Fatal("DNS is still running after disabling it")
+	}
+}
+
+// TestResolveBackendsIgnoresMeshIPs confirms host proxyd keeps using its
+// reachable legacy backends even when mesh IPs are published: the mesh routes
+// live inside the RootlessKit namespace, not on the host.
+func TestResolveBackendsIgnoresMeshIPs(t *testing.T) {
+	for _, tc := range []struct {
+		name, nodeID string
+		want         string
+	}{
+		{"local", "node-2", "127.0.0.1:34000"},
+		{"remote", "node-1", "10.0.0.9:43000"},
+	} {
+		e := proxycfg.Entry{
+			ServiceName:   "web",
+			SystemPort:    43000,
+			AllocatedPort: 34000,
+			NodeID:        "node-2",
+			NodeDataIP:    "10.0.0.9",
+			ContainerPort: 8080,
+			MeshIPs:       []string{"100.64.1.2", "100.64.1.3"},
+		}
+		if got := resolveBackends(e, tc.nodeID); len(got) != 1 || got[0] != tc.want {
+			t.Errorf("%s: got %v, want [%s]", tc.name, got, tc.want)
 		}
 	}
 }
 
-// TestResolveBackendsLocalFallback confirms that, absent mesh IPs, a workload
+// TestProxyServesLocalBackendWhenMeshRecordsExist runs a real listener: a
+// request reaches the loopback-published backend although the entry and DNS
+// both carry (host-unreachable) mesh addresses.
+func TestProxyServesLocalBackendWhenMeshRecordsExist(t *testing.T) {
+	backend, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer backend.Close()
+	go func() {
+		for {
+			c, err := backend.Accept()
+			if err != nil {
+				return
+			}
+			go func() { defer c.Close(); _, _ = io.Copy(c, c) }()
+		}
+	}()
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	systemPort := free.Addr().(*net.TCPAddr).Port
+	free.Close()
+
+	d := &daemon{nodeID: "node-1", listeners: make(map[string]listenerEntry)}
+	d.apply(proxycfg.Config{DataIP: "127.0.0.1",
+		MeshEntries: []proxycfg.MeshEntry{{Name: "web", MeshIPs: []string{"100.64.1.2"}}},
+		Entries: []proxycfg.Entry{{ServiceName: "web", SystemPort: uint32(systemPort), NodeID: "node-1",
+			AllocatedPort: uint32(backend.Addr().(*net.TCPAddr).Port), ContainerPort: 8080, MeshIPs: []string{"100.64.1.2"}}}})
+	t.Cleanup(func() {
+		for _, le := range d.listeners {
+			le.cancel()
+		}
+	})
+	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", systemPort), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+	if _, err := conn.Write([]byte("ping")); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 4)
+	if _, err := io.ReadFull(conn, buf); err != nil || string(buf) != "ping" {
+		t.Fatalf("reply %q, err %v", buf, err)
+	}
+}
+
+// TestResolveBackendsLocalFallback confirms that a workload
 // scheduled on this node resolves to its loopback allocated port.
 func TestResolveBackendsLocalFallback(t *testing.T) {
 	e := proxycfg.Entry{
@@ -50,7 +138,7 @@ func TestResolveBackendsLocalFallback(t *testing.T) {
 	}
 }
 
-// TestResolveBackendsRemoteFallback confirms that, absent mesh IPs, a workload
+// TestResolveBackendsRemoteFallback confirms that a workload
 // scheduled on a different node resolves to that node's proxyd hop
 // (NodeDataIP:SystemPort).
 func TestResolveBackendsRemoteFallback(t *testing.T) {

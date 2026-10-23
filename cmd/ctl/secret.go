@@ -44,6 +44,7 @@ func secretListCmd(server string, args []string) {
 
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
 	fmt.Fprintln(tw, "ID\tNAME\tAGE")
+	sortByName(resp.Secrets, func(s *gen.Secret) string { return s.Name })
 	for _, s := range resp.Secrets {
 		fmt.Fprintf(tw, "%s\t%s\t%s\n", s.Id, s.Name, fmtAge(s.CreatedAt))
 	}

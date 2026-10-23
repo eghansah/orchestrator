@@ -46,6 +46,7 @@ func configListCmd(server string, args []string) {
 		die("list config values: %v", err)
 	}
 
+	sortByName(resp.ConfigValues, func(cv *gen.ConfigValue) string { return cv.Name })
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
 	fmt.Fprintln(tw, "ID\tNAME\tVALUE\tAGE")
 	for _, cv := range resp.ConfigValues {

@@ -246,7 +246,191 @@ All container ports and service ports bind on `127.0.0.1` only. External user tr
 
 proxyd manages:
 - One TCP listener per local service at `<data-ip>:<system-port>` → proxied to `127.0.0.1:<allocated-port>`
-- A UDP+TCP DNS server on `--dns-addr` answering `*.svc.local` A and SRV queries
+- A UDP+TCP DNS server on `--dns-addr` answering `*.svc.local` A/SRV and `*.mesh` A queries. Record updates replace the lookup table without restarting listeners; failed listeners retry automatically.
+
+With the container mesh backend and DNS enabled, `meshrouterd` also serves both
+zones at the node's mesh gateway on UDP/TCP port 53 inside the RootlessKit
+network namespace. Managed mesh containers and Compose services use this
+gateway as their nameserver, with `svc.local` followed by `mesh` as search domains. No host
+port 53 or host-root capability is required. Explicit Compose `dns` settings
+take precedence. Public names are forwarded through the host `proxyd` listener,
+so its configured address must be reachable at the node's data IP.
+
+Each node shares its container state with all other nodes over the existing
+authenticated NodeService RPCs. Discovery omits unreachable/removed nodes and
+reports older than two minutes. A temporary container inspection failure keeps
+the last good report rather than publishing an empty IP table.
+
+### Mesh discovery names
+
+With `--mesh` and DNS enabled, managed containers reach each other across nodes
+by name and container port, with no Service, IngressRule or published port. The
+server must listen on its container interface (for example `0.0.0.0:8080`).
+
+| Target | Name | Answer |
+|---|---|---|
+| Standalone workload `web` | `web.mesh` | its mesh IP, or every replica's |
+| Standalone replica `web-0` | `web-0.mesh` | that instance |
+| Compose service `api` in stack `shop` | `api.shop.mesh` | every running `api` instance, across all `shop` replicas |
+| Compose ordinal 1 of `api` in `shop` | `api-1.shop.mesh` | that container (non-replicated stacks only) |
+| `api` in stack replica `shop-0` | `api.shop-0.mesh`, `api-1.shop-0.mesh` | that stack instance / ordinal |
+
+A bare stack name (`shop.mesh`) and a bare service name (`api.mesh`) are never
+published: a stack's services stay separate records, and Compose-local aliases
+(`api` inside `shop`) keep working as before. Use the qualified `.mesh` name for
+cross-node calls; the search order (`svc.local`, then `mesh`) is unchanged.
+Answers carry TTL 5 and list every eligible instance; multi-A answers are
+discovery, not load balancing or retry. Only running instances whose mesh IP is
+in the reporting node's subnet, whose identity resolves to a current Raft
+workload placed on that node, and whose node is healthy or draining are
+published. Names are case-insensitive and must be valid DNS labels; an invalid
+name, or one claimed by two workloads (for example a singleton `web-0` next to
+replica group `web`), is suppressed and logged by the orchestrator as
+`mesh DNS record suppressed`. New submissions whose names would collide this
+way are rejected by the leader.
+
+Host `proxyd` does **not** dial mesh addresses: the mesh bridge and routes live
+inside the RootlessKit namespace. Services and IngressRules keep using the local
+loopback port or the remote node's SystemPort. ingressd, which is attached to
+`mesh0`, still dials standalone workloads' mesh IPs directly.
+
+### Headless Services
+
+The console's **Services** menu groups three ways to reach workloads:
+**Headless Services** (mesh DNS aliases), **NodePorts** (the former TCP
+Services: a stable TCP port across nodes) and **Ingress** (the former Web
+Services: HTTP/HTTPS routing by domain and path). Existing NodePorts and
+ingress rules keep their IDs, ports and configuration; the old
+`#tcp-services`/`#web-services` page IDs still work.
+
+A headless service is a persistent alias `<name>.mesh` for chosen mesh
+endpoints. Pick a workload (for a stack, one Compose service), then either
+**Replica group** — every eligible instance as the workload scales — or
+**Specific replica** — one logical instance (for a replicated stack, the stack
+replica plus the service ordinal). The form previews the resolved endpoints and
+the connection address; a valid target can be saved while nothing is running.
+**Edit target** repoints an alias deliberately.
+
+| Selection | Example alias | Answers |
+|---|---|---|
+| Replica group `payments` | `payments-internal.mesh` | eligible IPs of payments-0, -1, -2 |
+| Specific replica `payments-2` | `payments-pinned.mesh` | payments-2 only, wherever it runs |
+| Stack `shop`, service `api` | `shop-api.mesh` | every api instance across the stack group |
+| Stack replica `shop-0`, `api` ordinal 1 | `shop-api-pinned.mesh` | that one api container |
+
+- The target is bound to the workload by kind and name (the replica group's
+  parent for replicated workloads), plus replica index, Compose service and
+  ordinal — never by container ID. Workloads are updated by removing and
+  redeploying them, so an alias reconnects automatically when a workload of
+  the same kind and name is deployed again, still pinned to the same replica
+  index or ordinal. A pinned replica follows recreation and moves between
+  nodes; while its workload is absent, scaled below it, or ambiguous (two
+  workloads with that name predating the uniqueness check), the alias stays
+  configured, answers NOERROR with no records, and shows *Unavailable* with
+  the reason. It never switches to a different replica. Because the binding is
+  by name, deploying an unrelated workload under a removed workload's name
+  also attaches its aliases — rename or delete aliases you no longer want.
+- Aliases saved before name binding are converted by the leader to the name
+  of their current workload; one whose workload was already removed keeps its
+  old binding and stays unavailable until you edit its target.
+- Answers are the endpoints' mesh IPs (TTL 5) with the same eligibility as
+  automatic mesh names. Clients connect on the container port directly, over
+  TCP or UDP: no port, virtual IP, proxy or TLS is added. An HTTPS client still
+  needs a hostname the backend's certificate covers.
+- Names are single DNS labels, unique case-insensitively among aliases and
+  automatic standalone/replica names (`web`, `web-0`). Conflicting aliases and
+  later conflicting workload submissions are rejected. Deleting an alias leaves
+  its workloads alone. Aliases are included in export/import, referenced by
+  workload name and kind.
+- Mixed versions: only upgraded nodes apply alias changes and serve aliases.
+
+### Mesh privileges
+
+The general constraints (no `CAP_NET_ADMIN`, no ports below 1024) apply to the
+host process. The one exception is the managed `meshrouterd` container, which
+runs in the rootless user's RootlessKit network namespace with namespaced
+`NET_ADMIN` (TUN `wg0`, routes, IP forwarding, the gateway address) and, with
+DNS enabled, namespaced `NET_BIND_SERVICE` for the gateway resolver on port 53.
+None of this reaches the host namespace: no host routes, firewall rules or
+privileged host ports are configured.
+
+### Mesh upgrades, migration and recovery
+
+**Identity labels.** Compose services now carry `orchestrator.workload-id`, and
+nodes report each service's Compose project, service and ordinal. Stacks created
+by an older version have neither, so they are not published until recreated:
+redeploy the stack (remove and resubmit, or redeploy its template). Standalone
+containers started before mesh attachment or gateway DNS are likewise listed
+under *needs recreation* in diagnostics. Editing saved YAML does not change
+running containers. During a rolling upgrade, standalone records keep working;
+Compose discovery appears per node as its containers are recreated.
+
+**Peer identity.** Followers report their mesh public key and endpoint on every
+heartbeat, and the leader for itself. A changed pair is committed with a narrow
+Raft update that leaves the subnet, drain state and addresses alone; every node
+re-renders its WireGuard peers within seconds, without restarts. A partial or
+malformed pair is rejected. Keys persist in `<data-dir>/mesh/private.key`; do
+not delete it as an upgrade shortcut. Mixed-version caveat: a follower still on
+an older version applies the leader's full node copy instead, which is
+equivalent unless a drain lands at the same instant.
+
+**Network drift.** The orchestrator rechecks `mesh0` every 30 s (subnet, gateway,
+`--internal`, mesh route, MTU) and retries failures every 2 s. When it drifted:
+
+1. Placement attachment is disabled and lifecycle operations wait.
+2. Attached containers are classified first. If any unmanaged container pins
+   `mesh0`, nothing is changed and the error names them; remove or disconnect
+   them and the next check proceeds.
+3. Compose projects to restore are recorded in
+   `<data-dir>/mesh/pending-compose.json` *before* anything is removed.
+4. ingressd (and meshrouterd, if attached) is suspended through its controller;
+   it is restored only if its saved desired state is running, so an intentional
+   Stop survives the migration and orchestrator restarts.
+5. Managed standalone containers are removed (the leader re-places them), and
+   the network is rebuilt.
+6. Recorded Compose projects are re-upped from their materialized files (gaining
+   the identity label) until they succeed or the stack is no longer placed on
+   this node — also after a daemon restart. The migration is not complete while
+   `pending_compose` is non-empty.
+
+### Mesh diagnostics
+
+```bash
+ctl network troubleshoot                      # includes the MESH section on mesh nodes
+ctl network troubleshoot --target api.shop.mesh:8080
+```
+
+The web console's Networks → troubleshooter shows the same data. The MESH section
+separates configuration from traffic: subnet/gateway, network check and drift,
+pending Compose recovery, containers needing recreation, peers configured vs.
+other nodes, the RootlessKit UDP forward, and meshrouterd's own status file
+(`<data-dir>/mesh/status.json`: gateway address, gateway DNS listener, per-peer
+last handshake and byte counters). `traffic` is `verified` only after a recent
+handshake with data received; `configured` means no recent handshake, which is
+idle or unverified rather than an outage; `single-node` is valid with no peers;
+`unknown` means the router status is missing or stale. Status files and reports
+never contain private or preshared keys.
+
+Connectivity probes attached to `mesh0` use the same gateway resolver as
+workloads. Each result reports DNS (resolver, answers or error) separately from
+the connection, and a failed stage: `discovery`, `route-gateway`,
+`tunnel-or-forwarding` (timeout), `destination-listener` (refused) or `probe`.
+
+The console's **System services** Start/Stop actions share a controller with
+automatic recovery. Stop saves the stopped state in
+`<data-dir>/system/services.json`, stops and removes the managed container, and
+releases its owned runtime resources. Configuration and certificates in the
+bind-mounted data directory are retained. The service stays stopped across
+orchestrator restarts until Start is selected. Start creates a missing container
+or resumes an unchanged stopped container. Unexpected stops are recovered while
+the desired state is running.
+
+If nerdctl reports an orphaned name reservation, recovery verifies that both its
+container ID and service name are absent before backing up the record. Repairs
+use the configured nerdctl data root and canonical containerd socket's store;
+other stores are not modified. Backups are retained under that store's
+`orphaned-names/<namespace>/` directory. Runtime and cleanup errors are returned
+to the console and recorded in orchestrator logs.
 
 ---
 
@@ -542,13 +726,34 @@ The node you are talking to is not currently the leader. Use `ctl status` to fin
 - `workload not scheduled` — the target workload has no `node_id`. It may be in `pending` or `failed` phase.
 - `no allocated port for container port` — the port in the ingress rule does not match any port the container declared with `-p`.
 
-**DNS not resolving `*.svc.local`**
+**DNS not resolving `*.mesh` or `*.svc.local`**
 
-Confirm `--dns-addr` is set on the node and the container was started after DNS was enabled (DNS flags are injected at container start time — existing containers need to be restarted). Verify with:
+Confirm `--dns-addr` is set. DNS settings are injected when containers are
+created; recreate existing workloads after enabling DNS or upgrading from the
+host-port resolver. A plain container restart retains its old DNS configuration.
+Verify with:
 ```bash
 nerdctl --namespace orchestrator exec CONTAINER_NAME -- cat /etc/resolv.conf
-# Should contain: nameserver <dataIP> and options port:5353
+# Container mesh backend: nameserver <node mesh gateway>, search svc.local mesh
+# Queries use standard UDP/TCP port 53, without an options port:N dependency.
 ```
+
+For other backends, containers still use the host data IP. If that listener uses
+a nonstandard port such as 5353, clients that ignore `options port:N` require a
+port-53 listener or forwarding rule.
+
+When deploying the gateway DNS change, rebuild the `meshrouterd` image along
+with `orchestrator` and `proxyd`. Routine builds retain committed image tars;
+rebuild the mesh image explicitly before building the embedded orchestrator:
+
+```bash
+make internal/localregistry/images/amd64/meshrouterd.tar REBUILD_IMAGES=1
+make build
+```
+
+Use `arm64` in the image path when building for arm64. Release builds already
+rebuild the images. Check `meshrouterd` logs for the gateway DNS listener and
+`proxyd` logs for host listener errors; a transient bind error retries each second.
 
 **Join token rejected**
 

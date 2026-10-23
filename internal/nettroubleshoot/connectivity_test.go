@@ -46,3 +46,25 @@ func TestParseNettestOutput_InvalidJSON(t *testing.T) {
 		t.Error("expected a parse error message")
 	}
 }
+
+func TestFailureStagesAreDistinct(t *testing.T) {
+	for raw, want := range map[string]string{
+		`{"target":"web.mesh:80","resolver":"100.64.1.1","dns_error":"lookup web.mesh: no such host","success":false}`:                                                  "discovery",
+		`{"target":"web.mesh:80","resolved_ips":["100.64.2.5"],"dialed":"100.64.2.5:80","success":false,"error":"dial tcp 100.64.2.5:80: connect: connection refused"}`: "destination-listener",
+		`{"target":"100.64.2.5:80","success":false,"error":"dial tcp 100.64.2.5:80: i/o timeout"}`:                                                                      "tunnel-or-forwarding",
+		`{"target":"100.64.2.5:80","success":false,"error":"dial tcp 100.64.2.5:80: connect: no route to host"}`:                                                        "route-gateway",
+		`{"target":"100.64.2.5:80","success":true}`: "",
+	} {
+		cr := parseNettestOutput([]string{"bridge", "mesh0"}, "", []byte(raw))
+		if got := cr.FailureStage(); got != want {
+			t.Errorf("%s: stage %q, want %q", raw, got, want)
+		}
+	}
+	if got := (ConnResult{Error: "context deadline exceeded", ProbeFailed: true}).FailureStage(); got != "probe" {
+		t.Errorf("probe failure stage = %q", got)
+	}
+	cr := parseNettestOutput(nil, "", []byte(`{"resolver":"100.64.1.1","dns_error":"no such host"}`))
+	if cr.Resolver != "100.64.1.1" || cr.Error == "" {
+		t.Errorf("DNS failure not reported: %+v", cr)
+	}
+}

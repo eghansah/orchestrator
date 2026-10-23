@@ -90,7 +90,7 @@ export default function IngressDetail({ ruleId, onNavigate }: Props) {
         container_fqdn: editForm.container_fqdn,
         container_port: port,
       });
-      addFlash("success", "Web service updated");
+      addFlash("success", "Ingress rule updated");
       setMode(null);
       load();
     } catch (e) {
@@ -102,7 +102,7 @@ export default function IngressDetail({ ruleId, onNavigate }: Props) {
     if (!rule) return;
     try {
       await api.deleteIngress(rule.id);
-      onNavigate("web-services");
+      onNavigate("ingress");
     } catch (e) {
       addFlash("error", String(e));
       setMode(null);
@@ -124,9 +124,9 @@ export default function IngressDetail({ ruleId, onNavigate }: Props) {
   if (loading) return <Spinner />;
   if (!rule) {
     return (
-      <ContentLayout header={<Header variant="h1">Web service not found</Header>}>
-        <Button variant="inline-link" onClick={() => onNavigate("web-services")}>
-          ← Back to Web Services
+      <ContentLayout header={<Header variant="h1">Ingress rule not found</Header>}>
+        <Button variant="inline-link" onClick={() => onNavigate("ingress")}>
+          ← Back to Ingress
         </Button>
       </ContentLayout>
     );
@@ -152,11 +152,11 @@ export default function IngressDetail({ ruleId, onNavigate }: Props) {
       }
     >
       <SpaceBetween size="l">
-        <Button variant="inline-link" onClick={() => onNavigate("web-services")}>
-          ← Back to Web Services
+        <Button variant="inline-link" onClick={() => onNavigate("ingress")}>
+          ← Back to Ingress
         </Button>
 
-        <Container header={<Header variant="h2">Web service details</Header>}>
+        <Container header={<Header variant="h2">Ingress rule details</Header>}>
           <ColumnLayout columns={3} variant="text-grid">
             <div>
               <Box variant="awsui-key-label">Domain</Box>
@@ -198,7 +198,7 @@ export default function IngressDetail({ ruleId, onNavigate }: Props) {
       <Modal
         visible={mode === "edit"}
         onDismiss={() => setMode(null)}
-        header="Edit web service"
+        header="Edit ingress rule"
         footer={
           <SpaceBetween direction="horizontal" size="xs">
             <Button variant="link" onClick={() => setMode(null)}>Cancel</Button>
@@ -263,7 +263,7 @@ export default function IngressDetail({ ruleId, onNavigate }: Props) {
       <Modal
         visible={mode === "delete-confirm"}
         onDismiss={() => setMode(null)}
-        header="Delete web service"
+        header="Delete ingress rule"
         footer={
           <SpaceBetween direction="horizontal" size="xs">
             <Button variant="link" onClick={() => setMode(null)}>Cancel</Button>
@@ -271,7 +271,7 @@ export default function IngressDetail({ ruleId, onNavigate }: Props) {
           </SpaceBetween>
         }
       >
-        Are you sure you want to delete the web service for <strong>{domainNameById(rule.domain_id)}{rule.path_prefix}</strong>? This cannot be undone.
+        Are you sure you want to delete the ingress rule for <strong>{domainNameById(rule.domain_id)}{rule.path_prefix}</strong>? This cannot be undone.
       </Modal>
     </ContentLayout>
   );

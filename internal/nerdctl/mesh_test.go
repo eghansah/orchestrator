@@ -177,7 +177,7 @@ func TestBuildRunArgs_StableWithDNSAndCommand(t *testing.T) {
 		"run -d --name api",
 		"--network bridge --network mesh0",
 		"-e FOO=bar",
-		"--dns 10.0.0.1 --dns-search svc.local",
+		"--dns 10.0.0.1 --dns-search svc.local --dns-search mesh",
 		"--dns-opt port:5353",
 	} {
 		if !strings.Contains(joined, want) {

@@ -18,40 +18,51 @@ import (
 type cmdType uint8
 
 const (
-	cmdApplyWorkload     cmdType = iota // add or update a workload in desired state
-	cmdRemoveWorkload                   // remove a workload
-	cmdRegisterNode                     // node joined or updated
-	cmdAssignWorkload                   // scheduler assigned workload to a node
-	cmdApplyIngress                     // add or update an ingress rule
-	cmdRemoveIngress                    // remove an ingress rule
-	cmdApplyService                     // add or update a service
-	cmdRemoveService                    // remove a service
-	cmdApplyDomain                      // add or update a domain (TLS cert store)
-	cmdRemoveDomain                     // remove a domain
-	cmdApplyUser                        // add or update a user account (AD allowlist entry)
-	cmdRemoveUser                       // remove a user account
-	cmdApplyRegistry                    // add or update a container registry
-	cmdRemoveRegistry                   // remove a container registry
-	cmdApplyTemplate                    // add or update a workload template
-	cmdRemoveTemplate                   // remove a workload template
-	cmdApplySecret                      // add or update a secret
-	cmdRemoveSecret                     // remove a secret
-	cmdSetOpenBaoConfig                 // store OpenBao connection config
-	cmdApplyTrustedCA                   // add or update a trusted CA certificate
-	cmdRemoveTrustedCA                  // remove a trusted CA certificate
-	cmdApplyConfigValue                 // add or update a config value
-	cmdRemoveConfigValue                // remove a config value
-	cmdApplyCronJob                     // add or update a cron job (also used for pause/resume)
-	cmdRemoveCronJob                    // remove a cron job
-	cmdClaimCronFiring                  // claim a (job, scheduled_at) firing — the uniqueness gate
-	cmdMarkCronFiringRunning            // Claimed -> Running transition
-	cmdApplyCronFiringResult            // -> terminal status (Succeeded/Failed/Lost) + prunes history
+	cmdApplyWorkload         cmdType = iota // add or update a workload in desired state
+	cmdRemoveWorkload                       // remove a workload
+	cmdRegisterNode                         // node joined or updated
+	cmdAssignWorkload                       // scheduler assigned workload to a node
+	cmdApplyIngress                         // add or update an ingress rule
+	cmdRemoveIngress                        // remove an ingress rule
+	cmdApplyService                         // add or update a service
+	cmdRemoveService                        // remove a service
+	cmdApplyDomain                          // add or update a domain (TLS cert store)
+	cmdRemoveDomain                         // remove a domain
+	cmdApplyUser                            // add or update a user account (AD allowlist entry)
+	cmdRemoveUser                           // remove a user account
+	cmdApplyRegistry                        // add or update a container registry
+	cmdRemoveRegistry                       // remove a container registry
+	cmdApplyTemplate                        // add or update a workload template
+	cmdRemoveTemplate                       // remove a workload template
+	cmdApplySecret                          // add or update a secret
+	cmdRemoveSecret                         // remove a secret
+	cmdSetOpenBaoConfig                     // store OpenBao connection config
+	cmdApplyTrustedCA                       // add or update a trusted CA certificate
+	cmdRemoveTrustedCA                      // remove a trusted CA certificate
+	cmdApplyConfigValue                     // add or update a config value
+	cmdRemoveConfigValue                    // remove a config value
+	cmdApplyCronJob                         // add or update a cron job (also used for pause/resume)
+	cmdRemoveCronJob                        // remove a cron job
+	cmdClaimCronFiring                      // claim a (job, scheduled_at) firing — the uniqueness gate
+	cmdMarkCronFiringRunning                // Claimed -> Running transition
+	cmdApplyCronFiringResult                // -> terminal status (Succeeded/Failed/Lost) + prunes history
+	cmdApplyHeadlessService                 // add or update a headless service (mesh DNS alias)
+	cmdRemoveHeadlessService                // remove a headless service
 )
 
 // cmdType values are persisted in the Raft log and in snapshots — new consts
 // must always be appended at the end of this block, never inserted in the
 // middle, or existing log entries would be replayed with the wrong meaning
 // after an upgrade.
+
+// nodeRegistration is the cmdRegisterNode payload. MeshUpdateOnly marks a
+// narrow mesh-identity update; it is encoded alongside the flattened Node so
+// that a pre-upgrade follower, which decodes the payload as a plain Node,
+// applies the leader's full current copy of the node with the same result.
+type nodeRegistration struct {
+	types.Node
+	MeshUpdateOnly bool `json:"mesh_update_only,omitempty"`
+}
 
 type command struct {
 	Type cmdType         `json:"t"`
@@ -81,43 +92,47 @@ const defaultMeshCIDR = "100.64.0.0/10"
 
 // ClusterState is the desired-state view maintained by the FSM.
 type ClusterState struct {
-	Workloads       map[string]types.Workload         `json:"workloads"`
-	Nodes           map[string]types.Node             `json:"nodes"`
-	IngressRules    map[string]types.IngressRule      `json:"ingress_rules"`
-	Services        map[string]types.Service          `json:"services"`
-	Domains         map[string]types.Domain           `json:"domains"`
-	Users           map[string]types.User             `json:"users"`
-	Registries      map[string]types.Registry         `json:"registries"`
-	Templates       map[string]types.WorkloadTemplate `json:"templates"`
-	Secrets         map[string]types.Secret           `json:"secrets"`
-	ConfigValues    map[string]types.ConfigValue      `json:"config_values"`
-	TrustedCAs      map[string]types.TrustedCA        `json:"trusted_cas"`
-	CronJobs        map[string]types.CronJobSpec      `json:"cron_jobs"`
-	CronFirings     map[string]types.CronFiring       `json:"cron_firings"`
-	OpenBaoConfig   *types.OpenBaoConfig              `json:"openbao_config,omitempty"`
-	NextPort        uint32                            `json:"next_port"`         // container port pool
-	NextServicePort uint32                            `json:"next_service_port"` // service port pool
-	MeshCIDR        string                            `json:"mesh_cidr"`         // cluster mesh range; leader carves a /24 per node
+	Workloads    map[string]types.Workload         `json:"workloads"`
+	Nodes        map[string]types.Node             `json:"nodes"`
+	IngressRules map[string]types.IngressRule      `json:"ingress_rules"`
+	Services     map[string]types.Service          `json:"services"`
+	Domains      map[string]types.Domain           `json:"domains"`
+	Users        map[string]types.User             `json:"users"`
+	Registries   map[string]types.Registry         `json:"registries"`
+	Templates    map[string]types.WorkloadTemplate `json:"templates"`
+	Secrets      map[string]types.Secret           `json:"secrets"`
+	ConfigValues map[string]types.ConfigValue      `json:"config_values"`
+	TrustedCAs   map[string]types.TrustedCA        `json:"trusted_cas"`
+	CronJobs     map[string]types.CronJobSpec      `json:"cron_jobs"`
+	CronFirings  map[string]types.CronFiring       `json:"cron_firings"`
+	// HeadlessServices are mesh DNS aliases. Pre-upgrade followers ignore
+	// their commands, so aliases are served only by upgraded nodes.
+	HeadlessServices map[string]types.HeadlessService `json:"headless_services"`
+	OpenBaoConfig    *types.OpenBaoConfig             `json:"openbao_config,omitempty"`
+	NextPort         uint32                           `json:"next_port"`         // container port pool
+	NextServicePort  uint32                           `json:"next_service_port"` // service port pool
+	MeshCIDR         string                           `json:"mesh_cidr"`         // cluster mesh range; leader carves a /24 per node
 }
 
 func newClusterState() ClusterState {
 	return ClusterState{
-		Workloads:       make(map[string]types.Workload),
-		Nodes:           make(map[string]types.Node),
-		IngressRules:    make(map[string]types.IngressRule),
-		Services:        make(map[string]types.Service),
-		Domains:         make(map[string]types.Domain),
-		Users:           make(map[string]types.User),
-		Registries:      make(map[string]types.Registry),
-		NextPort:        portPoolStart,
-		NextServicePort: svcPortPoolStart,
-		Templates:       make(map[string]types.WorkloadTemplate),
-		Secrets:         make(map[string]types.Secret),
-		ConfigValues:    make(map[string]types.ConfigValue),
-		TrustedCAs:      make(map[string]types.TrustedCA),
-		CronJobs:        make(map[string]types.CronJobSpec),
-		CronFirings:     make(map[string]types.CronFiring),
-		MeshCIDR:        defaultMeshCIDR,
+		Workloads:        make(map[string]types.Workload),
+		Nodes:            make(map[string]types.Node),
+		IngressRules:     make(map[string]types.IngressRule),
+		Services:         make(map[string]types.Service),
+		Domains:          make(map[string]types.Domain),
+		Users:            make(map[string]types.User),
+		Registries:       make(map[string]types.Registry),
+		NextPort:         portPoolStart,
+		NextServicePort:  svcPortPoolStart,
+		Templates:        make(map[string]types.WorkloadTemplate),
+		Secrets:          make(map[string]types.Secret),
+		ConfigValues:     make(map[string]types.ConfigValue),
+		TrustedCAs:       make(map[string]types.TrustedCA),
+		CronJobs:         make(map[string]types.CronJobSpec),
+		CronFirings:      make(map[string]types.CronFiring),
+		HeadlessServices: make(map[string]types.HeadlessService),
+		MeshCIDR:         defaultMeshCIDR,
 	}
 }
 
@@ -281,9 +296,22 @@ func (f *fsm) Apply(l *raft.Log) any {
 		delete(f.state.Workloads, id)
 
 	case cmdRegisterNode:
-		var n types.Node
-		if err := json.Unmarshal(cmd.Data, &n); err != nil {
+		var payload nodeRegistration
+		if err := json.Unmarshal(cmd.Data, &payload); err != nil {
 			return err
+		}
+		n := payload.Node
+		if payload.MeshUpdateOnly {
+			// Narrow update: only the node-reported mesh identity changes, so
+			// a concurrent drain or re-registration is never overwritten.
+			existing, ok := f.state.Nodes[n.ID]
+			if !ok {
+				return fmt.Errorf("mesh identity update for unregistered node %s", n.ID)
+			}
+			existing.MeshPubKey = n.MeshPubKey
+			existing.MeshEndpoint = n.MeshEndpoint
+			f.state.Nodes[n.ID] = existing
+			break
 		}
 		// Assign (or preserve) the leader-controlled mesh subnet. The subnet must
 		// stay stable across re-registration, so an existing assignment always wins
@@ -675,6 +703,28 @@ func (f *fsm) Apply(l *raft.Log) any {
 				delete(f.state.CronFirings, victim.ID)
 			}
 		}
+
+	case cmdApplyHeadlessService:
+		var hs types.HeadlessService
+		if err := json.Unmarshal(cmd.Data, &hs); err != nil {
+			return err
+		}
+		if f.state.HeadlessServices == nil {
+			f.state.HeadlessServices = make(map[string]types.HeadlessService)
+		}
+		for id, other := range f.state.HeadlessServices {
+			if id != hs.ID && strings.EqualFold(other.Name, hs.Name) {
+				return fmt.Errorf("headless service name %q already exists", hs.Name)
+			}
+		}
+		f.state.HeadlessServices[hs.ID] = hs
+
+	case cmdRemoveHeadlessService:
+		var id string
+		if err := json.Unmarshal(cmd.Data, &id); err != nil {
+			return err
+		}
+		delete(f.state.HeadlessServices, id)
 	}
 	return nil
 }

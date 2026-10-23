@@ -1,0 +1,178 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/eghansah/orchestrator/internal/systemservices"
+)
+
+func fakeSystemRuntime(t *testing.T) (config, string, string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	state := filepath.Join(dir, "runtime-state")
+	calls := filepath.Join(dir, "calls")
+	t.Setenv("SERVICE_TEST_STATE", state)
+	t.Setenv("SERVICE_TEST_CALLS", calls)
+	t.Setenv("SERVICE_TEST_RECORD", "")
+	t.Setenv("SERVICE_TEST_INSPECT_ERROR", "")
+	t.Setenv("SERVICE_TEST_RM_ERROR", "")
+	binary := filepath.Join(dir, "nerdctl")
+	script := `#!/bin/sh
+printf '%s\n' "$*" >> "$SERVICE_TEST_CALLS"
+case " $* " in
+  *" inspect "*)
+    if [ -n "$SERVICE_TEST_INSPECT_ERROR" ]; then echo "$SERVICE_TEST_INSPECT_ERROR" >&2; exit 1; fi
+    if [ -f "$SERVICE_TEST_STATE" ]; then cat "$SERVICE_TEST_STATE"; else echo 'no such container' >&2; exit 1; fi
+    ;;
+  *" pull "*) exit 0 ;;
+  *" start "*) printf 'running\n' > "$SERVICE_TEST_STATE" ;;
+  *" stop "*) printf 'exited\n' > "$SERVICE_TEST_STATE" ;;
+  *" rm "*)
+    if [ -n "$SERVICE_TEST_RM_ERROR" ]; then echo 'cleanup failed' >&2; exit 1; fi
+    rm -f "$SERVICE_TEST_STATE"
+    ;;
+  *" run "*)
+    if [ -n "$SERVICE_TEST_RECORD" ] && [ -f "$SERVICE_TEST_RECORD" ]; then
+      printf 'name-store error\nname "ingressd" is already used by ID "%s"\n' "$(cat "$SERVICE_TEST_RECORD")" >&2
+      exit 1
+    fi
+    if [ -f "$SERVICE_TEST_STATE" ]; then echo 'name ingressd is already in use' >&2; exit 1; fi
+    printf 'running\n' > "$SERVICE_TEST_STATE"
+    echo new-container-id
+    ;;
+esac
+`
+	if err := os.WriteFile(binary, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	socket := filepath.Join(dir, "containerd.sock")
+	if err := os.WriteFile(socket, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(dir, "nerdctl-store")
+	toml := filepath.Join(dir, "nerdctl.toml")
+	if err := os.WriteFile(toml, []byte(fmt.Sprintf("data_root = %q\n", root)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NERDCTL_TOML", toml)
+	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(socket)))[:8]
+	record := filepath.Join(root, hash, "names", "orchestrator", "ingressd")
+	cfg := config{nerdctlBin: binary, namespace: "orchestrator", containerdAddr: socket, dataDir: dir, registryAddr: "127.0.0.1:9999", ingressdHTTP: "127.0.0.1:10000", ingressdHTTPS: "127.0.0.1:8443", ingressdImageTag: "ingressd:test"}
+	return cfg, state, calls, record
+}
+
+func TestIngressLifecycleStopCleansAndStartCreatesMissingContainer(t *testing.T) {
+	cfg, state, calls, _ := fakeSystemRuntime(t)
+	marker := filepath.Join(cfg.dataDir, "ingress", "config.json")
+	if err := os.MkdirAll(filepath.Dir(marker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(marker, []byte("keep this configuration"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(state, []byte("running\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := systemservices.New(cfg.dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Register("ingressd", func(ctx context.Context) error { return reconcileIngressd(ctx, cfg, true) }, func(ctx context.Context) error { return stopSystemContainer(ctx, cfg, "ingressd") })
+	if err := c.Stop(context.Background(), "ingressd"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(state); !os.IsNotExist(err) {
+		t.Fatal("Stop left runtime container behind")
+	}
+	if err := c.Reconcile(context.Background(), "ingressd"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(state); !os.IsNotExist(err) {
+		t.Fatal("recovery resurrected stopped service")
+	}
+	if got, err := os.ReadFile(marker); err != nil || string(got) != "keep this configuration" {
+		t.Fatal("Stop changed bind-mounted configuration")
+	}
+	if err := c.Start(context.Background(), "ingressd"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(state); err != nil || strings.TrimSpace(string(got)) != "running" {
+		t.Fatal("Start did not recreate missing container")
+	}
+	log, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{"stop ingressd", "rm ingressd", "run -d --name ingressd", "-p 127.0.0.1:10000:80", "--network bridge --network mesh0"} {
+		if !strings.Contains(string(log), expected) {
+			t.Errorf("runtime calls missing %q: %s", expected, log)
+		}
+	}
+}
+
+func TestReconcileRestartsUnchangedStoppedContainerWithoutDuplicateRun(t *testing.T) {
+	cfg, state, calls, _ := fakeSystemRuntime(t)
+	if err := os.WriteFile(state, []byte("exited\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeIngressdState(cfg.dataDir, ingressdState{RegistryAddr: cfg.registryAddr, HTTPBind: cfg.ingressdHTTP, HTTPSBind: cfg.ingressdHTTPS, MeshAttached: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := reconcileIngressd(context.Background(), cfg, true); err != nil {
+		t.Fatal(err)
+	}
+	log, _ := os.ReadFile(calls)
+	if !strings.Contains(string(log), "start ingressd") || strings.Contains(string(log), "run -d") {
+		t.Fatalf("unexpected restart calls: %s", log)
+	}
+}
+
+func TestReconcileBacksUpOrphanAndRetriesCreationOnce(t *testing.T) {
+	cfg, state, calls, record := fakeSystemRuntime(t)
+	if err := os.MkdirAll(filepath.Dir(record), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(record, []byte(strings.Repeat("a", 64)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SERVICE_TEST_RECORD", record)
+	if err := reconcileIngressd(context.Background(), cfg, true); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(state); err != nil || strings.TrimSpace(string(got)) != "running" {
+		t.Fatal("orphan repair did not recover creation")
+	}
+	log, _ := os.ReadFile(calls)
+	if strings.Count(string(log), "run -d --name ingressd") != 2 {
+		t.Fatalf("expected exactly one creation retry: %s", log)
+	}
+}
+
+func TestReconcileDoesNotCreateAfterInspectionOrCleanupFailure(t *testing.T) {
+	for _, mode := range []string{"inspect", "cleanup"} {
+		t.Run(mode, func(t *testing.T) {
+			cfg, state, calls, _ := fakeSystemRuntime(t)
+			if mode == "inspect" {
+				t.Setenv("SERVICE_TEST_INSPECT_ERROR", "containerd socket permission denied")
+			} else {
+				if err := os.WriteFile(state, []byte("exited\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("SERVICE_TEST_RM_ERROR", "true")
+			}
+			if err := reconcileIngressd(context.Background(), cfg, true); err == nil {
+				t.Fatal("runtime failure hidden")
+			}
+			log, _ := os.ReadFile(calls)
+			if strings.Contains(string(log), "run -d") {
+				t.Fatalf("creation attempted despite runtime failure: %s", log)
+			}
+		})
+	}
+}

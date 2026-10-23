@@ -2059,15 +2059,20 @@ func (x *RemoveWorkloadResponse) GetReason() string {
 }
 
 type ActualContainer struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	WorkloadId    string                 `protobuf:"bytes,1,opt,name=workload_id,json=workloadId,proto3" json:"workload_id,omitempty"`
-	ContainerId   string                 `protobuf:"bytes,2,opt,name=container_id,json=containerId,proto3" json:"container_id,omitempty"` // nerdctl container ID
-	Name          string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
-	Status        string                 `protobuf:"bytes,4,opt,name=status,proto3" json:"status,omitempty"`                         // nerdctl status string (running, exited, etc.)
-	StartedAt     int64                  `protobuf:"varint,5,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"` // unix seconds; 0 if not running
-	MeshIp        string                 `protobuf:"bytes,6,opt,name=mesh_ip,json=meshIp,proto3" json:"mesh_ip,omitempty"`           // container's IP on the mesh0 bridge; empty if not on mesh
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	WorkloadId  string                 `protobuf:"bytes,1,opt,name=workload_id,json=workloadId,proto3" json:"workload_id,omitempty"`
+	ContainerId string                 `protobuf:"bytes,2,opt,name=container_id,json=containerId,proto3" json:"container_id,omitempty"` // nerdctl container ID
+	Name        string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Status      string                 `protobuf:"bytes,4,opt,name=status,proto3" json:"status,omitempty"`                         // nerdctl status string (running, exited, etc.)
+	StartedAt   int64                  `protobuf:"varint,5,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"` // unix seconds; 0 if not running
+	MeshIp      string                 `protobuf:"bytes,6,opt,name=mesh_ip,json=meshIp,proto3" json:"mesh_ip,omitempty"`           // container's IP on the mesh0 bridge; empty if not on mesh
+	// Standard Compose labels read from the inspected container; empty/0 for
+	// standalone containers and for reports from nodes predating these fields.
+	ComposeProject string `protobuf:"bytes,7,opt,name=compose_project,json=composeProject,proto3" json:"compose_project,omitempty"`
+	ComposeService string `protobuf:"bytes,8,opt,name=compose_service,json=composeService,proto3" json:"compose_service,omitempty"`
+	ComposeNumber  int32  `protobuf:"varint,9,opt,name=compose_number,json=composeNumber,proto3" json:"compose_number,omitempty"` // com.docker.compose.container-number (1-based)
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ActualContainer) Reset() {
@@ -2140,6 +2145,27 @@ func (x *ActualContainer) GetMeshIp() string {
 		return x.MeshIp
 	}
 	return ""
+}
+
+func (x *ActualContainer) GetComposeProject() string {
+	if x != nil {
+		return x.ComposeProject
+	}
+	return ""
+}
+
+func (x *ActualContainer) GetComposeService() string {
+	if x != nil {
+		return x.ComposeService
+	}
+	return ""
+}
+
+func (x *ActualContainer) GetComposeNumber() int32 {
+	if x != nil {
+		return x.ComposeNumber
+	}
+	return 0
 }
 
 type ActualStack struct {
@@ -2476,7 +2502,7 @@ const file_types_proto_rawDesc = "" +
 	"\bis_stack\x18\x03 \x01(\bR\aisStack\"L\n" +
 	"\x16RemoveWorkloadResponse\x12\x1a\n" +
 	"\baccepted\x18\x01 \x01(\bR\baccepted\x12\x16\n" +
-	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xb9\x01\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xb2\x02\n" +
 	"\x0fActualContainer\x12\x1f\n" +
 	"\vworkload_id\x18\x01 \x01(\tR\n" +
 	"workloadId\x12!\n" +
@@ -2485,7 +2511,10 @@ const file_types_proto_rawDesc = "" +
 	"\x06status\x18\x04 \x01(\tR\x06status\x12\x1d\n" +
 	"\n" +
 	"started_at\x18\x05 \x01(\x03R\tstartedAt\x12\x17\n" +
-	"\amesh_ip\x18\x06 \x01(\tR\x06meshIp\"}\n" +
+	"\amesh_ip\x18\x06 \x01(\tR\x06meshIp\x12'\n" +
+	"\x0fcompose_project\x18\a \x01(\tR\x0ecomposeProject\x12'\n" +
+	"\x0fcompose_service\x18\b \x01(\tR\x0ecomposeService\x12%\n" +
+	"\x0ecompose_number\x18\t \x01(\x05R\rcomposeNumber\"}\n" +
 	"\vActualStack\x12\x1f\n" +
 	"\vworkload_id\x18\x01 \x01(\tR\n" +
 	"workloadId\x12\x12\n" +

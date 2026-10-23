@@ -13,8 +13,8 @@ import {
   SpaceBetween,
   Spinner,
   StatusIndicator,
-  Table,
 } from "@cloudscape-design/components";
+import Table from "../components/SortedTable";
 import { api, ContainerInspectResult } from "../api";
 
 interface Props {
@@ -217,6 +217,7 @@ export default function ContainerDetail({ containerName, onNavigate }: Props) {
             { id: "host_port", header: "Host port", cell: (r) => r.hostPort },
           ]}
           items={portRows}
+          getName={(port) => `${port.hostPort}/${port.proto}/${port.hostIP}`}
           empty="No port bindings"
         />
 
@@ -225,12 +226,13 @@ export default function ContainerDetail({ containerName, onNavigate }: Props) {
           header={<Header variant="h2" counter={`(${detail.networks.length})`}>Networks</Header>}
           columnDefinitions={[
             { id: "name", header: "Network", cell: (n) => n.name },
+            { id: "interface", header: "Interface", cell: (n) => n.interface || "—" },
             { id: "ip", header: "IP address", cell: (n) => n.ip_address || "—" },
             { id: "gateway", header: "Gateway", cell: (n) => n.gateway || "—" },
             { id: "mac", header: "MAC address", cell: (n) => n.mac_address || "—" },
           ]}
           items={detail.networks}
-          trackBy="name"
+          trackBy={(n) => `${n.name}/${n.interface ?? ""}`}
           empty="No network info"
         />
 

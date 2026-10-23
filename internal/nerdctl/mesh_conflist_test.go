@@ -118,7 +118,7 @@ func TestInjectMeshRoute_Errors(t *testing.T) {
 	}
 }
 
-// inspectFixture builds the minimal ContainerInspectResult classifyMeshEvictions
+// inspectFixture builds the minimal ContainerInspectResult classifyMeshAttachments
 // consumes: name, labels, and (optionally) a runtime networks map.
 func inspectFixture(name string, labels map[string]string, runtimeNets ...string) ContainerInspectResult {
 	var r ContainerInspectResult
@@ -141,7 +141,7 @@ func inspectFixture(name string, labels map[string]string, runtimeNets ...string
 	return r
 }
 
-func TestClassifyMeshEvictions(t *testing.T) {
+func TestClassifyMeshAttachments(t *testing.T) {
 	results := []ContainerInspectResult{
 		// Managed single container, stopped (networks label only) — evicted.
 		inspectFixture("web", map[string]string{
@@ -171,6 +171,18 @@ func TestClassifyMeshEvictions(t *testing.T) {
 		inspectFixture("legacy", map[string]string{
 			workloadIDLabel: "wl-3",
 		}, "bridge", "mesh0"),
+		// Compose service that also carries its stack's workload ID — still
+		// re-upped as a project, never treated as a standalone placement.
+		inspectFixture("shop-web-1", map[string]string{
+			ComposeProjectLabel: "shop",
+			workloadIDLabel:     "wl-shop",
+			networksLabel:       `["mesh0"]`,
+		}),
+		// Labeled system service, and a pre-label one identified by its
+		// recorded container ID — never by name alone.
+		withID(inspectFixture("ingressd", map[string]string{SystemServiceLabel: "ingressd", networksLabel: `["bridge","mesh0"]`}), "aaa"),
+		withID(inspectFixture("router", map[string]string{networksLabel: `["mesh0"]`}), "bbb111"),
+		withID(inspectFixture("ingressd-copy", map[string]string{networksLabel: `["mesh0"]`}), "ccc"),
 		// Docker-style leading slash in the name is stripped.
 		inspectFixture("/slashed", map[string]string{
 			workloadIDLabel: "wl-4",
@@ -178,21 +190,29 @@ func TestClassifyMeshEvictions(t *testing.T) {
 		}),
 	}
 
-	ev := classifyMeshEvictions(results, "mesh0")
-	wantRemove := []string{"web", "shop-db-1", "shop-api-1", "legacy", "slashed"}
+	ev := classifyMeshAttachments(results, "mesh0", map[string]string{"bbb": "meshrouterd"})
+	wantRemove := []string{"web", "shop-db-1", "shop-api-1", "legacy", "shop-web-1", "slashed"}
 	if !slices.Equal(ev.Remove, wantRemove) {
 		t.Errorf("Remove = %v, want %v", ev.Remove, wantRemove)
 	}
 	if !slices.Equal(ev.Projects, []string{"shop"}) {
 		t.Errorf("Projects = %v, want [shop]", ev.Projects)
 	}
-	if !slices.Equal(ev.Unmanaged, []string{"manual"}) {
-		t.Errorf("Unmanaged = %v, want [manual]", ev.Unmanaged)
+	if !slices.Equal(ev.Unmanaged, []string{"ingressd-copy", "manual"}) {
+		t.Errorf("Unmanaged = %v, want [ingressd-copy manual]", ev.Unmanaged)
+	}
+	if !slices.Equal(ev.System, []string{"ingressd", "meshrouterd"}) {
+		t.Errorf("System = %v, want [ingressd meshrouterd]", ev.System)
 	}
 
 	// Nothing attached: everything empty.
-	empty := classifyMeshEvictions(results, "othernet")
+	empty := classifyMeshAttachments(results, "othernet", nil)
 	if len(empty.Remove) != 0 || len(empty.Projects) != 0 || len(empty.Unmanaged) != 0 {
 		t.Errorf("expected empty evictions for unrelated network, got %+v", empty)
 	}
+}
+
+func withID(r ContainerInspectResult, id string) ContainerInspectResult {
+	r.ID = id
+	return r
 }

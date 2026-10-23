@@ -13,8 +13,8 @@ import {
   SelectProps,
   SpaceBetween,
   StatusIndicator,
-  Table,
 } from "@cloudscape-design/components";
+import Table from "../components/SortedTable";
 
 import { api, CronJob } from "../api";
 import { formatAge } from "../api";

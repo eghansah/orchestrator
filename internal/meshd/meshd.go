@@ -46,6 +46,9 @@ type Manager struct {
 	mu       sync.Mutex
 	dev      Device // nil until this node's mesh address is assigned
 	lastUAPI string // last config applied, so we skip redundant Configure calls
+
+	expectedPeers, configuredPeers int
+	peerConfig                     Check
 }
 
 // NewManager loads or creates the node's persistent private key and returns a
@@ -76,20 +79,22 @@ func (m *Manager) Endpoint() string { return m.endpoint }
 // applies it to the device only when it differs from the last applied config.
 // It is a no-op until this node's own mesh address has been assigned in state,
 // at which point it lazily creates the device.
-func (m *Manager) Reconcile(nodes map[string]types.Node, selfID string) error {
+func (m *Manager) Reconcile(nodes map[string]types.Node, selfID string) (err error) {
 	self, ok := nodes[selfID]
 	if !ok || self.MeshAddr == "" {
 		return nil // leader has not assigned this node a mesh address yet
 	}
 
 	peers, err := DesiredPeers(nodes, selfID)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	defer func() { m.peerConfig.Set(err, time.Now()) }()
+	m.expectedPeers = len(nodes) - 1
 	if err != nil {
 		return err
 	}
+	m.configuredPeers = len(peers)
 	uapi := RenderUAPI(m.priv, m.listenPort, peers)
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
 
 	if m.dev == nil {
 		dev, err := m.newDevice(self.MeshAddr)
@@ -129,6 +134,15 @@ func (m *Manager) Run(ctx context.Context, selfID string, stateFn func() map[str
 			}
 		}
 	}
+}
+
+// PeerStatus reports how many remote nodes are registered, how many have
+// complete mesh facts and are rendered into the device config, and whether
+// the last reconcile succeeded.
+func (m *Manager) PeerStatus() (expected, configured int, check Check) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.expectedPeers, m.configuredPeers, m.peerConfig
 }
 
 // Close tears down the underlying device, if one was created.

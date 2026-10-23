@@ -7,7 +7,7 @@ import SpaceBetween from "@cloudscape-design/components/space-between";
 import StatusIndicator, {
   StatusIndicatorProps,
 } from "@cloudscape-design/components/status-indicator";
-import Table from "@cloudscape-design/components/table";
+import Table from "../components/SortedTable";
 import { api, ClusterState, formatAge, WorkloadInfo } from "../api";
 import SubmitContainer from "../components/SubmitContainer";
 import SubmitStack from "../components/SubmitStack";

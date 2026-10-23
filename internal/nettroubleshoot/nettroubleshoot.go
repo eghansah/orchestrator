@@ -14,8 +14,10 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"strings"
 	"time"
 
+	"github.com/eghansah/orchestrator/internal/meshd"
 	"github.com/eghansah/orchestrator/internal/nerdctl"
 )
 
@@ -51,6 +53,38 @@ type ConnResult struct {
 	Error     string   `json:"error,omitempty"`
 	Addrs     []string `json:"addrs,omitempty"`
 	Routes    []string `json:"routes,omitempty"`
+
+	// DNS stage, reported separately from the connection: a failed lookup
+	// is a discovery problem, not a tunnel failure. Empty for IP targets
+	// and for probe images predating these fields.
+	Resolver    string   `json:"resolver,omitempty"`
+	ResolvedIPs []string `json:"resolved_ips,omitempty"`
+	DNSError    string   `json:"dns_error,omitempty"`
+	Dialed      string   `json:"dialed,omitempty"`
+	ProbeFailed bool     `json:"probe_failed,omitempty"` // the probe container itself failed or timed out
+	Stage       string   `json:"stage,omitempty"`        // FailureStage of a failed test
+}
+
+// FailureStage classifies a failed test so discovery, route/gateway,
+// tunnel/UDP-forwarding and destination-listener failures are distinct.
+func (c ConnResult) FailureStage() string {
+	e := strings.ToLower(c.Error)
+	switch {
+	case c.Success:
+		return ""
+	case c.ProbeFailed:
+		return "probe"
+	case c.DNSError != "":
+		return "discovery"
+	case strings.Contains(e, "connection refused"):
+		return "destination-listener" // the host answered; nothing listens on the port
+	case strings.Contains(e, "no route to host"), strings.Contains(e, "network is unreachable"):
+		return "route-gateway"
+	case strings.Contains(e, "timeout"), strings.Contains(e, "timed out"):
+		return "tunnel-or-forwarding" // packets left but nothing came back
+	default:
+		return "connect"
+	}
 }
 
 // Report bundles a full troubleshooting run: what Analyze found, plus
@@ -60,6 +94,7 @@ type Report struct {
 	Networks    []NetworkInfo    `json:"networks"`
 	Overlaps    []OverlapWarning `json:"overlaps"`
 	ConnTests   []ConnResult     `json:"conn_tests,omitempty"`
+	Mesh        *meshd.Status    `json:"mesh,omitempty"` // nil when the mesh is disabled on this node
 }
 
 // Analyze enumerates every nerdctl network in the client's namespace and

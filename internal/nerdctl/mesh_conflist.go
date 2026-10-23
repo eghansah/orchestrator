@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"sort"
-	"strings"
 )
 
 // IPAMRoute is one entry of a CNI host-local ipam "routes" list.
@@ -80,43 +78,6 @@ func injectMeshRoute(conflist []byte, meshCIDR, gw string) (patched []byte, chan
 // populated while running), it identifies a stopped container's networks too —
 // and stopped containers also block `nerdctl network rm`.
 const networksLabel = "nerdctl/networks"
-
-// meshEvictions is classifyMeshEvictions' verdict on the containers attached
-// to a stale mesh network that must be freed before `network rm` can succeed.
-type meshEvictions struct {
-	Remove    []string // managed containers to stop+rm (singles and compose services)
-	Projects  []string // compose projects whose services were removed; re-`compose up` after rebuild
-	Unmanaged []string // attached containers that are not ours; left alone (they block the rm)
-}
-
-// classifyMeshEvictions splits the containers attached to netName into
-// orchestrator-managed ones (safe to remove: single containers are re-placed
-// by the leader's reconciler, compose services are re-upped locally by the
-// caller) and unmanaged ones we must not touch. Pure so it can be unit-tested.
-func classifyMeshEvictions(results []ContainerInspectResult, netName string) meshEvictions {
-	var ev meshEvictions
-	projects := make(map[string]bool)
-	for _, r := range results {
-		if !attachedToNetwork(r, netName) {
-			continue
-		}
-		name := strings.TrimPrefix(r.Name, "/")
-		switch {
-		case r.Config.Labels[workloadIDLabel] != "":
-			ev.Remove = append(ev.Remove, name)
-		case r.Config.Labels[ComposeProjectLabel] != "":
-			ev.Remove = append(ev.Remove, name)
-			projects[r.Config.Labels[ComposeProjectLabel]] = true
-		default:
-			ev.Unmanaged = append(ev.Unmanaged, name)
-		}
-	}
-	for p := range projects {
-		ev.Projects = append(ev.Projects, p)
-	}
-	sort.Strings(ev.Projects)
-	return ev
-}
 
 // attachedToNetwork reports whether the inspected container was created on
 // netName, preferring the nerdctl/networks label (present for stopped

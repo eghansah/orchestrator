@@ -1,8 +1,11 @@
 package meshd
 
 import (
+	"errors"
 	"fmt"
+	"net"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/eghansah/orchestrator/pkg/types"
@@ -67,4 +70,31 @@ func RenderUAPI(priv Key, listenPort int, peers []Peer) string {
 		fmt.Fprintf(&b, "persistent_keepalive_interval=%d\n", defaultKeepaliveSeconds)
 	}
 	return b.String()
+}
+
+// ValidateFacts checks a node's self-reported mesh public key and endpoint.
+// Both empty means the sender does not report mesh facts (an older or
+// mesh-disabled node) and is not an update: ok=false, err=nil. A partial or
+// malformed pair is an error. Blanks never clear registered facts.
+func ValidateFacts(pubKey, endpoint string) (ok bool, err error) {
+	if pubKey == "" && endpoint == "" {
+		return false, nil
+	}
+	if pubKey == "" || endpoint == "" {
+		return false, errors.New("mesh public key and endpoint must be reported together")
+	}
+	if _, err := ParseKey(pubKey); err != nil {
+		return false, fmt.Errorf("mesh public key: %w", err)
+	}
+	host, port, err := net.SplitHostPort(endpoint)
+	if err != nil {
+		return false, fmt.Errorf("mesh endpoint %q: %w", endpoint, err)
+	}
+	if host == "" {
+		return false, fmt.Errorf("mesh endpoint %q has no host", endpoint)
+	}
+	if p, err := strconv.Atoi(port); err != nil || p < 1024 || p > 65535 {
+		return false, fmt.Errorf("mesh endpoint %q: port must be 1024-65535", endpoint)
+	}
+	return true, nil
 }

@@ -168,6 +168,24 @@ func (p *Peer) RegisterNode(n types.Node) error {
 	return p.apply(cmdRegisterNode, n)
 }
 
+// UpdateNodeMesh records a registered node's new self-reported mesh public
+// key and endpoint, leaving its subnet, status, resources and addresses
+// untouched. Unchanged facts cause no Raft write. Callers validate the facts.
+func (p *Peer) UpdateNodeMesh(nodeID, pubKey, endpoint string) (changed bool, err error) {
+	n, ok := p.State().Nodes[nodeID]
+	if !ok {
+		return false, fmt.Errorf("node %s is not registered", nodeID)
+	}
+	if n.MeshPubKey == pubKey && n.MeshEndpoint == endpoint {
+		return false, nil
+	}
+	n.MeshPubKey, n.MeshEndpoint = pubKey, endpoint
+	if err := p.apply(cmdRegisterNode, nodeRegistration{Node: n, MeshUpdateOnly: true}); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // AssignWorkload records a scheduler placement decision in the Raft log.
 func (p *Peer) AssignWorkload(workloadID, nodeID string) error {
 	payload := struct {
@@ -299,6 +317,22 @@ func (p *Peer) ApplyTrustedCA(ca types.TrustedCA) error {
 // RemoveTrustedCA removes a trusted CA certificate from the Raft log.
 func (p *Peer) RemoveTrustedCA(id string) error {
 	return p.apply(cmdRemoveTrustedCA, id)
+}
+
+// ApplyHeadlessService adds or updates a headless service. Callers validate
+// the target and mesh-name collisions; the FSM enforces alias uniqueness.
+func (p *Peer) ApplyHeadlessService(hs types.HeadlessService) error {
+	return p.apply(cmdApplyHeadlessService, hs)
+}
+
+// RemoveHeadlessService deletes a headless service; its workloads are untouched.
+func (p *Peer) RemoveHeadlessService(id string) error {
+	return p.apply(cmdRemoveHeadlessService, id)
+}
+
+// AppliedIndex returns the index of the last log entry applied to the FSM.
+func (p *Peer) AppliedIndex() uint64 {
+	return p.raft.AppliedIndex()
 }
 
 // ForceSnapshot takes an immediate Raft snapshot and compacts the log up to

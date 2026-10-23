@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/robfig/cron/v3"
@@ -18,6 +19,7 @@ import (
 	"github.com/eghansah/orchestrator/internal/agent"
 	"github.com/eghansah/orchestrator/internal/baoclient"
 	gen "github.com/eghansah/orchestrator/internal/grpc/gen"
+	"github.com/eghansah/orchestrator/internal/meshidx"
 	"github.com/eghansah/orchestrator/internal/nettroubleshoot"
 	internraft "github.com/eghansah/orchestrator/internal/raft"
 	"github.com/eghansah/orchestrator/internal/tlsutil"
@@ -38,6 +40,13 @@ type Server struct {
 	agent        *agent.Agent
 	dataDir      string // for persisting RunNetworkTroubleshoot's report log
 	nettestImage string // e.g. "127.0.0.1:PORT/nettest:v1.2.3"; empty if not embedded
+
+	// submitMu serializes the mesh name check with the first Raft write of a
+	// new submission, so two concurrent submissions on this leader cannot both
+	// pass the check. The FSM deliberately does not enforce it: replaying an
+	// older log under a new rule would silently drop workloads that already
+	// exist, and pre-upgrade followers would not apply the same rule.
+	submitMu sync.Mutex
 
 	// cronScheduler is set post-construction via SetCronScheduler once both
 	// Server and CronScheduler exist (CronScheduler's constructor needs the
@@ -161,24 +170,34 @@ func (s *Server) SubmitStack(ctx context.Context, req *gen.SubmitStackRequest) (
 
 // scheduleAndPlace picks a node, commits to Raft, then calls PlaceWorkload on the agent.
 func (s *Server) scheduleAndPlace(ctx context.Context, wl types.Workload) (*gen.SubmitResponse, error) {
+	s.submitMu.Lock()
+	if err := meshidx.NameConflict(s.peer.State(), wl); err != nil {
+		s.submitMu.Unlock()
+		return nil, status.Error(codes.AlreadyExists, err.Error())
+	}
 	// Replica parents are templates for the reconciler. Persist them as pending
 	// so tryFanOut creates the actual instances; placing the parent itself would
 	// produce one extra container and makes export/import non-round-trippable.
 	if replicas(wl) > 1 {
 		wl.Phase = types.PhasePending
-		if err := s.peer.ApplyWorkload(wl); err != nil {
+		err := s.peer.ApplyWorkload(wl)
+		s.submitMu.Unlock()
+		if err != nil {
 			return nil, raftStatus(err, "apply workload: %v", err)
 		}
 		return &gen.SubmitResponse{WorkloadId: wl.ID, Accepted: true}, nil
 	}
 	nodeID, nodeAddr, nodeCert, err := s.pickNode()
 	if err != nil {
+		s.submitMu.Unlock()
 		return &gen.SubmitResponse{Accepted: false, Reason: err.Error()}, nil
 	}
 
 	wl.NodeID = nodeID
 	wl.Phase = types.PhaseScheduled
-	if err := s.peer.ApplyWorkload(wl); err != nil {
+	err = s.peer.ApplyWorkload(wl)
+	s.submitMu.Unlock()
+	if err != nil {
 		return nil, raftStatus(err, "apply workload: %v", err)
 	}
 

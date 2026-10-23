@@ -12,7 +12,7 @@ import SpaceBetween from "@cloudscape-design/components/space-between";
 import StatusIndicator, {
   StatusIndicatorProps,
 } from "@cloudscape-design/components/status-indicator";
-import Table from "@cloudscape-design/components/table";
+import Table from "../components/SortedTable";
 import { useEffect, useState } from "react";
 import { api, ClusterState, ContainerStats, formatAge, WorkloadSpec } from "../api";
 
@@ -142,8 +142,10 @@ export default function WorkloadDetail({ workloadId, state, loading, onNavigate,
     }
   }
 
+  // Stack services carry the stack's workload ID too; they are shown
+  // under the stack below rather than as standalone containers.
   const containers = (state?.actual_containers ?? []).filter(
-    (c) => c.workload_id === workloadId
+    (c) => c.workload_id === workloadId && !c.compose_project
   );
 
   const statsByContainerId = new Map<string, ContainerStats>(
@@ -279,6 +281,7 @@ export default function WorkloadDetail({ workloadId, state, loading, onNavigate,
                 ) : (
                   <Table
                     items={rows}
+                    getName={(port) => `${port.container_port}/${port.protocol}`}
                     columnDefinitions={[
                       { id: "cport",    header: "Container port", cell: (p) => p.container_port },
                       { id: "protocol", header: "Protocol",       cell: (p) => p.protocol.toUpperCase() },

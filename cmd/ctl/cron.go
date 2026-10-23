@@ -1,9 +1,11 @@
 package main
 
 import (
+	"cmp"
 	"flag"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -149,6 +151,7 @@ func cronListCmd(server string, args []string) {
 
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
 	fmt.Fprintln(tw, "ID\tNAME\tSCHEDULE\tIMAGE\tDELIVERY\tPAUSED\tAGE")
+	sortByName(resp.Jobs, func(j *gen.CronJobSpec) string { return j.Name })
 	for _, job := range resp.Jobs {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%t\t%s\n",
 			job.Id, job.Name, job.Schedule, job.Image, fmtDeliveryTag(job.DeliveryTag), job.Paused, fmtAge(job.CreatedAt))
@@ -283,6 +286,10 @@ func cronStatusCmd(server string, args []string) {
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
 	fmt.Fprintln(tw, "SCHEDULED_AT\tNODE\tSTATUS\tATTEMPT\tEXIT_CODE\tDURATION\tAGE")
 	var failedOrLost []*gen.CronFiring
+	// History reads newest first; firings have no meaningful name.
+	slices.SortStableFunc(resp.Firings, func(a, b *gen.CronFiring) int {
+		return cmp.Or(cmp.Compare(b.ScheduledAt, a.ScheduledAt), cmp.Compare(b.Attempt, a.Attempt))
+	})
 	for _, fr := range resp.Firings {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%d\t%s\t%s\n",
 			time.Unix(fr.ScheduledAt, 0).Format(time.RFC3339), fr.NodeId, fmtFiringStatus(fr.Status),

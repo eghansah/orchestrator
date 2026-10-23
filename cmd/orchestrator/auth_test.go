@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"net"
 	"testing"
 	"time"
@@ -270,5 +271,68 @@ func TestHeartbeatRequiresClientCert(t *testing.T) {
 	err := heartbeat(t, f.dial(t, nil), &gen.HeartbeatRequest{NodeId: "node-b", Address: "b:7946", JoinToken: testJoinToken})
 	if status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("certless heartbeat: code = %v, want Unauthenticated", status.Code(err))
+	}
+}
+
+func TestHeartbeatRefreshesKnownNodeMeshIdentity(t *testing.T) {
+	f := startAuthFixture(t, testJoinToken)
+	n := f.peer.State().Nodes["node-a"]
+	n.Status = types.NodeDraining
+	if err := f.peer.RegisterNode(n); err != nil {
+		t.Fatal(err)
+	}
+	subnet := f.peer.State().Nodes["node-a"].MeshSubnet
+	conn := f.dial(t, &f.pinned)
+	key := func(b byte) string {
+		k := make([]byte, 32)
+		k[0] = b
+		return base64.StdEncoding.EncodeToString(k)
+	}
+	req := func(pub, ep string) *gen.HeartbeatRequest {
+		return &gen.HeartbeatRequest{NodeId: "node-a", Address: "node-a:7946", JoinToken: testJoinToken,
+			TlsCert: tlsutil.CertDER(f.pinned), MeshPubKey: pub, MeshEndpoint: ep}
+	}
+	if err := heartbeat(t, conn, req(key(1), "198.51.100.7:51820")); err != nil {
+		t.Fatal(err)
+	}
+	got := f.peer.State().Nodes["node-a"]
+	if got.MeshPubKey != key(1) || got.MeshEndpoint != "198.51.100.7:51820" || got.MeshSubnet != subnet || got.Status != types.NodeDraining {
+		t.Fatalf("after update: %+v", got)
+	}
+	// Key change (e.g. recovered from a restored backup) is applied too.
+	if err := heartbeat(t, conn, req(key(2), "198.51.100.7:51820")); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.peer.State().Nodes["node-a"]; got.MeshPubKey != key(2) {
+		t.Fatalf("changed key not applied: %+v", got)
+	}
+	index := f.peer.AppliedIndex()
+	for _, tc := range []struct {
+		pub, ep string
+		code    codes.Code
+	}{
+		{key(2), "198.51.100.7:51820", codes.OK}, // unchanged: no write
+		{"", "", codes.OK},                       // older sender: no update
+		{key(3), "", codes.InvalidArgument},
+		{"not-a-key", "198.51.100.7:51820", codes.InvalidArgument},
+		{key(3), "198.51.100.7:80", codes.InvalidArgument},
+	} {
+		if err := heartbeat(t, conn, req(tc.pub, tc.ep)); status.Code(err) != tc.code {
+			t.Errorf("pub=%q ep=%q: err=%v, want %v", tc.pub, tc.ep, err, tc.code)
+		}
+	}
+	if f.peer.AppliedIndex() != index {
+		t.Fatal("unchanged, absent or invalid facts wrote to Raft")
+	}
+	if got := f.peer.State().Nodes["node-a"]; got.MeshPubKey != key(2) || got.MeshEndpoint != "198.51.100.7:51820" {
+		t.Fatalf("rejected facts changed state: %+v", got)
+	}
+	// Another node's certificate cannot rewrite node-a's identity.
+	if err := heartbeat(t, f.dial(t, &f.stranger), &gen.HeartbeatRequest{NodeId: "node-a", Address: "node-a:7946",
+		JoinToken: testJoinToken, MeshPubKey: key(9), MeshEndpoint: "203.0.113.1:51820"}); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("impersonation: %v", err)
+	}
+	if got := f.peer.State().Nodes["node-a"]; got.MeshPubKey != key(2) {
+		t.Fatalf("impersonator changed identity: %+v", got)
 	}
 }

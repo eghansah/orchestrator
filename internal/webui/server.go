@@ -40,27 +40,35 @@ import (
 	"github.com/eghansah/orchestrator/internal/nerdctl"
 	internraft "github.com/eghansah/orchestrator/internal/raft"
 	"github.com/eghansah/orchestrator/internal/registry"
+	"github.com/eghansah/orchestrator/internal/systemservices"
 	"github.com/eghansah/orchestrator/pkg/export"
 	"github.com/eghansah/orchestrator/pkg/types"
 )
 
 // Server serves the Cloudscape web console and JSON REST API.
 type Server struct {
-	peer        *internraft.Peer
-	ctrl        *control.Server
-	agent       *agent.Agent
-	adminToken  string // required Bearer token for /api/* routes; empty = no auth
-	webPassword string // password for the /api/auth/login endpoint; empty = login disabled
-	prefix      string // URL path prefix, e.g. "/console" (no trailing slash, may be "")
-	disableMFA  bool   // when true, skip TOTP step and issue session on password success
-	ldap        LDAPConfig
-	version     string // stamped at build time; "dev" in local builds
+	peer           *internraft.Peer
+	ctrl           *control.Server
+	agent          *agent.Agent
+	adminToken     string // required Bearer token for /api/* routes; empty = no auth
+	webPassword    string // password for the /api/auth/login endpoint; empty = login disabled
+	prefix         string // URL path prefix, e.g. "/console" (no trailing slash, may be "")
+	disableMFA     bool   // when true, skip TOTP step and issue session on password success
+	ldap           LDAPConfig
+	version        string // stamped at build time; "dev" in local builds
+	systemServices *systemservices.Controller
 
 	sessionsMu sync.RWMutex
 	sessions   map[string]time.Time // per-login token → expiry
 
 	pendingMu sync.Mutex
 	pending   map[string]pendingMFA // short-lived token → pending MFA state
+}
+
+// SetSystemServices connects UI actions to the same controller as recovery.
+// Call before serving requests.
+func (s *Server) SetSystemServices(controller *systemservices.Controller) {
+	s.systemServices = controller
 }
 
 const sessionTTL = 8 * time.Hour
@@ -177,6 +185,12 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/services", a(s.handleCreateService))
 	mux.Handle("POST /api/services/{id}/update", a(s.handleUpdateService))
 	mux.Handle("POST /api/services/{id}/delete", a(s.handleDeleteService))
+	mux.Handle("GET /api/headless-services", a(s.handleListHeadless))
+	mux.Handle("GET /api/headless-services/targets", a(s.handleHeadlessTargets))
+	mux.Handle("POST /api/headless-services", a(s.handleCreateHeadless))
+	mux.Handle("POST /api/headless-services/preview", a(s.handlePreviewHeadless))
+	mux.Handle("POST /api/headless-services/{id}/update", a(s.handleUpdateHeadless))
+	mux.Handle("POST /api/headless-services/{id}/delete", a(s.handleDeleteHeadless))
 	mux.Handle("GET /api/domains", a(s.handleListDomains))
 	mux.Handle("POST /api/domains", a(s.handleCreateDomain))
 	mux.Handle("POST /api/domains/{id}/update", a(s.handleUpdateDomain))
@@ -465,6 +479,9 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		Name        string `json:"name"`
 		Status      string `json:"status"`
 		StartedAt   int64  `json:"started_at"` // unix seconds; 0 when not running
+		// ComposeProject is set for stack service containers, which also
+		// carry their stack's workload ID.
+		ComposeProject string `json:"compose_project,omitempty"`
 	}
 	type actualStackJSON struct {
 		WorkloadID string                `json:"workload_id"`
@@ -549,11 +566,12 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	for _, ns := range allStates {
 		for _, c := range ns.Containers {
 			out.ActualContainers = append(out.ActualContainers, actualContainerJSON{
-				WorkloadID:  c.WorkloadID,
-				ContainerID: c.ContainerID,
-				Name:        c.Name,
-				Status:      c.Status,
-				StartedAt:   startedAt(c.StartedAt),
+				WorkloadID:     c.WorkloadID,
+				ContainerID:    c.ContainerID,
+				Name:           c.Name,
+				Status:         c.Status,
+				StartedAt:      startedAt(c.StartedAt),
+				ComposeProject: c.ComposeProject,
 			})
 		}
 		for _, st := range ns.Stacks {
@@ -1363,7 +1381,7 @@ func grpcHTTPStatus(c codes.Code) int {
 		return http.StatusBadRequest
 	case codes.NotFound:
 		return http.StatusNotFound
-	case codes.FailedPrecondition:
+	case codes.FailedPrecondition, codes.AlreadyExists:
 		return http.StatusConflict
 	case codes.Unauthenticated:
 		return http.StatusUnauthorized
@@ -2078,6 +2096,7 @@ func (s *Server) handleInspectContainer(w http.ResponseWriter, r *http.Request) 
 	}
 	type networkEntry struct {
 		Name       string `json:"name"`
+		Interface  string `json:"interface,omitempty"` // container interface, e.g. eth1, when nerdctl reports one
 		IPAddress  string `json:"ip_address"`
 		Gateway    string `json:"gateway"`
 		MacAddress string `json:"mac_address"`
@@ -2128,9 +2147,11 @@ func (s *Server) handleInspectContainer(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	for netName, n := range detail.NetworkSettings.Networks {
+	for key, n := range detail.NetworkSettings.Networks {
+		name, iface := detail.NetworkName(key)
 		out.Networks = append(out.Networks, networkEntry{
-			Name:       netName,
+			Name:       name,
+			Interface:  iface,
 			IPAddress:  n.IPAddress,
 			Gateway:    n.Gateway,
 			MacAddress: n.MacAddress,
@@ -3501,12 +3522,15 @@ func (s *Server) handleSystemServices(w http.ResponseWriter, r *http.Request) {
 			Role:         roles[name],
 			Kind:         "container",
 			Status:       "unknown",
-			Controllable: true,
+			Controllable: s.systemServices != nil && s.systemServices.Has(name),
 		}
 		detail, err := s.agent.InspectContainer(ctx, name)
 		if err != nil {
-			if strings.Contains(err.Error(), "not found") || strings.Contains(err.Error(), "No such") {
+			if nerdctl.IsContainerNotFound(err) {
 				info.Status = "not found"
+				if s.systemServices != nil && s.systemServices.Has(name) && !s.systemServices.Enabled(name) {
+					info.Status = "stopped"
+				}
 			}
 		} else {
 			if strings.EqualFold(detail.State.Status, "running") {
@@ -3541,7 +3565,11 @@ func (s *Server) handleSystemServiceStart(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "unknown system service")
 		return
 	}
-	if err := s.agent.StartContainer(r.Context(), name); err != nil {
+	if s.systemServices == nil {
+		writeError(w, http.StatusServiceUnavailable, "system service controller unavailable")
+		return
+	}
+	if err := s.systemServices.Start(r.Context(), name); err != nil {
 		writeError(w, http.StatusBadGateway, "start "+name+": "+err.Error())
 		return
 	}
@@ -3554,7 +3582,11 @@ func (s *Server) handleSystemServiceStop(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "unknown system service")
 		return
 	}
-	if err := s.agent.StopContainer(r.Context(), name); err != nil {
+	if s.systemServices == nil {
+		writeError(w, http.StatusServiceUnavailable, "system service controller unavailable")
+		return
+	}
+	if err := s.systemServices.Stop(r.Context(), name); err != nil {
 		writeError(w, http.StatusBadGateway, "stop "+name+": "+err.Error())
 		return
 	}
@@ -3640,7 +3672,7 @@ func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
 func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bool) importReport {
 	report := importReport{Imported: map[string]int{
 		"workloads": 0, "domains": 0, "ingress_rules": 0,
-		"services": 0, "secrets": 0, "config_values": 0, "registries": 0, "templates": 0,
+		"services": 0, "headless_services": 0, "secrets": 0, "config_values": 0, "registries": 0, "templates": 0,
 	}}
 	state := s.peer.State()
 
@@ -3833,6 +3865,9 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 		}
 		report.Imported["services"]++
 	}
+
+	// ── 5b. Headless services (after workloads, which they target) ────────────
+	s.importHeadless(b.HeadlessServices, overwrite, &report)
 
 	// ── 6. Ingress rules ──────────────────────────────────────────────────────
 	existingIngressNames := make(map[string]bool)
