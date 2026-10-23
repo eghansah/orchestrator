@@ -4,6 +4,7 @@ package export
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -22,10 +23,13 @@ type Bundle struct {
 	Domains      []DomainEntry   `yaml:"domains,omitempty"`
 	IngressRules []IngressEntry  `yaml:"ingress_rules,omitempty"`
 	Services     []ServiceEntry  `yaml:"services,omitempty"`
-	Secrets      []SecretEntry   `yaml:"secrets,omitempty"`
-	ConfigValues []ConfigEntry   `yaml:"config_values,omitempty"`
-	Registries   []RegistryEntry `yaml:"registries,omitempty"`
-	Templates    []TemplateEntry `yaml:"templates,omitempty"`
+	// HeadlessServices reference their target by workload name and kind,
+	// resolved to the importing cluster's workload IDs.
+	HeadlessServices []HeadlessEntry `yaml:"headless_services,omitempty"`
+	Secrets          []SecretEntry   `yaml:"secrets,omitempty"`
+	ConfigValues     []ConfigEntry   `yaml:"config_values,omitempty"`
+	Registries       []RegistryEntry `yaml:"registries,omitempty"`
+	Templates        []TemplateEntry `yaml:"templates,omitempty"`
 }
 
 type WorkloadEntry struct {
@@ -56,6 +60,17 @@ type ServiceEntry struct {
 	Name          string `yaml:"name"`
 	ContainerFQDN string `yaml:"container_fqdn"`
 	ContainerPort uint32 `yaml:"container_port"`
+}
+
+type HeadlessEntry struct {
+	Name           string `yaml:"name"`
+	ContainerPort  uint32 `yaml:"container_port"`
+	WorkloadKind   string `yaml:"workload_kind"` // "container" | "stack"
+	WorkloadName   string `yaml:"workload_name"` // top-level workload (replica group parent)
+	Selection      string `yaml:"selection"`     // "group" | "replica"
+	ReplicaIndex   int    `yaml:"replica_index,omitempty"`
+	ComposeService string `yaml:"compose_service,omitempty"`
+	Ordinal        int    `yaml:"ordinal,omitempty"`
 }
 
 type SecretEntry struct {
@@ -146,6 +161,26 @@ func FromState(state internraft.ClusterState) Bundle {
 			Name:          svc.Name,
 			ContainerFQDN: svc.ContainerFQDN,
 			ContainerPort: svc.ContainerPort,
+		})
+	}
+
+	for _, hs := range state.HeadlessServices {
+		t := hs.Target
+		if t.WorkloadName == "" { // legacy ID binding
+			wl, ok := state.Workloads[t.WorkloadID]
+			if !ok {
+				continue // target removed: nothing portable to point at
+			}
+			t.WorkloadKind, t.WorkloadName = wl.Kind, wl.Name()
+		}
+		kind := "container"
+		if t.WorkloadKind == types.KindStack {
+			kind = "stack"
+		}
+		b.HeadlessServices = append(b.HeadlessServices, HeadlessEntry{
+			Name: hs.Name, ContainerPort: hs.ContainerPort, WorkloadKind: kind, WorkloadName: t.WorkloadName,
+			Selection: string(hs.Target.Selection), ReplicaIndex: hs.Target.ReplicaIndex,
+			ComposeService: hs.Target.ComposeService, Ordinal: hs.Target.Ordinal,
 		})
 	}
 
@@ -299,6 +334,12 @@ func validateNamedEntries(b Bundle) error {
 	seen = map[string]bool{}
 	for _, e := range b.Services {
 		if err := check("service", e.Name, seen); err != nil {
+			return err
+		}
+	}
+	seen = map[string]bool{}
+	for _, e := range b.HeadlessServices {
+		if err := check("headless service", strings.ToLower(e.Name), seen); err != nil {
 			return err
 		}
 	}

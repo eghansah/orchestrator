@@ -10,8 +10,8 @@ import {
   Input,
   Modal,
   SpaceBetween,
-  Table,
 } from "@cloudscape-design/components";
+import Table from "../components/SortedTable";
 import { api, User } from "../api";
 import { formatAge } from "../api";
 

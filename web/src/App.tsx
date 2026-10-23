@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import AppLayout from "@cloudscape-design/components/app-layout";
 import SideNavigation, {
   SideNavigationProps,
@@ -42,8 +42,13 @@ import CronJobDetail from "./pages/CronJobDetail";
 import SystemServices from "./pages/SystemServices";
 import Changelog from "./pages/Changelog";
 import ExportImport from "./pages/ExportImport";
+import HeadlessServices from "./pages/HeadlessServices";
 
-type Page = "overview" | "workloads" | "containers" | "templates" | "nodes" | "web-services" | "tcp-services" | "domains" | "users" | "docs" | "trusted-cas" | string;
+type Page = "overview" | "workloads" | "containers" | "templates" | "nodes" | "headless-services" | "nodeports" | "ingress" | "domains" | "users" | "docs" | "trusted-cas" | string;
+
+// Pages renamed under the Services menu keep their old IDs as aliases, so
+// existing links and onNavigate calls still land on the right page.
+const pageAliases: Record<string, string> = { "tcp-services": "nodeports", "web-services": "ingress" };
 
 function buildNavItems(version: string): SideNavigationProps.Item[] {
   return [
@@ -68,8 +73,16 @@ function buildNavItems(version: string): SideNavigationProps.Item[] {
     items: [
       { type: "link", text: "Domains", href: "#domains" },
       { type: "link", text: "Networks", href: "#networks" },
-      { type: "link", text: "TCP Services", href: "#tcp-services" },
-      { type: "link", text: "Web Services", href: "#web-services" },
+    ],
+  },
+  {
+    type: "section",
+    text: "Services",
+    defaultExpanded: true,
+    items: [
+      { type: "link", text: "Headless Services", href: "#headless-services" },
+      { type: "link", text: "NodePorts", href: "#nodeports" },
+      { type: "link", text: "Ingress", href: "#ingress" },
     ],
   },
   {
@@ -259,7 +272,8 @@ function LoginForm({ onAuthed, version }: { onAuthed: () => void; version: strin
 
 export default function App() {
   const [authed, setAuthed] = useState(hasToken());
-  const [activePage, setActivePage] = useState<Page>("overview");
+  const [activePage, setActivePageRaw] = useState<Page>("overview");
+  const setActivePage = useCallback((page: Page) => setActivePageRaw(pageAliases[page] ?? page), []);
   const [version, setVersion] = useState("");
   const { state, error, loading, refetch } = useClusterState();
 
@@ -307,9 +321,10 @@ export default function App() {
     containers: <Containers state={state} loading={loading} error={error} refetch={refetch} onNavigate={setActivePage} />,
     templates: <Templates {...navProps} />,
     nodes: <Nodes {...navProps} />,
-    "web-services": <Ingress onNavigate={setActivePage} />,
+    "headless-services": <HeadlessServices />,
+    ingress: <Ingress onNavigate={setActivePage} />,
     "cron-jobs": <CronJobs onNavigate={setActivePage} />,
-    "tcp-services": <Services onNavigate={setActivePage} />,
+    nodeports: <Services onNavigate={setActivePage} />,
     domains: <Domains onNavigate={setActivePage} />,
     users: <Users />,
     registries: <Registries state={state} loading={loading} refetch={refetch} />,

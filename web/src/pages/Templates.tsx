@@ -12,7 +12,7 @@ import Link from "@cloudscape-design/components/link";
 import Modal from "@cloudscape-design/components/modal";
 import Select from "@cloudscape-design/components/select";
 import SpaceBetween from "@cloudscape-design/components/space-between";
-import Table from "@cloudscape-design/components/table";
+import Table from "../components/SortedTable";
 import Textarea from "@cloudscape-design/components/textarea";
 import { ClusterState, CreateTemplateRequest, Volume, WorkloadTemplate, api, formatAge } from "../api";
 import {

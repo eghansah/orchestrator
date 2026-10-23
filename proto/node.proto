@@ -9,7 +9,7 @@ option go_package = "github.com/eghansah/orchestrator/internal/grpc/gen";
 // NodeService is used for node-to-node communication:
 //   - heartbeats and membership
 //   - leader → agent workload placement
-//   - agent → leader actual state reports
+//   - agent → all nodes actual state reports for mesh discovery
 service NodeService {
   // Heartbeat is called periodically by each node to the current leader.
   rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);

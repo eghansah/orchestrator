@@ -478,30 +478,44 @@ func IngressRuleFromProto(pr *gen.IngressRule) IngressRule {
 	}
 }
 
+func actualContainerToProto(c ActualContainer) *gen.ActualContainer {
+	return &gen.ActualContainer{
+		WorkloadId:     c.WorkloadID,
+		ContainerId:    c.ContainerID,
+		Name:           c.Name,
+		Status:         c.Status,
+		StartedAt:      c.StartedAt.Unix(),
+		MeshIp:         c.MeshIP,
+		ComposeProject: c.ComposeProject,
+		ComposeService: c.ComposeService,
+		ComposeNumber:  int32(c.ComposeNumber),
+	}
+}
+
+func actualContainerFromProto(c *gen.ActualContainer) ActualContainer {
+	return ActualContainer{
+		WorkloadID:     c.WorkloadId,
+		ContainerID:    c.ContainerId,
+		Name:           c.Name,
+		Status:         c.Status,
+		StartedAt:      time.Unix(c.StartedAt, 0),
+		MeshIP:         c.MeshIp,
+		ComposeProject: c.ComposeProject,
+		ComposeService: c.ComposeService,
+		ComposeNumber:  int(c.ComposeNumber),
+	}
+}
+
 func ActualWorkloadStateToProto(s ActualWorkloadState) *gen.ActualWorkloadState {
 	containers := make([]*gen.ActualContainer, len(s.Containers))
 	for i, c := range s.Containers {
-		containers[i] = &gen.ActualContainer{
-			WorkloadId:  c.WorkloadID,
-			ContainerId: c.ContainerID,
-			Name:        c.Name,
-			Status:      c.Status,
-			StartedAt:   c.StartedAt.Unix(),
-			MeshIp:      c.MeshIP,
-		}
+		containers[i] = actualContainerToProto(c)
 	}
 	stacks := make([]*gen.ActualStack, len(s.Stacks))
 	for i, st := range s.Stacks {
 		svcs := make([]*gen.ActualContainer, len(st.Services))
 		for j, svc := range st.Services {
-			svcs[j] = &gen.ActualContainer{
-				WorkloadId:  svc.WorkloadID,
-				ContainerId: svc.ContainerID,
-				Name:        svc.Name,
-				Status:      svc.Status,
-				StartedAt:   svc.StartedAt.Unix(),
-				MeshIp:      svc.MeshIP,
-			}
+			svcs[j] = actualContainerToProto(svc)
 		}
 		stacks[i] = &gen.ActualStack{WorkloadId: st.WorkloadID, Name: st.Name, Services: svcs}
 	}
@@ -516,27 +530,13 @@ func ActualWorkloadStateToProto(s ActualWorkloadState) *gen.ActualWorkloadState 
 func ActualWorkloadStateFromProto(ps *gen.ActualWorkloadState) ActualWorkloadState {
 	containers := make([]ActualContainer, len(ps.Containers))
 	for i, c := range ps.Containers {
-		containers[i] = ActualContainer{
-			WorkloadID:  c.WorkloadId,
-			ContainerID: c.ContainerId,
-			Name:        c.Name,
-			Status:      c.Status,
-			StartedAt:   time.Unix(c.StartedAt, 0),
-			MeshIP:      c.MeshIp,
-		}
+		containers[i] = actualContainerFromProto(c)
 	}
 	stacks := make([]ActualStack, len(ps.Stacks))
 	for i, st := range ps.Stacks {
 		svcs := make([]ActualContainer, len(st.Services))
 		for j, svc := range st.Services {
-			svcs[j] = ActualContainer{
-				WorkloadID:  svc.WorkloadId,
-				ContainerID: svc.ContainerId,
-				Name:        svc.Name,
-				Status:      svc.Status,
-				StartedAt:   time.Unix(svc.StartedAt, 0),
-				MeshIP:      svc.MeshIp,
-			}
+			svcs[j] = actualContainerFromProto(svc)
 		}
 		stacks[i] = ActualStack{WorkloadID: st.WorkloadId, Name: st.Name, Services: svcs}
 	}

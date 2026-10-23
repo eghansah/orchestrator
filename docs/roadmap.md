@@ -16,6 +16,12 @@ unprivileged WireGuard overlay, so containers can listen on a real network
 instead of `localhost` and reach each other directly across nodes.
 
 - **Design:** [`mesh-network.md`](mesh-network.md)
+- **Reliability completion spec:** [`mesh-reliability-handoff.md`](mesh-reliability-handoff.md)
+  (Compose and instance discovery, peer refresh, recovery, proxy compatibility,
+  diagnostics: implemented and unit-tested, see "Mesh discovery names" and
+  following sections in `production.md`). **Pending:** the live two-node
+  acceptance in [`mesh-acceptance.md`](mesh-acceptance.md) and the
+  `meshrouterd`/`nettest` image rebuild at the next release tag.
 - **Unlocks:** multiple replicas of a workload spread across nodes; clustered /
   stateful apps that need to advertise their own address.
 - **Default address range:** `100.64.0.0/10` (configurable; must not overlap the
@@ -48,8 +54,12 @@ instead of `localhost` and reach each other directly across nodes.
      traffic on a real multi-node cluster.
   5. ✅ `Replicas` field on `Workload` + reconciler fan-out across distinct nodes (continuously
      reconciled; see "Replicas" in `production.md`).
-  6. ✅ `*.mesh` DNS → all live replica mesh IPs (multi-A).
-  7. Retire east-west `ForwardHTTP` tunneling + internal `SystemPort` remaps; point ingress/proxyd at mesh addresses.
+  6. ◑ `*.mesh` DNS → standalone workload/replica-group/instance names and
+     Compose service/ordinal names (`api.shop`, `api-1.shop`, `api.shop-0`),
+     multi-A. Implemented; awaiting live two-node acceptance.
+  7. Retire east-west `ForwardHTTP` tunneling + internal `SystemPort` remaps after
+     direct mesh reachability is verified for each caller. The reliability
+     completion spec preserves reachable published-port backends for host proxyd.
 - **Open questions:** load-balancing style (multi-A DNS by default vs. optional
   `--vip`); NAT traversal / relay for nodes behind routers (deferred); MTU
   default (~1380); kernel-WireGuard fast path when the module is present.

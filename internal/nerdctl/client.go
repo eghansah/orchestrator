@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -56,7 +57,22 @@ const (
 	// started with. Exported so callers can tell whether a given container
 	// belongs to a compose stack and, if so, which one.
 	ComposeProjectLabel = "com.docker.compose.project"
+	// composeServiceLabel and composeNumberLabel are the other standard
+	// labels nerdctl compose sets: the service name and the 1-based instance
+	// ordinal within that service.
+	composeServiceLabel = "com.docker.compose.service"
+	composeNumberLabel  = "com.docker.compose.container-number"
 )
+
+// composeIdentity extracts the standard Compose identity labels. number is 0
+// when the label is absent or malformed.
+func composeIdentity(labels map[string]string) (project, service string, number int) {
+	project, service = labels[ComposeProjectLabel], labels[composeServiceLabel]
+	if n, err := strconv.Atoi(labels[composeNumberLabel]); err == nil && n > 0 {
+		number = n
+	}
+	return project, service, number
+}
 
 type Client struct {
 	binary    string
@@ -66,8 +82,17 @@ type Client struct {
 	dnsIP     string // injected into containers for svc.local resolution
 	dnsPort   uint32 // DNS port; if != 53, adds resolv.conf "options port:N"
 
-	mu          sync.Mutex
-	meshNetwork string // when set, managed containers attach to this nerdctl network for a mesh IP
+	// opMu serializes mesh network migration (exclusive) against container
+	// lifecycle operations (shared), so no placement or removal interleaves
+	// with tearing down and rebuilding the network it attaches to.
+	opMu sync.RWMutex
+	// pendingMu guards the persisted pending-compose recovery file.
+	pendingMu sync.Mutex
+
+	mu           sync.Mutex
+	meshNetwork  string // when set, managed containers attach to this nerdctl network for a mesh IP
+	meshDNSIP    string // mesh gateway serves standard DNS port 53 inside the rootless netns
+	meshRequired bool   // placements must wait until mesh attachment and DNS are configured
 }
 
 // SetMeshNetwork enables (or, with "", disables) attaching managed containers to
@@ -77,6 +102,34 @@ func (c *Client) SetMeshNetwork(name string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.meshNetwork = name
+}
+
+// SetMeshDNS selects the local mesh gateway's standard-port resolver. An empty
+// address restores the host resolver configured at startup.
+func (c *Client) SetMeshDNS(ip string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.meshDNSIP = ip
+}
+
+// RequireMeshNetwork prevents early placements from permanently missing mesh
+// attachment and DNS while this node waits for its assigned subnet.
+func (c *Client) RequireMeshNetwork() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.meshRequired = true
+}
+
+func (c *Client) containerNetwork() (string, string, uint32, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.meshRequired && c.meshNetwork == "" {
+		return "", "", 0, fmt.Errorf("mesh network is not ready; retry placement")
+	}
+	if c.meshDNSIP != "" {
+		return c.meshNetwork, c.meshDNSIP, 53, nil
+	}
+	return c.meshNetwork, c.dnsIP, c.dnsPort, nil
 }
 
 // meshNet returns the currently configured mesh network name (or "").
@@ -572,7 +625,13 @@ func (c *Client) materializeRegistryCA(hosts []string, pemBundle string) (string
 // portAllocations maps container ports to auto-assigned host ports, always bound on
 // 127.0.0.1 so containers are only reachable via the ingress proxy.
 func (c *Client) RunContainer(ctx context.Context, workloadID string, spec types.ContainerSpec, portAllocations []types.PortAllocation, registryCABundle string, resolvedSecretFiles []types.ResolvedSecretFile) error {
+	c.opMu.RLock()
+	defer c.opMu.RUnlock()
 	if err := validateName(spec.Name); err != nil {
+		return err
+	}
+	meshNet, dnsIP, dnsPort, err := c.containerNetwork()
+	if err != nil {
 		return err
 	}
 
@@ -593,7 +652,7 @@ func (c *Client) RunContainer(ctx context.Context, workloadID string, spec types
 		}
 	}
 
-	args := buildRunArgs(workloadID, spec, portAllocations, c.dnsIP, c.dnsPort, c.meshNet(), secretMounts)
+	args := buildRunArgs(workloadID, spec, portAllocations, dnsIP, dnsPort, meshNet, secretMounts)
 	insecure := spec.InsecureRegistry || isLocalhostImage(spec.Image)
 
 	hostsDir := ""
@@ -631,7 +690,7 @@ func (c *Client) RunContainer(ctx context.Context, workloadID string, spec types
 	labelArgs := []string{"--label", fmt.Sprintf("%s=%s", lastCommandLabel, cmdLabel)}
 	args = append(args[:imageIdx:imageIdx], append(labelArgs, args[imageIdx:]...)...)
 
-	_, err := c.exec(ctx, insecure, hostsDir, args...)
+	_, err = c.exec(ctx, insecure, hostsDir, args...)
 	if err != nil {
 		slog.Error("nerdctl: run container failed", "name", spec.Name, "err", err)
 		return err
@@ -693,7 +752,7 @@ func buildRunArgs(workloadID string, spec types.ContainerSpec, portAllocations [
 	}
 	args = append(args, "--label", fmt.Sprintf("%s=%s", workloadIDLabel, workloadID))
 	if dnsIP != "" {
-		args = append(args, "--dns", dnsIP, "--dns-search", "svc.local")
+		args = append(args, "--dns", dnsIP, "--dns-search", "svc.local", "--dns-search", "mesh")
 		if dnsPort != 0 && dnsPort != 53 {
 			args = append(args, "--dns-opt", fmt.Sprintf("port:%d", dnsPort))
 		}
@@ -728,6 +787,12 @@ func (c *Client) StartContainer(ctx context.Context, name string) error {
 }
 
 func (c *Client) RemoveContainer(ctx context.Context, name string) error {
+	c.opMu.RLock()
+	defer c.opMu.RUnlock()
+	return c.removeContainer(ctx, name)
+}
+
+func (c *Client) removeContainer(ctx context.Context, name string) error {
 	if err := validateName(name); err != nil {
 		return err
 	}
@@ -746,6 +811,8 @@ func (c *Client) RemoveContainer(ctx context.Context, name string) error {
 // workload. This is used after an agent restart, when the agent's in-memory
 // workload map is empty but containerd still has the workload label.
 func (c *Client) RemoveContainerByWorkloadID(ctx context.Context, workloadID, fallbackName string) error {
+	c.opMu.RLock()
+	defer c.opMu.RUnlock()
 	containers, err := c.ListContainers(ctx)
 	if err != nil {
 		return err
@@ -755,8 +822,11 @@ func (c *Client) RemoveContainerByWorkloadID(ctx context.Context, workloadID, fa
 		if container.WorkloadID != workloadID && !(fallbackName != "" && container.Name == fallbackName) {
 			continue
 		}
+		if container.ComposeProject != "" {
+			continue // a stack service carrying its stack's ID; removed by ComposeDown only
+		}
 		found = true
-		if err := c.RemoveContainer(ctx, container.Name); err != nil {
+		if err := c.removeContainer(ctx, container.Name); err != nil {
 			return err
 		}
 	}
@@ -770,28 +840,56 @@ func (c *Client) RemoveContainerByWorkloadID(ctx context.Context, workloadID, fa
 // per entry) as a foreground, self-removing (--rm) container, waits up to
 // timeout, and returns its stdout. Used by the network troubleshooter to run
 // short-lived connectivity-test containers without leaving anything behind.
+// A probe attached to the mesh network gets the same resolver and search
+// domains as managed workloads; probes on other networks are unchanged. On
+// timeout or failure the named probe container is force-removed.
 func (c *Client) RunEphemeral(ctx context.Context, image string, networks []string, args []string, timeout time.Duration) (string, error) {
 	for _, n := range networks {
 		if err := validateName(n); err != nil {
 			return "", err
 		}
 	}
-	runArgs := buildRunEphemeralArgs(image, networks, args)
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	var dns *ephemeralDNS
+	if meshNet := c.meshNet(); meshNet != "" && slices.Contains(networks, meshNet) {
+		if _, ip, port, err := c.containerNetwork(); err == nil && ip != "" {
+			dns = &ephemeralDNS{ip: ip, port: port}
+		}
+	}
+	name := fmt.Sprintf("nettest-%d", time.Now().UnixNano())
+	runArgs := buildRunEphemeralArgs(name, image, networks, dns, args)
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	out, err := c.runStdout(ctx, runArgs...)
+	out, err := c.runStdout(runCtx, runArgs...)
 	if err != nil {
+		rmCtx, rmCancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer rmCancel()
+		_, _ = c.run(rmCtx, "rm", "-f", name) // already gone after a normal --rm exit
 		return "", err
 	}
 	return string(out), nil
 }
 
+// ephemeralDNS is the resolver injected into a probe attached to mesh0.
+type ephemeralDNS struct {
+	ip   string
+	port uint32
+}
+
 // buildRunEphemeralArgs assembles the `nerdctl run --rm` argument list for
 // RunEphemeral. Pure (no exec) so it can be unit-tested.
-func buildRunEphemeralArgs(image string, networks []string, args []string) []string {
+func buildRunEphemeralArgs(name, image string, networks []string, dns *ephemeralDNS, args []string) []string {
 	runArgs := []string{"run", "--rm"}
+	if name != "" {
+		runArgs = append(runArgs, "--name", name)
+	}
 	for _, n := range networks {
 		runArgs = append(runArgs, "--network", n)
+	}
+	if dns != nil {
+		runArgs = append(runArgs, "--dns", dns.ip, "--dns-search", "svc.local", "--dns-search", "mesh")
+		if dns.port != 0 && dns.port != 53 {
+			runArgs = append(runArgs, "--dns-opt", fmt.Sprintf("port:%d", dns.port))
+		}
 	}
 	runArgs = append(runArgs, image)
 	return append(runArgs, args...)
@@ -968,18 +1066,27 @@ type containerInfo struct {
 }
 
 func (ci containerInfo) workloadID() string {
+	return ci.labels()[workloadIDLabel]
+}
+
+// labels parses the comma-separated ps label summary. Values containing
+// commas are not recoverable from it; inspect output is authoritative for
+// running containers (see ListContainers).
+func (ci containerInfo) labels() map[string]string {
+	m := make(map[string]string)
 	for _, kv := range strings.Split(ci.Labels, ",") {
 		parts := strings.SplitN(strings.TrimSpace(kv), "=", 2)
-		if len(parts) == 2 && parts[0] == workloadIDLabel {
-			return parts[1]
+		if len(parts) == 2 {
+			m[parts[0]] = parts[1]
 		}
 	}
-	return ""
+	return m
 }
 
 // ListContainers returns all containers in the orchestrator namespace.
-// For containers that are running and attached to the mesh network, the mesh IP
-// is populated via a supplementary inspect call.
+// For running containers on a mesh-enabled node, a supplementary inspect call
+// provides the mesh IP and the authoritative Compose identity labels; other
+// containers take their identity from the ps label summary.
 func (c *Client) ListContainers(ctx context.Context) ([]types.ActualContainer, error) {
 	out, err := c.run(ctx, "ps", "-a", "--format", "{{json .}}")
 	if err != nil {
@@ -996,31 +1103,86 @@ func (c *Client) ListContainers(ctx context.Context) ([]types.ActualContainer, e
 		if err := json.Unmarshal([]byte(line), &ci); err != nil {
 			continue // skip malformed lines
 		}
+		labels := ci.labels()
+		project, service, number := composeIdentity(labels)
 		result = append(result, types.ActualContainer{
-			WorkloadID:  ci.workloadID(),
-			ContainerID: ci.ID,
-			Name:        ci.Names,
-			Status:      ci.Status,
+			WorkloadID:     labels[workloadIDLabel],
+			ContainerID:    ci.ID,
+			Name:           ci.Names,
+			Status:         ci.Status,
+			ComposeProject: project,
+			ComposeService: service,
+			ComposeNumber:  number,
 		})
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, err
 	}
 
-	// Supplement with mesh IPs for running containers when the mesh network is active.
+	// Supplement running containers when the mesh network is active.
 	meshNet := c.meshNet()
 	if meshNet != "" && len(result) > 0 {
-		meshIPs := c.containerMeshIPs(ctx, result, meshNet)
+		inspected, err := c.inspectRunning(ctx, result)
+		if err != nil {
+			return nil, err
+		}
 		for i := range result {
-			result[i].MeshIP = meshIPs[result[i].Name]
+			if r, ok := inspected[result[i].Name]; ok {
+				applyInspect(&result[i], r, meshNet)
+			}
 		}
 	}
 	return result, nil
 }
 
-// containerMeshIPs calls nerdctl inspect for running containers and returns a
-// map from container name to the IP assigned on the given network.
-func (c *Client) containerMeshIPs(ctx context.Context, containers []types.ActualContainer, netName string) map[string]string {
+// applyInspect overwrites ac's identity with the inspected labels and sets
+// its IP on meshNet. A container whose inspected ID differs (recreated
+// between ps and inspect) is left untouched rather than mixing two instances.
+func applyInspect(ac *types.ActualContainer, r ContainerInspectResult, meshNet string) {
+	if r.ID != "" && ac.ContainerID != "" && !strings.HasPrefix(r.ID, ac.ContainerID) {
+		return
+	}
+	ac.WorkloadID = r.Config.Labels[workloadIDLabel]
+	ac.ComposeProject, ac.ComposeService, ac.ComposeNumber = composeIdentity(r.Config.Labels)
+	ac.MeshIP = networkIP(r, meshNet)
+}
+
+// networkIP returns the container's address on netName (see NetworkName).
+func networkIP(r ContainerInspectResult, netName string) string {
+	for key, n := range r.NetworkSettings.Networks {
+		if name, _ := r.NetworkName(key); name == netName {
+			return n.IPAddress
+		}
+	}
+	return ""
+}
+
+// NetworkName maps a NetworkSettings.Networks key to the network it belongs
+// to, plus the container interface when the key names one. nerdctl's
+// Docker-compatible inspect keys the map by interface ("unknown-eth0",
+// "unknown-eth1", ... — verified with nerdctl v2.3.1), not by network name;
+// the nerdctl/networks label lists the networks in interface order, so
+// ethN is the label's Nth network. Any other key is already a network name
+// (other runtimes/versions) and is returned unchanged.
+func (r ContainerInspectResult) NetworkName(key string) (network, iface string) {
+	iface, ok := strings.CutPrefix(key, "unknown-")
+	if !ok {
+		return key, ""
+	}
+	idx, err := strconv.Atoi(strings.TrimPrefix(iface, "eth"))
+	if !strings.HasPrefix(iface, "eth") || err != nil {
+		return key, iface
+	}
+	var nets []string
+	if json.Unmarshal([]byte(r.Config.Labels[networksLabel]), &nets) != nil || idx < 0 || idx >= len(nets) {
+		return key, iface
+	}
+	return nets[idx], iface
+}
+
+// inspectRunning calls nerdctl inspect for running containers and returns the
+// results keyed by container name.
+func (c *Client) inspectRunning(ctx context.Context, containers []types.ActualContainer) (map[string]ContainerInspectResult, error) {
 	var names []string
 	for _, ac := range containers {
 		if strings.HasPrefix(strings.ToLower(ac.Status), "up") {
@@ -1028,27 +1190,23 @@ func (c *Client) containerMeshIPs(ctx context.Context, containers []types.Actual
 		}
 	}
 	if len(names) == 0 {
-		return nil
+		return nil, nil
 	}
 
-	args := append([]string{"inspect", "--type=container"}, names...)
+	args := append([]string{"inspect", "--type=container", "--"}, names...)
 	out, err := c.runStdout(ctx, args...)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("inspect running containers: %w", err)
 	}
 	var results []ContainerInspectResult
 	if err := json.Unmarshal(bytes.TrimSpace(out), &results); err != nil {
-		return nil
+		return nil, fmt.Errorf("decode container inspect: %w", err)
 	}
-	m := make(map[string]string, len(results))
+	m := make(map[string]ContainerInspectResult, len(results))
 	for _, r := range results {
-		if nets := r.NetworkSettings.Networks; nets != nil {
-			if n, ok := nets[netName]; ok && n.IPAddress != "" {
-				m[r.Name] = n.IPAddress
-			}
-		}
+		m[strings.TrimPrefix(r.Name, "/")] = r
 	}
-	return m
+	return m, nil
 }
 
 func (c *Client) composeDir(stackName string) (string, error) {
@@ -1062,8 +1220,14 @@ func (c *Client) composeDir(stackName string) (string, error) {
 // If spec.ResolvedEnv is non-empty (secrets resolved at placement time), a
 // .env file is written alongside the compose file so nerdctl compose picks
 // them up automatically.
-func (c *Client) ComposeUp(ctx context.Context, _ string, spec types.ComposeStackSpec, portAllocations []types.PortAllocation, registryCABundle string, resolvedSecretFiles []types.ResolvedSecretFile) error {
+func (c *Client) ComposeUp(ctx context.Context, workloadID string, spec types.ComposeStackSpec, portAllocations []types.PortAllocation, registryCABundle string, resolvedSecretFiles []types.ResolvedSecretFile) error {
+	c.opMu.RLock()
+	defer c.opMu.RUnlock()
 	if err := validateName(spec.Name); err != nil {
+		return err
+	}
+	meshNet, dnsIP, dnsPort, err := c.containerNetwork()
+	if err != nil {
 		return err
 	}
 	if len(spec.ComposeYAML) > maxComposeYAMLSize {
@@ -1080,7 +1244,13 @@ func (c *Client) ComposeUp(ctx context.Context, _ string, spec types.ComposeStac
 		return fmt.Errorf("create compose dir: %w", err)
 	}
 	composeYAML := rewriteComposePorts(spec.ComposeYAML, portAllocations)
-	composeYAML = injectMeshNetwork(composeYAML, c.meshNet())
+	// The authoritative workload ID lets mesh discovery resolve each service
+	// container against Raft state, exactly like a standalone container.
+	if workloadID != "" {
+		composeYAML = injectServiceLabel(composeYAML, workloadIDLabel, workloadID)
+	}
+	composeYAML = injectMeshNetwork(composeYAML, meshNet)
+	composeYAML = injectComposeDNS(composeYAML, dnsIP, dnsPort)
 	if len(resolvedSecretFiles) > 0 {
 		stagingRoot := filepath.Join(secretsRuntimeRoot(), spec.Name)
 		if err := stageSecretFiles(stagingRoot, resolvedSecretFiles, func(f types.ResolvedSecretFile) string { return f.Service }); err != nil {
@@ -1142,8 +1312,14 @@ func (c *Client) ComposeUp(ctx context.Context, _ string, spec types.ComposeStac
 	if err := os.WriteFile(composeFile, []byte(composeYAML), 0o600); err != nil {
 		return fmt.Errorf("write compose file: %w", err)
 	}
-	_, err = c.exec(ctx, spec.InsecureRegistry, hostsDir, composeArgs...)
-	return err
+	if _, err = c.exec(ctx, spec.InsecureRegistry, hostsDir, composeArgs...); err != nil {
+		return err
+	}
+	// A fresh placement restores the project, superseding any recovery a
+	// mesh migration left pending for it.
+	c.pendingMu.Lock()
+	defer c.pendingMu.Unlock()
+	return c.updatePendingCompose(func(p map[string]string) { delete(p, spec.Name) })
 }
 
 // ComposeFileContents returns the materialized docker-compose.yml for
@@ -1168,6 +1344,8 @@ func (c *Client) ComposeFileContents(stackName string) (string, error) {
 
 // ComposeDown stops and removes a compose stack.
 func (c *Client) ComposeDown(ctx context.Context, stackName string) error {
+	c.opMu.RLock()
+	defer c.opMu.RUnlock()
 	dir, err := c.composeDir(stackName)
 	if err != nil {
 		return err
@@ -1355,140 +1533,6 @@ type VolumeDetail struct {
 	Scope      string            `json:"Scope"`
 }
 
-// meshNetworkLabel marks the per-node mesh network so it is recognizable as
-// orchestrator-managed (value is the subnet it was created for).
-const meshNetworkLabel = "orchestrator.mesh"
-
-// EnsureMeshNetwork makes the per-node mesh network exist with the given subnet,
-// gateway and bridge MTU, creating it if absent and recreating it if its subnet
-// drifted (e.g. the node was assigned a different /24) or if it predates the
-// --internal fix below. Containers attached to this network draw mesh IPs from
-// subnet; gateway is this node's own mesh address. mtu should match the
-// WireGuard tunnel MTU (typically 1380) so that container-to-container packets
-// fit inside the encapsulated frames without fragmentation.
-//
-// The network is created --internal so nerdctl does not bake a competing
-// 0.0.0.0/0 default route (and masquerade) into it: containers are attached to
-// both "bridge" and this network (see buildRunArgs), and without --internal
-// nerdctl gives *every* non-internal network its own default route, so the two
-// race and mesh traffic can silently win over real LAN/internet egress.
-// --internal also suppresses nerdctl's auto-assignment of the gateway address
-// onto the host-side bridge device, which the mesh's cross-node routing needs
-// (see docs/mesh-wg-router.md) — meshrouterd assigns that address itself via
-// netlink on startup instead (cmd/meshrouterd/main.go), so it doesn't depend
-// on this flag.
-//
-// Because --internal also drops nerdctl's ipam routes entirely, the generated
-// conflist is patched after creation with a route for the whole mesh CIDR via
-// this node's gateway (see injectMeshRoute), so containers reach other nodes'
-// mesh subnets through their mesh interface with a mesh source address.
-// Recreating a stale network first evicts the managed containers attached to
-// it (see evictMeshWorkloads) since `network rm` fails while any remain.
-func (c *Client) EnsureMeshNetwork(ctx context.Context, name, subnet, gateway, meshCIDR string, mtu int) error {
-	if err := validateName(name); err != nil {
-		return err
-	}
-	var composeProjects []string
-	if detail, err := c.InspectNetwork(ctx, name); err == nil {
-		native, nativeErr := c.NetworkNative(ctx, name)
-		if networkMatches(detail, subnet) && nativeErr == nil && native.Internal &&
-			hasMeshRoute(native.Routes, meshCIDR, gateway) {
-			return nil // already correct
-		}
-		slog.Info("nerdctl: mesh network stale, recreating", "name", name, "want_subnet", subnet)
-		// Attached containers block `network rm`, so managed ones are evicted
-		// first: removed single containers are re-placed by the leader's
-		// reconciler, while compose projects must be re-upped locally below
-		// once the network is rebuilt (the reconciler does not heal a stack
-		// whose service containers vanished). Mesh attachment is disabled for
-		// the migration window so a concurrent placement can't join the
-		// half-rebuilt network; the caller re-enables it on success.
-		c.SetMeshNetwork("")
-		composeProjects, err = c.evictMeshWorkloads(ctx, name)
-		if err != nil {
-			return fmt.Errorf("evict workloads from stale mesh network %q: %w", name, err)
-		}
-		if _, err := c.run(ctx, "network", "rm", "--", name); err != nil {
-			return fmt.Errorf("remove stale mesh network %q: %w", name, err)
-		}
-	}
-	args := buildEnsureMeshNetworkArgs(name, subnet, gateway, mtu)
-	if _, err := c.run(ctx, args...); err != nil {
-		return fmt.Errorf("create mesh network %q (%s): %w", name, subnet, err)
-	}
-	if err := c.patchMeshConflist(ctx, name, meshCIDR, gateway); err != nil {
-		// Leave the unpatched network in place: the next EnsureMeshNetwork
-		// call sees the missing route as stale and rebuilds from scratch.
-		return fmt.Errorf("patch mesh network %q conflist: %w", name, err)
-	}
-	slog.Info("nerdctl: mesh network ready",
-		"name", name, "subnet", subnet, "gateway", gateway, "mesh_cidr", meshCIDR, "mtu", mtu)
-	for _, project := range composeProjects {
-		// Failures must not fail EnsureMeshNetwork: the network itself is
-		// correct now, and a retry of this function would see it as such and
-		// never reach the re-up again.
-		if err := c.composeUpExisting(ctx, project); err != nil {
-			slog.Error("nerdctl: re-up of evicted compose project failed; bring it up manually",
-				"project", project, "err", err)
-		}
-	}
-	return nil
-}
-
-// evictMeshWorkloads frees a stale mesh network of the managed containers
-// attached to it so `network rm` can succeed. Returns the compose projects
-// whose service containers were removed, for the caller to re-up once the
-// network has been rebuilt. Unmanaged containers are reported but left
-// alone — if any remain attached, `network rm`'s own error surfaces verbatim.
-func (c *Client) evictMeshWorkloads(ctx context.Context, netName string) ([]string, error) {
-	out, err := c.run(ctx, "ps", "-a", "--format", "{{json .}}")
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	scanner := bufio.NewScanner(bytes.NewReader(out))
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
-			continue
-		}
-		var ci containerInfo
-		if err := json.Unmarshal([]byte(line), &ci); err != nil {
-			continue // skip malformed lines
-		}
-		if ci.Names != "" {
-			names = append(names, ci.Names)
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		return nil, err
-	}
-	if len(names) == 0 {
-		return nil, nil
-	}
-	inspectArgs := append([]string{"inspect", "--type=container", "--"}, names...)
-	raw, err := c.runStdout(ctx, inspectArgs...)
-	if err != nil {
-		return nil, fmt.Errorf("inspect containers: %w", err)
-	}
-	var results []ContainerInspectResult
-	if err := json.Unmarshal(bytes.TrimSpace(raw), &results); err != nil {
-		return nil, fmt.Errorf("parse container inspect: %w", err)
-	}
-	ev := classifyMeshEvictions(results, netName)
-	if len(ev.Unmanaged) > 0 {
-		slog.Warn("nerdctl: unmanaged containers are attached to the stale mesh network; remove them manually so it can be rebuilt",
-			"network", netName, "containers", ev.Unmanaged)
-	}
-	for _, name := range ev.Remove {
-		slog.Info("nerdctl: evicting container from stale mesh network", "container", name, "network", netName)
-		if err := c.RemoveContainer(ctx, name); err != nil {
-			return nil, fmt.Errorf("remove container %q: %w", name, err)
-		}
-	}
-	return ev.Projects, nil
-}
-
 // patchMeshConflist injects the mesh-CIDR route into name's generated CNI
 // conflist (see injectMeshRoute), writing via a same-directory temp file +
 // rename so a concurrent container start never reads a half-written file.
@@ -1513,29 +1557,6 @@ func (c *Client) patchMeshConflist(ctx context.Context, name, meshCIDR, gw strin
 		return err
 	}
 	return os.Rename(tmp, native.File)
-}
-
-// composeUpExisting re-runs `compose up -d` for a stack from its materialized
-// compose file exactly as ComposeUp last wrote it (ports rewritten, mesh
-// network and secret volumes injected, .env alongside when secrets/configs
-// were resolved). Used after a mesh-network rebuild to restart evicted
-// compose services without needing the original spec.
-func (c *Client) composeUpExisting(ctx context.Context, stackName string) error {
-	dir, err := c.composeDir(stackName)
-	if err != nil {
-		return err
-	}
-	composeFile := filepath.Join(dir, "docker-compose.yml")
-	if _, err := os.Stat(composeFile); err != nil {
-		return fmt.Errorf("no materialized compose file for stack %q: %w", stackName, err)
-	}
-	args := []string{"compose", "-f", composeFile, "--project-name", stackName}
-	if envFile := filepath.Join(dir, ".env"); fileExists(envFile) {
-		args = append(args, "--env-file", envFile)
-	}
-	args = append(args, "up", "-d")
-	_, err = c.run(ctx, args...)
-	return err
 }
 
 // fileExists reports whether path exists (as any file type).
@@ -1577,6 +1598,7 @@ type networkNativePlugin struct {
 	Bridge    string `json:"bridge"`
 	IsGateway bool   `json:"isGateway"`
 	IPMasq    bool   `json:"ipMasq"`
+	MTU       int    `json:"mtu"`
 	IPAM      struct {
 		Routes []IPAMRoute `json:"routes"`
 	} `json:"ipam"`
@@ -1600,6 +1622,7 @@ type NativeNetworkInfo struct {
 	Internal     bool
 	Routes       []IPAMRoute
 	File         string
+	MTU          int // 0 when the conflist does not set one
 }
 
 // NetworkNative runs `nerdctl network inspect --mode native` on name and
@@ -1637,6 +1660,7 @@ func parseNetworkNative(raw []byte) (*NativeNetworkInfo, error) {
 			Internal:     !p.IsGateway && !p.IPMasq,
 			Routes:       p.IPAM.Routes,
 			File:         results[0].File,
+			MTU:          p.MTU,
 		}, nil
 	}
 	return nil, fmt.Errorf("no bridge plugin in network config")
@@ -1750,9 +1774,11 @@ func (c *Client) ComposePS(ctx context.Context, stackName string) ([]types.Actua
 	result := make([]types.ActualContainer, 0, len(services))
 	for _, si := range services {
 		result = append(result, types.ActualContainer{
-			ContainerID: si.ID,
-			Name:        si.Name,
-			Status:      si.Status,
+			ContainerID:    si.ID,
+			Name:           si.Name,
+			Status:         si.Status,
+			ComposeProject: stackName,
+			ComposeService: si.Service,
 		})
 	}
 	return result, nil

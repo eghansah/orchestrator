@@ -25,12 +25,16 @@ type nettestRoute struct {
 }
 
 type nettestResult struct {
-	Target    string         `json:"target"`
-	Success   bool           `json:"success"`
-	LatencyMs int64          `json:"latency_ms,omitempty"`
-	Error     string         `json:"error,omitempty"`
-	Addrs     []nettestAddr  `json:"addrs"`
-	Routes    []nettestRoute `json:"routes"`
+	Target      string         `json:"target"`
+	Resolver    string         `json:"resolver"`
+	ResolvedIPs []string       `json:"resolved_ips"`
+	DNSError    string         `json:"dns_error"`
+	Dialed      string         `json:"dialed"`
+	Success     bool           `json:"success"`
+	LatencyMs   int64          `json:"latency_ms,omitempty"`
+	Error       string         `json:"error,omitempty"`
+	Addrs       []nettestAddr  `json:"addrs"`
+	Routes      []nettestRoute `json:"routes"`
 }
 
 // probeStartupMargin is added on top of the caller's dial timeout when
@@ -53,7 +57,9 @@ func TestConnectivity(ctx context.Context, nc *nerdctl.Client, image, target str
 
 	results := make([]ConnResult, 0, len(networkCombos))
 	for _, combo := range networkCombos {
-		results = append(results, runOneTest(ctx, nc, image, target, combo, dialTimeout))
+		r := runOneTest(ctx, nc, image, target, combo, dialTimeout)
+		r.Stage = r.FailureStage()
+		results = append(results, r)
 	}
 	return results, nil
 }
@@ -62,7 +68,7 @@ func runOneTest(ctx context.Context, nc *nerdctl.Client, image, target string, n
 	args := []string{"--target", target, "--timeout", dialTimeout.String()}
 	out, err := nc.RunEphemeral(ctx, image, networks, args, dialTimeout+probeStartupMargin)
 	if err != nil {
-		return ConnResult{Networks: networks, Target: target, Error: err.Error()}
+		return ConnResult{Networks: networks, Target: target, Error: err.Error(), ProbeFailed: true}
 	}
 	return parseNettestOutput(networks, target, []byte(out))
 }
@@ -82,6 +88,13 @@ func parseNettestOutput(networks []string, target string, raw []byte) ConnResult
 	cr.Success = parsed.Success
 	cr.LatencyMs = parsed.LatencyMs
 	cr.Error = parsed.Error
+	cr.Resolver = parsed.Resolver
+	cr.ResolvedIPs = parsed.ResolvedIPs
+	cr.DNSError = parsed.DNSError
+	cr.Dialed = parsed.Dialed
+	if cr.DNSError != "" && cr.Error == "" {
+		cr.Error = "DNS lookup failed: " + cr.DNSError
+	}
 	for _, a := range parsed.Addrs {
 		cr.Addrs = append(cr.Addrs, fmt.Sprintf("%s %s", a.Iface, a.Addr))
 	}

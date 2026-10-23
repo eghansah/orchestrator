@@ -14,8 +14,8 @@ import {
   Spinner,
   StatusIndicator,
   StatusIndicatorProps,
-  Table,
 } from "@cloudscape-design/components";
+import Table from "../components/SortedTable";
 import { api, CronFiring, CronJob, formatAge } from "../api";
 
 interface Props {
@@ -209,6 +209,7 @@ export default function CronJobDetail({ jobId, onNavigate }: Props) {
               },
             ]}
             items={firings}
+            compare={(a, b) => b.scheduled_at - a.scheduled_at || b.attempt - a.attempt}
             empty="No firings yet"
           />
         </Container>

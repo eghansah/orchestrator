@@ -14,7 +14,7 @@ import Link from "@cloudscape-design/components/link";
 import Modal from "@cloudscape-design/components/modal";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
-import Table from "@cloudscape-design/components/table";
+import Table from "../components/SortedTable";
 import Textarea from "@cloudscape-design/components/textarea";
 import { api, BaoSealStatus, ClusterState, OpenBaoStatus, Secret, formatAge } from "../api";
 import "./secrets.css";

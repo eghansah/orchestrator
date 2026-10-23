@@ -77,7 +77,7 @@ export default function ServiceDetail({ serviceId, onNavigate }: Props) {
         container_fqdn: editForm.container_fqdn,
         container_port: port,
       });
-      addFlash("success", "TCP service updated");
+      addFlash("success", "NodePort updated");
       setMode(null);
       load();
     } catch (e) {
@@ -89,7 +89,7 @@ export default function ServiceDetail({ serviceId, onNavigate }: Props) {
     if (!service) return;
     try {
       await api.deleteService(service.id);
-      onNavigate("tcp-services");
+      onNavigate("nodeports");
     } catch (e) {
       addFlash("error", String(e));
       setMode(null);
@@ -99,9 +99,9 @@ export default function ServiceDetail({ serviceId, onNavigate }: Props) {
   if (loading) return <Spinner />;
   if (!service) {
     return (
-      <ContentLayout header={<Header variant="h1">TCP service not found</Header>}>
-        <Button variant="inline-link" onClick={() => onNavigate("tcp-services")}>
-          ← Back to TCP Services
+      <ContentLayout header={<Header variant="h1">NodePort not found</Header>}>
+        <Button variant="inline-link" onClick={() => onNavigate("nodeports")}>
+          ← Back to NodePorts
         </Button>
       </ContentLayout>
     );
@@ -127,11 +127,11 @@ export default function ServiceDetail({ serviceId, onNavigate }: Props) {
       }
     >
       <SpaceBetween size="l">
-        <Button variant="inline-link" onClick={() => onNavigate("tcp-services")}>
-          ← Back to TCP Services
+        <Button variant="inline-link" onClick={() => onNavigate("nodeports")}>
+          ← Back to NodePorts
         </Button>
 
-        <Container header={<Header variant="h2">TCP service details</Header>}>
+        <Container header={<Header variant="h2">NodePort details</Header>}>
           <ColumnLayout columns={3} variant="text-grid">
             <div>
               <Box variant="awsui-key-label">Name</Box>
@@ -177,7 +177,7 @@ export default function ServiceDetail({ serviceId, onNavigate }: Props) {
       <Modal
         visible={mode === "edit"}
         onDismiss={() => setMode(null)}
-        header="Edit TCP service"
+        header="Edit NodePort"
         footer={
           <SpaceBetween direction="horizontal" size="xs">
             <Button variant="link" onClick={() => setMode(null)}>Cancel</Button>
@@ -221,7 +221,7 @@ export default function ServiceDetail({ serviceId, onNavigate }: Props) {
       <Modal
         visible={mode === "delete-confirm"}
         onDismiss={() => setMode(null)}
-        header="Delete TCP service"
+        header="Delete NodePort"
         footer={
           <SpaceBetween direction="horizontal" size="xs">
             <Button variant="link" onClick={() => setMode(null)}>Cancel</Button>
@@ -229,7 +229,7 @@ export default function ServiceDetail({ serviceId, onNavigate }: Props) {
           </SpaceBetween>
         }
       >
-        Are you sure you want to delete TCP service <strong>{service.name}</strong>? This cannot be undone.
+        Are you sure you want to delete NodePort <strong>{service.name}</strong>? This cannot be undone.
       </Modal>
     </ContentLayout>
   );

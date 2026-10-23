@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/eghansah/orchestrator/internal/meshd"
 )
 
 // String renders the report as plain text, used both for ctl's stdout output
@@ -35,6 +37,10 @@ func (r *Report) String() string {
 		}
 	}
 
+	if m := r.Mesh; m != nil {
+		writeMesh(&b, m)
+	}
+
 	if len(r.ConnTests) > 0 {
 		fmt.Fprintln(&b, "\nCONNECTIVITY TESTS")
 		for _, c := range r.ConnTests {
@@ -46,7 +52,14 @@ func (r *Report) String() string {
 			if c.Success {
 				fmt.Fprintf(&b, " (%dms)\n", c.LatencyMs)
 			} else {
-				fmt.Fprintf(&b, " error=%s\n", c.Error)
+				fmt.Fprintf(&b, " stage=%s error=%s\n", c.FailureStage(), c.Error)
+			}
+			if c.Resolver != "" || len(c.ResolvedIPs) > 0 || c.DNSError != "" {
+				fmt.Fprintf(&b, "        dns: resolver=%s answers=%s", c.Resolver, strings.Join(c.ResolvedIPs, ","))
+				if c.DNSError != "" {
+					fmt.Fprintf(&b, " error=%s", c.DNSError)
+				}
+				fmt.Fprintln(&b)
 			}
 			for _, rt := range c.Routes {
 				fmt.Fprintf(&b, "        route: %s\n", rt)
@@ -55,6 +68,60 @@ func (r *Report) String() string {
 	}
 
 	return b.String()
+}
+
+func writeMesh(b *strings.Builder, m *meshd.Status) {
+	check := func(c meshd.Check) string {
+		if c.OK {
+			return "ok"
+		}
+		if c.Error == "" {
+			return "unknown"
+		}
+		return "FAIL: " + c.Error
+	}
+	fmt.Fprintln(b, "\nMESH")
+	fmt.Fprintf(b, "  subnet=%s gateway=%s cidr=%s traffic=%s\n", m.Subnet, m.Gateway, m.MeshCIDR, m.Traffic)
+	fmt.Fprintf(b, "  network:     %s\n", check(m.Network))
+	for _, d := range m.NetworkDrift {
+		fmt.Fprintf(b, "    drift: %s\n", d)
+	}
+	if !m.LastReconcile.IsZero() {
+		fmt.Fprintf(b, "  last good network check: %s\n", m.LastReconcile.Format(time.RFC3339))
+	}
+	if len(m.PendingCompose) > 0 {
+		fmt.Fprintf(b, "  migration incomplete; compose projects pending recovery: %s\n", strings.Join(m.PendingCompose, ", "))
+	}
+	if m.LastError != "" {
+		fmt.Fprintf(b, "  last error:  %s\n", m.LastError)
+	}
+	for _, n := range m.NeedsRecreation {
+		fmt.Fprintf(b, "  needs recreation: %s\n", n)
+	}
+	fmt.Fprintf(b, "  peers:       %d configured of %d other nodes (%s)\n", m.ConfiguredPeers, m.ExpectedPeers, check(m.PeerConfig))
+	fmt.Fprintf(b, "  udp forward: %s\n", check(m.UDPForward))
+	if m.Router == nil {
+		fmt.Fprintln(b, "  router:      status unavailable")
+		return
+	}
+	stale := ""
+	if m.RouterStale {
+		stale = " (STALE)"
+	}
+	fmt.Fprintf(b, "  router:      observed %s%s device=%s port=%d\n", m.Router.ObservedAt.Format(time.RFC3339), stale, m.Router.Device, m.Router.ListenPort)
+	fmt.Fprintf(b, "  gateway:     %s\n", check(m.Router.Gateway))
+	fmt.Fprintf(b, "  dns:         %s\n", check(m.Router.DNS))
+	if m.Router.PeerError != "" {
+		fmt.Fprintf(b, "  peer apply:  FAIL: %s\n", m.Router.PeerError)
+	}
+	for _, p := range m.Router.Peers {
+		hs := "never"
+		if p.LastHandshake != nil {
+			hs = p.LastHandshake.Format(time.RFC3339)
+		}
+		fmt.Fprintf(b, "    peer %s endpoint=%s allowed=%s handshake=%s rx=%d tx=%d\n",
+			p.PublicKey, p.Endpoint, strings.Join(p.AllowedIPs, ","), hs, p.RxBytes, p.TxBytes)
+	}
 }
 
 // WriteLog persists the report under <dataDir>/system/troubleshoot-<ts>.log

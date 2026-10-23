@@ -174,13 +174,20 @@ func injectSecretVolumes(input, stagingDir string, files []types.ResolvedSecretF
 }
 
 // injectLastCommandLabel rewrites a compose YAML so that every service
-// carries value under the orchestrator.last-command label, in addition to
-// whatever labels it already declares. Handles both list-form
+// carries value under the orchestrator.last-command label. See
+// injectServiceLabel.
+func injectLastCommandLabel(input, value string) string {
+	return injectServiceLabel(input, lastCommandLabel, value)
+}
+
+// injectServiceLabel rewrites a compose YAML so that every service carries
+// value under key, in addition to whatever labels it already declares (an
+// existing value for key is replaced). Handles both list-form
 // ("- KEY=VALUE") and map-form (KEY: VALUE) labels; services with no
 // existing labels get list form, matching the short-form convention used
 // elsewhere in this file (e.g. injectSecretVolumes). Returns the input
 // unchanged if the YAML can't be parsed.
-func injectLastCommandLabel(input, value string) string {
+func injectServiceLabel(input, key, value string) string {
 	var doc map[string]any
 	if err := yaml.Unmarshal([]byte(input), &doc); err != nil || doc == nil {
 		return input
@@ -189,17 +196,59 @@ func injectLastCommandLabel(input, value string) string {
 	if services == nil {
 		return input
 	}
-	entry := fmt.Sprintf("%s=%s", lastCommandLabel, value)
+	entry := fmt.Sprintf("%s=%s", key, value)
 	for _, sv := range services {
 		svc, ok := sv.(map[string]any)
 		if !ok {
 			continue
 		}
 		if labels, ok := svc["labels"].(map[string]any); ok {
-			labels[lastCommandLabel] = value
+			labels[key] = value
 			continue
 		}
-		svc["labels"] = append(svcLabelEntries(svc), entry)
+		var kept []any
+		for _, l := range svcLabelEntries(svc) {
+			if str, ok := l.(string); ok && strings.HasPrefix(str, key+"=") {
+				continue
+			}
+			kept = append(kept, l)
+		}
+		svc["labels"] = append(kept, entry)
+	}
+	out, err := yaml.Marshal(doc)
+	if err != nil {
+		return input
+	}
+	return string(out)
+}
+
+// injectComposeDNS supplies the same resolver and search domains as managed
+// standalone containers. Explicit per-service DNS settings take precedence.
+func injectComposeDNS(input, ip string, port uint32) string {
+	if ip == "" {
+		return input
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal([]byte(input), &doc); err != nil || doc == nil {
+		return input
+	}
+	services, _ := doc["services"].(map[string]any)
+	for _, value := range services {
+		svc, ok := value.(map[string]any)
+		if !ok {
+			continue
+		}
+		if _, explicit := svc["dns"]; explicit {
+			continue
+		}
+		svc["dns"] = []any{ip}
+		if _, explicit := svc["dns_search"]; !explicit {
+			svc["dns_search"] = []any{"svc.local", "mesh"}
+		}
+		if port != 0 && port != 53 {
+			options, _ := svc["dns_opt"].([]any)
+			svc["dns_opt"] = append(options, fmt.Sprintf("port:%d", port))
+		}
 	}
 	out, err := yaml.Marshal(doc)
 	if err != nil {

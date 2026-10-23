@@ -44,6 +44,7 @@ func ingressListCmd(server string, args []string) {
 
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
 	fmt.Fprintln(tw, "ID\tNAME\tHOST\tPATH\tSTRIP\tCONTAINER FQDN\tPORT\tSYSTEM PORT\tAGE")
+	sortByName(resp.Rules, func(r *gen.IngressRule) string { return r.Host + " " + r.PathPrefix })
 	for _, r := range resp.Rules {
 		name := fmtOrDash(r.Name)
 		host := fmtOrDash(r.Host)

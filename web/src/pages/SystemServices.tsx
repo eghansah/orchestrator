@@ -4,7 +4,8 @@ import Button from "@cloudscape-design/components/button";
 import Header from "@cloudscape-design/components/header";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
-import Table from "@cloudscape-design/components/table";
+import Table from "../components/SortedTable";
+import Alert from "@cloudscape-design/components/alert";
 import { api, SystemServiceInfo } from "../api";
 import SystemWarnings from "../components/SystemWarnings";
 import NetworkTroubleshoot from "../components/NetworkTroubleshoot";
@@ -26,6 +27,7 @@ export default function SystemServices() {
   const [services, setServices] = useState<SystemServiceInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [acting, setActing] = useState<Record<string, boolean>>({});
 
   const load = useCallback(async () => {
@@ -47,13 +49,14 @@ export default function SystemServices() {
   }, [load]);
 
   async function act(name: string, action: "start" | "stop") {
+    setActionError(null);
     setActing((prev) => ({ ...prev, [name]: true }));
     try {
       if (action === "start") await api.startSystemService(name);
       else await api.stopSystemService(name);
       await load();
     } catch (e) {
-      setError(String(e));
+      setActionError(String(e));
     } finally {
       setActing((prev) => ({ ...prev, [name]: false }));
     }
@@ -76,6 +79,7 @@ export default function SystemServices() {
 
   return (
     <SpaceBetween size="l">
+      {(actionError || error) && <Alert type="error" dismissible onDismiss={() => { setActionError(null); setError(null); }}>{actionError || error}</Alert>}
       <SystemWarnings />
       <Table
         header={

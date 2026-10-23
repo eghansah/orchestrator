@@ -10,8 +10,8 @@ import {
   Header,
   SpaceBetween,
   Spinner,
-  Table,
 } from "@cloudscape-design/components";
+import Table from "../components/SortedTable";
 import { api, NetworkInspectResult } from "../api";
 
 interface Props {

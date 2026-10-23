@@ -113,7 +113,7 @@ $(IMAGES_DIR)/%/meshrouterd.tar: $(call image_deps,$(MESHROUTERD_SRCS))
 	go run ./cmd/build-image \
 	  --binary $(DIST)/build/$*/meshrouterd --base scratch \
 	  --binary-dest /meshrouterd --entrypoint /meshrouterd \
-	  --dirs data/mesh,etc --files etc/passwd,etc/group \
+	  --dirs data/mesh,data/proxy,etc --files etc/passwd,etc/group \
 	  --tag meshrouterd:$(VERSION) \
 	  --platform linux/$* --output $@.tmp
 	mv $@.tmp $@

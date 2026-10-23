@@ -19,7 +19,9 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -28,6 +30,7 @@ import (
 	"golang.zx2c4.com/wireguard/device"
 	wgtun "golang.zx2c4.com/wireguard/tun"
 
+	"github.com/eghansah/orchestrator/internal/discovery"
 	"github.com/eghansah/orchestrator/internal/meshd"
 )
 
@@ -44,6 +47,7 @@ func main() {
 		privateKeyFile = flag.String("private-key-file", "/data/mesh/private.key", "path to base64 WireGuard private key file")
 		tunName        = flag.String("tun", "wg0", "TUN interface name")
 		mtu            = flag.Int("mtu", meshd.DefaultMTU, "TUN MTU (default 1380, safe for 1500-byte underlay)")
+		dnsConfig      = flag.String("dns-config", "", "proxy config.json for DNS on the mesh gateway's port 53 (empty disables)")
 	)
 	flag.Parse()
 
@@ -54,14 +58,20 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
+	st := newStatusRecorder(filepath.Join(filepath.Dir(*peersConf), meshd.RouterStatusFile), *tunName, *meshAddr, *listenPort)
+	if *dnsConfig != "" {
+		go discovery.ServeConfig(ctx, net.JoinHostPort(*meshAddr, "53"), *dnsConfig, st.setDNS)
+	} else {
+		st.setDNS(errors.New("gateway DNS not configured (--dns-config empty)"))
+	}
 
-	if err := run(ctx, *tunName, *meshAddr, *meshCIDR, *meshSubnet, *meshBridgeDev, *listenPort, *mtu, *privateKeyFile, *peersConf); err != nil {
+	if err := run(ctx, st, *tunName, *meshAddr, *meshCIDR, *meshSubnet, *meshBridgeDev, *listenPort, *mtu, *privateKeyFile, *peersConf); err != nil {
 		slog.Error("meshrouterd fatal", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, tunName, meshAddr, meshCIDR, meshSubnet, meshBridgeDev string, listenPort, mtu int, privKeyPath, peersPath string) error {
+func run(ctx context.Context, st *statusRecorder, tunName, meshAddr, meshCIDR, meshSubnet, meshBridgeDev string, listenPort, mtu int, privKeyPath, peersPath string) error {
 	// Enable IP forwarding so the kernel forwards packets between mesh0 and wg0
 	// inside this netns. This sysctl is namespaced; no host-root required.
 	if err := os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1"), 0o644); err != nil {
@@ -78,9 +88,10 @@ func run(ctx context.Context, tunName, meshAddr, meshCIDR, meshSubnet, meshBridg
 	// it may not exist yet at startup, and a later mesh-network rebuild tears
 	// the device (and its address) down while this daemon keeps running.
 	if meshBridgeDev != "" && meshSubnet != "" {
-		go maintainGatewayAddress(ctx, meshBridgeDev, meshAddr, meshSubnet)
+		go maintainGatewayAddress(ctx, meshBridgeDev, meshAddr, meshSubnet, st.setGateway)
 	} else {
 		slog.Warn("mesh-bridge-dev/mesh-subnet not set; skipping gateway address assignment (cross-node mesh routing will not work)")
+		st.setGateway(errors.New("mesh-bridge-dev/mesh-subnet not set"))
 	}
 
 	// Load the node's WireGuard private key.
@@ -122,8 +133,9 @@ func run(ctx context.Context, tunName, meshAddr, meshCIDR, meshSubnet, meshBridg
 	slog.Info("meshrouterd up", "tun", tunName, "mesh-addr", meshAddr, "cidr", meshCIDR, "port", listenPort, "mtu", mtu)
 
 	// Apply initial peers immediately, then poll for changes.
-	applyPeers(wgDev, peersPath)
-	go pollPeers(ctx, wgDev, peersPath)
+	st.setPeerErr(applyPeers(wgDev, peersPath))
+	go pollPeers(ctx, wgDev, peersPath, st)
+	go st.run(ctx, wgDev)
 
 	<-ctx.Done()
 	slog.Info("meshrouterd shutting down")
@@ -203,12 +215,13 @@ func assignGatewayAddress(bridgeDev, meshAddr, meshSubnet string) error {
 // idempotent, so repeated success is a no-op; failure is expected until the
 // bridge device appears (first container attach) and is logged at Debug,
 // escalating to a single Warn only when a previously held address is lost.
-func maintainGatewayAddress(ctx context.Context, bridgeDev, meshAddr, meshSubnet string) {
+func maintainGatewayAddress(ctx context.Context, bridgeDev, meshAddr, meshSubnet string, report func(error)) {
 	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
 	assigned := false
 	assign := func() {
 		err := assignGatewayAddress(bridgeDev, meshAddr, meshSubnet)
+		report(err)
 		switch {
 		case err == nil:
 			assigned = true
@@ -232,27 +245,29 @@ func maintainGatewayAddress(ctx context.Context, bridgeDev, meshAddr, meshSubnet
 
 // applyPeers reads peersPath and feeds it to the WireGuard device via IpcSet.
 // The file contains only the peer section (replace_peers=true + peer entries)
-// as written by meshd's containerDevice. Missing file is silently skipped.
-func applyPeers(dev *device.Device, peersPath string) {
+// as written by meshd's containerDevice. A missing file is not an error.
+func applyPeers(dev *device.Device, peersPath string) error {
 	data, err := os.ReadFile(peersPath)
 	if err != nil {
-		if !os.IsNotExist(err) {
-			slog.Warn("read peers.conf", "path", peersPath, "err", err)
+		if os.IsNotExist(err) {
+			return nil
 		}
-		return
+		slog.Warn("read peers.conf", "path", peersPath, "err", err)
+		return fmt.Errorf("read peers.conf: %w", err)
 	}
 	if err := dev.IpcSet(string(data)); err != nil {
 		slog.Warn("apply peers.conf", "path", peersPath, "err", err)
-		return
+		return fmt.Errorf("apply peers.conf: %w", err)
 	}
 	slog.Debug("peers applied", "path", peersPath)
+	return nil
 }
 
 // pollPeers watches peersPath for mtime changes and re-applies the peer set on
 // each change. It uses mtime polling (not inotify) because the file is written
 // via atomic rename by meshd — inotify on the file descriptor would not fire
 // across a rename. This mirrors the approach used by ingressd and proxyd.
-func pollPeers(ctx context.Context, dev *device.Device, peersPath string) {
+func pollPeers(ctx context.Context, dev *device.Device, peersPath string, st *statusRecorder) {
 	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
 	var lastMtime time.Time
@@ -269,7 +284,73 @@ func pollPeers(ctx context.Context, dev *device.Device, peersPath string) {
 				continue
 			}
 			lastMtime = info.ModTime()
-			applyPeers(dev, peersPath)
+			st.setPeerErr(applyPeers(dev, peersPath))
+		}
+	}
+}
+
+// statusRecorder keeps the router's observable state and periodically
+// replaces the status file next to peers.conf (see meshd.RouterStatus). Peer
+// data comes from the device's UAPI dump through an allowlist; the dump
+// itself, which includes the private key, is never stored or logged.
+type statusRecorder struct {
+	path string
+
+	mu     sync.Mutex
+	status meshd.RouterStatus
+}
+
+func newStatusRecorder(path, device, meshAddr string, listenPort int) *statusRecorder {
+	return &statusRecorder{path: path, status: meshd.RouterStatus{Device: device, MeshAddr: meshAddr, ListenPort: listenPort}}
+}
+
+func (r *statusRecorder) setGateway(err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.status.Gateway.Set(err, time.Now())
+}
+
+func (r *statusRecorder) setDNS(err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.status.DNS.Set(err, time.Now())
+}
+
+func (r *statusRecorder) setPeerErr(err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.status.PeerError = ""
+	if err != nil {
+		r.status.PeerError = err.Error()
+	}
+}
+
+// snapshot captures the current status with peers parsed from uapi.
+func (r *statusRecorder) snapshot(uapi string, now time.Time) meshd.RouterStatus {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	s := r.status
+	s.ObservedAt = now
+	s.Peers = meshd.ParseUAPIPeers(uapi)
+	return s
+}
+
+func (r *statusRecorder) run(ctx context.Context, dev *device.Device) {
+	ticker := time.NewTicker(pollInterval)
+	defer ticker.Stop()
+	for {
+		uapi, err := dev.IpcGet()
+		if err != nil {
+			uapi = ""
+			r.setPeerErr(fmt.Errorf("read device state: %w", err))
+		}
+		if err := meshd.WriteRouterStatus(r.path, r.snapshot(uapi, time.Now())); err != nil {
+			slog.Warn("write router status", "path", r.path, "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
 		}
 	}
 }

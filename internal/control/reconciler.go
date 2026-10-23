@@ -47,6 +47,8 @@ func (r *Reconciler) reconcile(ctx context.Context) {
 	if !r.ctrl.peer.IsLeader() {
 		return
 	}
+	// Cheap no-op once every alias is name-bound.
+	r.ctrl.MigrateHeadlessTargets()
 	state := r.ctrl.peer.State()
 	actual := r.actual.AllStates()
 
@@ -276,7 +278,7 @@ func replicas(wl types.Workload) int {
 }
 
 func replicaChildID(parent types.Workload, index int) string {
-	return fmt.Sprintf("%s-r%d", parent.ID, index)
+	return types.ReplicaChildID(parent.ID, index)
 }
 
 // replicaChild clones parent into a new leaf Workload with a disambiguated name

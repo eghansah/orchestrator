@@ -42,12 +42,69 @@ export interface WorkloadInfo {
   port_allocations: PortAllocation[];
 }
 
+export type HeadlessSelection = "group" | "replica";
+
+export interface HeadlessTarget {
+  workload_kind: "container" | "stack";
+  workload_name: string;
+  workload_id?: string; // legacy ID binding of aliases saved before name binding
+  selection: HeadlessSelection;
+  replica_index: number;
+  compose_service?: string;
+  ordinal?: number;
+}
+
+export interface HeadlessEndpoint {
+  ip: string;
+  node_id: string;
+  container: string;
+  status: string;
+}
+
+export interface HeadlessResolution {
+  target_label: string;
+  endpoints: HeadlessEndpoint[];
+  status: "available" | "unavailable";
+  reason?: string;
+}
+
+export interface HeadlessService extends HeadlessResolution {
+  id: string;
+  name: string;
+  dns_name: string;
+  container_port: number;
+  target: HeadlessTarget;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface HeadlessRequest {
+  name: string;
+  container_port: number;
+  target: HeadlessTarget;
+}
+
+export interface HeadlessWorkloadOption {
+  workload_id: string;
+  name: string;
+  kind: "container" | "stack";
+  replicas: { index: number; name: string; node_id: string; phase: string }[];
+  compose_services?: string[];
+}
+
+export interface HeadlessPreview {
+  resolution: HeadlessResolution;
+  connection?: string;
+  error?: string;
+}
+
 export interface ActualContainer {
   workload_id: string;
   container_id: string;
   name: string;
   status: string; // raw nerdctl status, e.g. "Up 2 minutes"
   started_at: number; // unix seconds, 0 if not running
+  compose_project?: string; // set for stack service containers
 }
 
 export interface ActualStack {
@@ -415,7 +472,7 @@ export interface ContainerInspectResult {
   image: string;
   env: string[];
   port_bindings: Record<string, { host_ip: string; host_port: string }[]>;
-  networks: { name: string; ip_address: string; gateway: string; mac_address: string }[];
+  networks: { name: string; interface?: string; ip_address: string; gateway: string; mac_address: string }[];
   mounts: { type: string; name: string; source: string; destination: string; mode: string; rw: boolean }[];
   last_command: string;
   compose_project: string;
@@ -501,6 +558,54 @@ export interface NetworkTroubleshootConnResult {
   error?: string;
   addrs?: string[];
   routes?: string[];
+  resolver?: string;
+  resolved_ips?: string[];
+  dns_error?: string;
+  dialed?: string;
+  stage?: string; // discovery | route-gateway | tunnel-or-forwarding | destination-listener | probe | connect
+}
+
+export interface MeshCheck {
+  ok: boolean;
+  error?: string;
+  since?: string;
+}
+
+export interface MeshPeerStatus {
+  public_key: string;
+  endpoint?: string;
+  allowed_ips?: string[];
+  last_handshake?: string;
+  rx_bytes: number;
+  tx_bytes: number;
+}
+
+export interface MeshStatus {
+  enabled: boolean;
+  subnet?: string;
+  gateway?: string;
+  mesh_cidr?: string;
+  network: MeshCheck;
+  network_drift?: string[];
+  pending_compose?: string[];
+  needs_recreation?: string[];
+  last_reconcile?: string;
+  last_error?: string;
+  expected_peers: number;
+  configured_peers: number;
+  peer_config: MeshCheck;
+  udp_forward: MeshCheck;
+  router?: {
+    observed_at: string;
+    device: string;
+    listen_port: number;
+    gateway: MeshCheck;
+    dns: MeshCheck;
+    peers: MeshPeerStatus[] | null;
+    peer_error?: string;
+  };
+  router_stale?: boolean;
+  traffic: "unknown" | "single-node" | "configured" | "verified";
 }
 
 export interface NetworkTroubleshootReport {
@@ -508,6 +613,7 @@ export interface NetworkTroubleshootReport {
   networks: NetworkTroubleshootNetwork[];
   overlaps: NetworkTroubleshootOverlap[];
   conn_tests?: NetworkTroubleshootConnResult[];
+  mesh?: MeshStatus;
 }
 
 export interface NetworkTroubleshootResponse {
@@ -649,6 +755,16 @@ export const api = {
     request<Service>("POST", `/api/services/${id}/update`, req),
   deleteService: (id: string) =>
     request<MutationResult>("POST", `/api/services/${id}/delete`),
+  listHeadlessServices: () => request<HeadlessService[]>("GET", "/api/headless-services"),
+  headlessTargets: () => request<HeadlessWorkloadOption[]>("GET", "/api/headless-services/targets"),
+  previewHeadless: (req: HeadlessRequest, id?: string) =>
+    request<HeadlessPreview>("POST", `/api/headless-services/preview${id ? `?id=${encodeURIComponent(id)}` : ""}`, req),
+  createHeadless: (req: HeadlessRequest) =>
+    request<{ id: string; name: string; dns_name: string }>("POST", "/api/headless-services", req),
+  updateHeadless: (id: string, req: HeadlessRequest) =>
+    request<{ id: string; name: string; dns_name: string }>("POST", `/api/headless-services/${id}/update`, req),
+  deleteHeadless: (id: string) =>
+    request<{ deleted: boolean }>("POST", `/api/headless-services/${id}/delete`),
   listDomains: () => request<Domain[]>("GET", "/api/domains"),
   createDomain: (req: CreateDomainRequest) =>
     request<Domain>("POST", "/api/domains", req),

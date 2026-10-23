@@ -35,7 +35,7 @@ const (
 // NodeService is used for node-to-node communication:
 //   - heartbeats and membership
 //   - leader → agent workload placement
-//   - agent → leader actual state reports
+//   - agent → all nodes actual state reports for mesh discovery
 type NodeServiceClient interface {
 	// Heartbeat is called periodically by each node to the current leader.
 	Heartbeat(ctx context.Context, in *HeartbeatRequest, opts ...grpc.CallOption) (*HeartbeatResponse, error)
@@ -146,7 +146,7 @@ type NodeService_ForwardTCPClient = grpc.BidiStreamingClient[ForwardTCPRequest, 
 // NodeService is used for node-to-node communication:
 //   - heartbeats and membership
 //   - leader → agent workload placement
-//   - agent → leader actual state reports
+//   - agent → all nodes actual state reports for mesh discovery
 type NodeServiceServer interface {
 	// Heartbeat is called periodically by each node to the current leader.
 	Heartbeat(context.Context, *HeartbeatRequest) (*HeartbeatResponse, error)

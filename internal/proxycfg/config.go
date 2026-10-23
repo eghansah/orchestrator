@@ -40,6 +40,9 @@ type Config struct {
 	DNSAddr     string      `json:"dns_addr"`
 	Entries     []Entry     `json:"entries"`
 	MeshEntries []MeshEntry `json:"mesh_entries,omitempty"`
+	// DNSUpstream is set only by the in-netns resolver, which forwards public
+	// names to the host proxyd rather than an inaccessible host loopback stub.
+	DNSUpstream string `json:"-"`
 }
 
 // parseFQDN extracts the workload name from a container FQDN.

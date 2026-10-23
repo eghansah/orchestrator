@@ -5,8 +5,8 @@ import {
   Flashbar,
   FlashbarProps,
   Header,
-  Table,
 } from "@cloudscape-design/components";
+import Table from "../components/SortedTable";
 import { api, NetworkListEntry } from "../api";
 
 interface Props {

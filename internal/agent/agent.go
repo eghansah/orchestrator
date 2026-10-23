@@ -4,10 +4,13 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
 	gen "github.com/eghansah/orchestrator/internal/grpc/gen"
+	"github.com/eghansah/orchestrator/internal/meshd"
 	"github.com/eghansah/orchestrator/internal/nerdctl"
 	"github.com/eghansah/orchestrator/internal/nettroubleshoot"
 	internraft "github.com/eghansah/orchestrator/internal/raft"
@@ -45,6 +48,14 @@ type Agent struct {
 	workloads map[string]types.Workload            // workloadID → Workload
 
 	stateUpdates chan<- types.ActualWorkloadState
+
+	meshStatus func() *meshd.Status // nil when the mesh is disabled
+}
+
+// SetMeshStatus installs the provider of this node's mesh diagnostics,
+// included in AnalyzeNetworks reports. Call before serving requests.
+func (a *Agent) SetMeshStatus(fn func() *meshd.Status) {
+	a.meshStatus = fn
 }
 
 func New(nc *nerdctl.Client, cfg Config) *Agent {
@@ -197,7 +208,32 @@ func (a *Agent) InspectVolume(ctx context.Context, name string) (*nerdctl.Volume
 // AnalyzeNetworks enumerates this node's nerdctl networks and flags any
 // whose subnet collides with a real host interface.
 func (a *Agent) AnalyzeNetworks(ctx context.Context) (*nettroubleshoot.Report, error) {
-	return nettroubleshoot.Analyze(ctx, a.nc)
+	report, err := nettroubleshoot.Analyze(ctx, a.nc)
+	if err == nil && a.meshStatus != nil {
+		report.Mesh = a.meshStatus()
+		report.Mesh.NeedsRecreation = needsRecreation(a.State().Containers)
+	}
+	return report, err
+}
+
+// needsRecreation names running managed containers that mesh discovery
+// cannot publish until they are recreated: compose services predating the
+// workload identity label, and containers started without a mesh address.
+func needsRecreation(containers []types.ActualContainer) []string {
+	var out []string
+	for _, c := range containers {
+		if !strings.HasPrefix(strings.ToLower(c.Status), "up") {
+			continue
+		}
+		switch {
+		case c.ComposeProject != "" && c.WorkloadID == "":
+			out = append(out, fmt.Sprintf("%s (compose project %s: no workload identity label)", c.Name, c.ComposeProject))
+		case c.WorkloadID != "" && c.MeshIP == "":
+			out = append(out, c.Name+" (no mesh address)")
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // TestNetworkConnectivity runs the nettest probe image (pulled from image,

@@ -12,8 +12,8 @@ import {
   Select,
   SelectProps,
   SpaceBetween,
-  Table,
 } from "@cloudscape-design/components";
+import Table from "../components/SortedTable";
 
 import { api, IngressRule, Domain } from "../api";
 import { formatAge } from "../api";
@@ -91,7 +91,7 @@ export default function Ingress({ onNavigate }: Props) {
       if (!resp.accepted) {
         addFlash("error", "rejected");
       } else {
-        addFlash("success", `Web service ${resp.rule_id} created (system port ${resp.system_port})`);
+        addFlash("success", `Ingress rule ${resp.rule_id} created (system port ${resp.system_port})`);
         setCreating(false);
         setCreateForm({ name: "", domain_id: "", path_prefix: "/", container_fqdn: "", container_port: "" });
         load();
@@ -133,16 +133,16 @@ export default function Ingress({ onNavigate }: Props) {
       header={
         <Header
           variant="h1"
-          description="HTTP/HTTPS routing rules that direct inbound web traffic to workloads by domain and URL path prefix. Internally, ingressd drives an HAProxy frontend that matches the Host header and path, then forwards to the TCP service backing the workload. Longest path prefix wins. Give a rule a Name to also reach it internally at <name>.svc.local."
+          description="HTTP/HTTPS routing rules that direct inbound web traffic to workloads by domain and URL path prefix. Internally, ingressd drives an HAProxy frontend that matches the Host header and path, then forwards to the workload through its system port. Longest path prefix wins. Give a rule a Name to also reach it internally at <name>.svc.local."
           actions={<Button iconName="refresh" onClick={load}>Refresh</Button>}
         >
-          Web Services
+          Ingress
         </Header>
       }
     >
       <Table
         loading={loading}
-        loadingText="Loading web services"
+        loadingText="Loading ingress rules"
         header={
           <Header
             actions={
@@ -151,12 +151,12 @@ export default function Ingress({ onNavigate }: Props) {
                   Delete
                 </Button>
                 <Button variant="primary" onClick={() => setCreating(true)}>
-                  Create web service
+                  Create ingress rule
                 </Button>
               </SpaceBetween>
             }
           >
-            Web Services
+            Ingress rules
           </Header>
         }
         selectionType="multi"
@@ -182,13 +182,14 @@ export default function Ingress({ onNavigate }: Props) {
           { id: "age", header: "Age", cell: (r) => formatAge(r.created_at) },
         ]}
         items={rules}
-        empty="No web services"
+        getName={(r) => `${r.host} ${r.path_prefix || "/"}`}
+        empty="No ingress rules"
       />
 
       <Modal
         visible={creating}
         onDismiss={() => setCreating(false)}
-        header="Create web service"
+        header="Create ingress rule"
         footer={
           <SpaceBetween direction="horizontal" size="xs">
             <Button variant="link" onClick={() => setCreating(false)}>
@@ -204,7 +205,7 @@ export default function Ingress({ onNavigate }: Props) {
           <SpaceBetween size="m">
             <FormField
               label="Name"
-              description="Optional short DNS label, e.g. api — resolves at <name>.svc.local (shares the same namespace as TCP Services)"
+              description="Optional short DNS label, e.g. api — resolves at <name>.svc.local (shares the same namespace as NodePorts)"
             >
               <Input
                 value={createForm.name}

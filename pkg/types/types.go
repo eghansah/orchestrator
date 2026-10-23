@@ -4,6 +4,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -170,6 +171,24 @@ type Workload struct {
 	ResolvedSecretFiles []ResolvedSecretFile
 }
 
+// ReplicaCount is the desired number of instances: Replicas when above one,
+// otherwise 1.
+func (w Workload) ReplicaCount() int {
+	if w.Container != nil && w.Container.Replicas > 1 {
+		return w.Container.Replicas
+	}
+	if w.Stack != nil && w.Stack.Replicas > 1 {
+		return w.Stack.Replicas
+	}
+	return 1
+}
+
+// ReplicaChildID is the stable workload ID of replica index of a replica
+// group whose parent workload has parentID.
+func ReplicaChildID(parentID string, index int) string {
+	return fmt.Sprintf("%s-r%d", parentID, index)
+}
+
 // Name returns the stable workload name from its spec.
 func (w Workload) Name() string {
 	if w.Container != nil {
@@ -244,6 +263,45 @@ type Service struct {
 	ContainerPort uint32 // port the container listens on
 	SystemPort    uint32 // auto-assigned host port
 	CreatedAt     time.Time
+}
+
+// HeadlessSelection chooses which instances of a headless service's target
+// workload its alias resolves to.
+type HeadlessSelection string
+
+const (
+	HeadlessGroup   HeadlessSelection = "group"   // every eligible instance of the workload (or replica group)
+	HeadlessReplica HeadlessSelection = "replica" // exactly one logical instance
+)
+
+// HeadlessTarget is a logical reference to the endpoints a headless service
+// resolves to. It binds to the top-level workload (the replica group's
+// parent for replicated workloads) by kind and name, so it survives
+// re-placement and a remove-and-redeploy, which is how workloads are
+// updated. Names are unique per kind, so at most one workload matches.
+type HeadlessTarget struct {
+	WorkloadKind WorkloadKind
+	WorkloadName string
+	// WorkloadID is the legacy binding of aliases saved before name
+	// binding; used only when WorkloadName is empty, and converted to a
+	// name by the leader while that workload still exists.
+	WorkloadID     string `json:",omitempty"`
+	Selection      HeadlessSelection
+	ReplicaIndex   int    // Selection == replica on a replicated workload: the replica (child) index
+	ComposeService string // stacks only: the one Compose service the alias covers
+	Ordinal        int    // stacks, Selection == replica: com.docker.compose.container-number (1-based)
+}
+
+// HeadlessService is a persistent internal DNS alias, <Name>.mesh, for
+// selected mesh endpoints. It allocates no port, virtual IP or route: clients
+// connect to the endpoint mesh IPs on ContainerPort directly (TCP or UDP).
+type HeadlessService struct {
+	ID            string
+	Name          string // single DNS label, unique case-insensitively across mesh names
+	ContainerPort uint32 // endpoint metadata only; no listener or translation
+	Target        HeadlessTarget
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 // Domain is a named TLS-enabled virtual host. The ingress uses the stored
@@ -497,6 +555,14 @@ type ActualContainer struct {
 	Status      string    // nerdctl status string (e.g. "Up 5 minutes", "Exited (1)")
 	StartedAt   time.Time // zero if not running
 	MeshIP      string    // container's IP on mesh0; empty if not on mesh or not yet assigned
+
+	// Compose identity from the standard com.docker.compose.* labels of the
+	// inspected container. Empty/0 for standalone containers. A Compose
+	// container carries its stack's WorkloadID but is never a standalone
+	// placement: consumers must check ComposeProject before treating it as one.
+	ComposeProject string
+	ComposeService string
+	ComposeNumber  int // 1-based container-number within the service
 }
 
 type ActualStack struct {

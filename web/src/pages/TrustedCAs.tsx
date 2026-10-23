@@ -12,7 +12,7 @@ import Input from "@cloudscape-design/components/input";
 import Modal from "@cloudscape-design/components/modal";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
-import Table from "@cloudscape-design/components/table";
+import Table from "../components/SortedTable";
 import Textarea from "@cloudscape-design/components/textarea";
 import { api, ClusterState, TrustedCA, formatAge } from "../api";
 

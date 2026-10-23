@@ -1,5 +1,12 @@
 # Mesh Network Design
 
+> **Status (2026-10-23):** discovery names, peer identity refresh, network
+> drift recovery and diagnostics are implemented — see "Mesh discovery names"
+> onward in [production.md](production.md). The Service row below is the
+> long-term design: today host `proxyd` keeps using published ports, because the
+> mesh routes live inside the RootlessKit namespace. Cross-node verification is
+> tracked in [mesh-acceptance.md](mesh-acceptance.md).
+
 > A plain-language design for giving every container a real, private address that
 > works across nodes — so you can run multiple replicas of a workload on
 > different machines and have them talk to each other directly.

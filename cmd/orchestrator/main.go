@@ -18,7 +18,9 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -40,6 +42,7 @@ import (
 	"github.com/eghansah/orchestrator/internal/nerdctl"
 	"github.com/eghansah/orchestrator/internal/proxycfg"
 	internraft "github.com/eghansah/orchestrator/internal/raft"
+	"github.com/eghansah/orchestrator/internal/systemservices"
 	"github.com/eghansah/orchestrator/internal/tlsutil"
 	"github.com/eghansah/orchestrator/internal/webui"
 	"github.com/eghansah/orchestrator/pkg/types"
@@ -217,6 +220,9 @@ func main() {
 	}
 	nc, err := nerdctl.NewClient(cfg.nerdctlBin, cfg.namespace, cfg.containerdAddr, cfg.dataDir, nerdctlDNSIP, nerdctlDNSPort)
 	dieOnErr(err, "create nerdctl client")
+	if cfg.mesh {
+		nc.RequireMeshNetwork()
+	}
 	// Resolve cfg.containerdAddr to the address nc actually settled on (nc.NewClient
 	// auto-detects when the flag is empty). reconcileIngressd/reconcileMeshRouter run
 	// their own raw nerdctl invocations via cfg.containerdAddr rather than through nc,
@@ -234,6 +240,9 @@ func main() {
 		os.Exit(1)
 	}
 	slog.Info("nerdctl ready", "namespace", cfg.namespace)
+
+	services, err := systemservices.New(cfg.dataDir)
+	dieOnErr(err, "load system service preferences")
 
 	// 2b. Built-in local registry (optional) ----------------------------------
 	if cfg.registryAddr != "" {
@@ -275,10 +284,10 @@ func main() {
 		}()
 		defer regSrv.Shutdown(context.Background()) //nolint:errcheck
 
-		// Auto-deploy the ingressd container, retrying until mesh0 is ready
-		// to attach it to — see reconcileIngressdLoop.
+		// UI actions and recovery share persistent desired state and a lock.
 		if cfg.ingressdHTTP != "" {
-			go reconcileIngressdLoop(ctx, nc, cfg)
+			registerIngressService(services, nc, cfg)
+			go services.Run(ctx, "ingressd", 3*time.Second, systemServicePoll)
 		}
 	}
 
@@ -330,6 +339,7 @@ func main() {
 			UserFilter:     cfg.ldapUserFilter,
 			GroupDN:        cfg.ldapGroupDN,
 		})
+		webSrv.SetSystemServices(services)
 		httpSrv := &http.Server{Addr: cfg.webAddr, Handler: webSrv.Handler()}
 		if cfg.webTLS {
 			webCert := tlsCert
@@ -397,6 +407,7 @@ func main() {
 	// into cluster state; the leader assigns it a /24. meshd then keeps the local
 	// WireGuard peer set in sync with the cluster. See docs/mesh-network.md.
 	var meshMgr *meshd.Manager
+	var meshRT *meshRuntime
 	var meshPubKey, meshEndpoint string
 	if cfg.mesh {
 		if cfg.meshListenPort < 1024 {
@@ -419,6 +430,8 @@ func main() {
 		dieOnErr(err, "create mesh manager")
 		meshMgr = mgr
 		meshPubKey = mgr.PublicKey()
+		meshRT = newMeshRuntime(cfg, mgr)
+		ag.SetMeshStatus(meshRT.Status)
 		defer meshMgr.Close() //nolint:errcheck
 		slog.Info("mesh overlay enabled", "endpoint", meshEndpoint, "pubkey", meshPubKey,
 			"listen-port", cfg.meshListenPort, "backend", cfg.meshBackend)
@@ -457,18 +470,11 @@ func main() {
 	// per-node mesh0 nerdctl network exists so managed containers get mesh IPs.
 	if meshMgr != nil {
 		go meshMgr.Run(ctx, cfg.nodeID, func() map[string]types.Node { return peer.State().Nodes })
-		go meshNetworkLoop(ctx, peer, nc, cfg.nodeID, meshNetworkName)
+		meshDNS := cfg.dnsAddr != "" && cfg.meshBackend == "container" && cfg.meshrouterdImageTag != ""
+		go meshNetworkLoop(ctx, peer, nc, services, cfg, meshRT, meshDNS)
 		if cfg.meshBackend == "container" && cfg.meshrouterdImageTag != "" {
-			go func() {
-				// Brief settle delay so the local registry is accepting connections
-				// before reconcileMeshRouter tries to pull the image.
-				select {
-				case <-ctx.Done():
-					return
-				case <-time.After(3 * time.Second):
-				}
-				reconcileMeshRouterLoop(ctx, peer, nc, cfg)
-			}()
+			registerMeshService(services, peer, nc, cfg)
+			go services.Run(ctx, "meshrouterd", 3*time.Second, systemServicePoll)
 		}
 	}
 
@@ -478,7 +484,7 @@ func main() {
 		go registryRegisterLoop(ctx, peer, cfg.nodeID, cfg.registryAddr)
 	}
 
-	// Periodically forward actual state to the leader's ReportState RPC.
+	// Share actual state with every node so each has complete mesh discovery.
 	go stateReportLoop(ctx, peer, tlsCert, cfg.nodeID, cfg.grpcAddr, stateCh)
 
 	// If joining an existing cluster, heartbeat the given node so the leader
@@ -585,6 +591,11 @@ func (ns *nodeServer) Heartbeat(ctx context.Context, req *gen.HeartbeatRequest) 
 			if existing.Address != req.Address {
 				slog.Warn("heartbeat from known node with mismatched address — ignoring",
 					"node", req.NodeId, "registered", existing.Address, "received", req.Address)
+			}
+			// Mesh identity is node-owned: refresh it from the authenticated
+			// caller's facts. Addresses and leader-assigned fields stay put.
+			if err := refreshMeshFacts(ns.peer, req.NodeId, req.MeshPubKey, req.MeshEndpoint); err != nil {
+				return nil, err
 			}
 		} else {
 			// Without a join token there is no way to authenticate a new
@@ -742,8 +753,33 @@ func (ns *nodeServer) ForwardTCP(stream gen.NodeService_ForwardTCPServer) error 
 
 // ── Background goroutines ─────────────────────────────────────────────────────
 
-// selfRegisterLoop polls until this node becomes leader, then writes its own
-// Node record into the Raft state so the cluster knows its gRPC address and cert.
+// refreshMeshFacts commits a registered node's changed mesh public key and
+// endpoint. Missing facts (older or mesh-disabled sender) are not an update;
+// a partial or malformed pair is rejected with InvalidArgument. Callers have
+// already authenticated nodeID.
+func refreshMeshFacts(peer *internraft.Peer, nodeID, pubKey, endpoint string) error {
+	ok, err := meshd.ValidateFacts(pubKey, endpoint)
+	if err != nil {
+		return status.Errorf(codes.InvalidArgument, "mesh facts: %v", err)
+	}
+	if !ok {
+		return nil
+	}
+	changed, err := peer.UpdateNodeMesh(nodeID, pubKey, endpoint)
+	if err != nil {
+		slog.Warn("mesh identity update failed", "node", nodeID, "err", err)
+		return nil // transient Raft failure; the next heartbeat retries
+	}
+	if changed {
+		slog.Info("mesh identity updated", "node", nodeID, "endpoint", endpoint, "pubkey", pubKey)
+	}
+	return nil
+}
+
+// selfRegisterLoop runs while this node is leader: it writes its own Node
+// record into the Raft state once so the cluster knows its gRPC address and
+// cert, then keeps its mesh identity current (followers do the same through
+// their heartbeats).
 func selfRegisterLoop(ctx context.Context, peer *internraft.Peer, nodeID, grpcAddr, dataIP string, ownCertDER []byte, meshPubKey, meshEndpoint string) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -756,7 +792,11 @@ func selfRegisterLoop(ctx context.Context, peer *internraft.Peer, nodeID, grpcAd
 				continue
 			}
 			if _, ok := peer.State().Nodes[nodeID]; ok {
-				return // already registered
+				if err := refreshMeshFacts(peer, nodeID, meshPubKey, meshEndpoint); err != nil {
+					slog.Error("own mesh facts are invalid; not publishing them", "err", err)
+					return
+				}
+				continue
 			}
 			n := types.Node{
 				ID:           nodeID,
@@ -782,51 +822,6 @@ func selfRegisterLoop(ctx context.Context, peer *internraft.Peer, nodeID, grpcAd
 				continue
 			}
 			slog.Info("registered self in cluster state", "node-id", nodeID)
-			return
-		}
-	}
-}
-
-// meshNetworkLoop waits for the leader to assign this node a mesh subnet, then
-// ensures the per-node mesh nerdctl network exists with that /24 and enables
-// container attachment to it. It re-runs if the assigned subnet ever changes.
-// Unlike the WireGuard peer sync (which runs in any case), this governs whether
-// newly placed containers receive a mesh IP.
-func meshNetworkLoop(ctx context.Context, peer *internraft.Peer, nc *nerdctl.Client, nodeID, netName string) {
-	ticker := time.NewTicker(2 * time.Second)
-	defer ticker.Stop()
-	var lastKey string
-	var lastWarn time.Time
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			n, ok := peer.State().Nodes[nodeID]
-			if !ok || n.MeshSubnet == "" {
-				continue
-			}
-			meshCIDR := peer.State().MeshCIDR
-			if meshCIDR == "" {
-				meshCIDR = "100.64.0.0/10"
-			}
-			key := n.MeshSubnet + "\x00" + meshCIDR
-			if key == lastKey {
-				continue
-			}
-			if err := nc.EnsureMeshNetwork(ctx, netName, n.MeshSubnet, n.MeshAddr, meshCIDR, meshd.DefaultMTU); err != nil {
-				// A persistent failure (e.g. an unmanaged container pinning a
-				// stale network) recurs every tick; warn at most once a minute.
-				if time.Since(lastWarn) >= time.Minute {
-					slog.Warn("ensure mesh network failed", "network", netName, "subnet", n.MeshSubnet, "err", err)
-					lastWarn = time.Now()
-				}
-				continue
-			}
-			nc.SetMeshNetwork(netName)
-			lastKey = key
-			slog.Info("mesh container network enabled",
-				"network", netName, "subnet", n.MeshSubnet, "gateway", n.MeshAddr, "mesh_cidr", meshCIDR)
 		}
 	}
 }
@@ -960,9 +955,8 @@ func doHeartbeat(
 	return "", cert
 }
 
-// stateReportLoop drains the agent's StateUpdates channel and forwards each
-// snapshot to the current leader via ReportState. Uses mTLS with the leader's
-// pinned cert from cluster state.
+// stateReportLoop sends each local snapshot to every other node. Actual state
+// is not replicated by Raft, but each node's DNS and ingress need remote IPs.
 func stateReportLoop(
 	ctx context.Context,
 	peer *internraft.Peer,
@@ -974,37 +968,38 @@ func stateReportLoop(
 		select {
 		case <-ctx.Done():
 			return
-		case snapshot := <-stateCh:
-			if peer.IsLeader() {
-				// Leader already holds local state; nothing to forward.
-				continue
+		case snapshot, ok := <-stateCh:
+			if !ok {
+				return
 			}
-
-			leaderID := peer.LeaderID()
-			if leaderID == "" {
-				continue
-			}
-			state := peer.State()
-			leaderNode, ok := state.Nodes[leaderID]
-			if !ok || leaderNode.Address == "" || leaderNode.Address == selfGRPCAddr {
-				continue
-			}
-
-			tlsCfg := tlsutil.ClientTLSConfig(ownCert, leaderNode.TLSCert)
-			conn, err := grpc.NewClient(leaderNode.Address, grpc.WithTransportCredentials(credentials.NewTLS(tlsCfg)))
-			if err != nil {
-				slog.Warn("state report dial failed", "leader", leaderNode.Address, "err", err)
-				continue
-			}
-			_, err = gen.NewNodeServiceClient(conn).ReportState(ctx, &gen.ReportStateRequest{
-				State: types.ActualWorkloadStateToProto(snapshot),
-			})
-			conn.Close()
-			if err != nil {
-				slog.Warn("ReportState failed", "node", nodeID, "leader", leaderNode.Address, "err", err)
-			}
+			reportStateToNodes(ctx, ownCert, nodeID, selfGRPCAddr, peer.State().Nodes, snapshot)
 		}
 	}
+}
+
+func reportStateToNodes(ctx context.Context, ownCert tls.Certificate, nodeID, selfGRPCAddr string, nodes map[string]types.Node, snapshot types.ActualWorkloadState) {
+	var wg sync.WaitGroup
+	for id, node := range nodes {
+		if id == nodeID || node.Address == "" || node.Address == selfGRPCAddr {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			reportCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			tlsCfg := tlsutil.ClientTLSConfig(ownCert, node.TLSCert)
+			conn, err := grpc.NewClient(node.Address, grpc.WithTransportCredentials(credentials.NewTLS(tlsCfg)))
+			if err == nil {
+				defer conn.Close()
+				_, err = gen.NewNodeServiceClient(conn).ReportState(reportCtx, &gen.ReportStateRequest{State: types.ActualWorkloadStateToProto(snapshot)})
+			}
+			if err != nil {
+				slog.Warn("ReportState failed", "node", nodeID, "target", node.Address, "err", err)
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 // ── Utilities ─────────────────────────────────────────────────────────────────
@@ -1209,6 +1204,7 @@ func dieOnErr(err error, msg string) {
 // data path for DNS or TCP forwarding.
 func proxycfgWriteLoop(ctx context.Context, peer *internraft.Peer, ag *agent.Agent, dataDir, nodeID, dataIP, dnsAddr string) {
 	var lastHash uint64
+	var lastProblems []string
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -1217,7 +1213,14 @@ func proxycfgWriteLoop(ctx context.Context, peer *internraft.Peer, ag *agent.Age
 			return
 		case <-ticker.C:
 			state := peer.State()
-			meshEntries := proxycfg.BuildMeshEntries(ag.AllStates(), state)
+			idx := meshidx.Build(ag.AllStates(), state, time.Now())
+			if !slices.Equal(idx.Problems, lastProblems) {
+				for _, p := range idx.Problems {
+					slog.Warn("mesh DNS record suppressed", "problem", p)
+				}
+				lastProblems = idx.Problems
+			}
+			meshEntries := idx.Entries
 			h := stateHash(state) ^ meshEntriesHash(meshEntries)
 			if h == lastHash {
 				continue
@@ -1234,7 +1237,7 @@ func proxycfgWriteLoop(ctx context.Context, peer *internraft.Peer, ag *agent.Age
 // stateHash returns a cheap summary of the parts of ClusterState that affect the proxy config.
 //
 // Note: this deliberately does NOT cover mesh IPs — those live entirely in the
-// leader-local, non-Raft agent.AllStates() cache, not in ClusterState. Callers
+// non-Raft agent.AllStates() cache, not in ClusterState. Callers
 // that write mesh-aware config (proxycfgWriteLoop, ingresscfgWriteLoop) must
 // XOR in meshEntriesHash(meshEntries) as well, or a container's mesh IP
 // becoming known after Raft state has already stabilized will never trigger
@@ -1267,9 +1270,11 @@ func stateHash(state internraft.ClusterState) uint64 {
 func meshEntriesHash(entries []meshidx.MeshEntry) uint64 {
 	var h uint64
 	for _, e := range entries {
-		h ^= fnvStr(e.Name)
+		// The name alone counts too: a configured alias with no endpoints
+		// must still reach DNS (it answers NOERROR, not NXDOMAIN).
+		h ^= fnvStr(e.Name + "\x01")
 		for _, ip := range e.MeshIPs {
-			h ^= fnvStr(ip)
+			h ^= fnvStr(e.Name + "\x00" + ip)
 		}
 	}
 	return h
@@ -1359,16 +1364,6 @@ func runningImageDigest(ctx context.Context, bin, namespace, sockAddr, name stri
 	return ""
 }
 
-// containerRunning reports whether a container by this name is currently in
-// the "running" state, treating "absent" and any inspect error the same as
-// "not running" — used both by the reconcile functions and by the reconcile
-// loops' periodic liveness checks.
-func containerRunning(ctx context.Context, cfg config, name string) bool {
-	out, err := nerdctlCmd(ctx, cfg.nerdctlBin, cfg.namespace, cfg.containerdAddr,
-		"inspect", "--format", "{{.State.Status}}", name).Output()
-	return err == nil && strings.TrimSpace(string(out)) == "running"
-}
-
 // reconcileIngressd ensures the ingressd container is running with the ports
 // specified in cfg. If the container exists with different settings it is stopped
 // and restarted. meshReady indicates whether the mesh0 network exists and is
@@ -1376,7 +1371,7 @@ func containerRunning(ctx context.Context, cfg config, name string) bool {
 // retries until it goes true); ingressd needs to be on mesh0, in addition to
 // the default bridge network, to dial containers' mesh addresses directly
 // (see docs/mesh-network.md and buildRunArgs in internal/nerdctl/client.go).
-func reconcileIngressd(ctx context.Context, cfg config, meshReady bool) {
+func reconcileIngressd(ctx context.Context, cfg config, meshReady bool) error {
 	const name = "ingressd"
 	tag := cfg.ingressdImageTag
 	if tag == "" {
@@ -1401,7 +1396,11 @@ func reconcileIngressd(ctx context.Context, cfg config, meshReady bool) {
 		(meshReady && !prev.MeshAttached)
 
 	// Check whether the container is currently running.
-	running := containerRunning(ctx, cfg, name)
+	state, exists, err := inspectSystemContainer(ctx, cfg, name)
+	if err != nil {
+		return err
+	}
+	running := exists && state == "running"
 
 	// Our own bookkeeping can say "unchanged" while the running container is
 	// actually serving different content (stale/missing/pre-digest state
@@ -1414,29 +1413,30 @@ func reconcileIngressd(ctx context.Context, cfg config, meshReady bool) {
 		}
 	}
 
-	if stale && running {
-		slog.Info("ingressd settings or image changed, replacing container",
-			"old_digest", prev.ImageDigest, "new_digest", cfg.ingressdImageDigest)
-		_ = nerdctlCmd(ctx, cfg.nerdctlBin, cfg.namespace, cfg.containerdAddr, "stop", name).Run()
-		_ = nerdctlCmd(ctx, cfg.nerdctlBin, cfg.namespace, cfg.containerdAddr, "rm", "-f", name).Run()
-		// Drop the cached image so the re-pull below fetches the new content even
-		// when the tag string is unchanged; a mutable tag would otherwise resolve
-		// to the stale local copy.
-		_ = nerdctlCmd(ctx, cfg.nerdctlBin, cfg.namespace, cfg.containerdAddr, "rmi", "-f", image).Run()
+	if stale && exists {
+		if err := stopSystemContainer(ctx, cfg, name); err != nil {
+			return err
+		}
 		running = false
+		exists = false
 	}
 
 	if running {
-		slog.Info("ingressd already running, no action needed")
-		return
+		slog.Debug("ingressd already running, no action needed")
+		return nil
+	}
+	if exists {
+		if _, err := startSystemContainer(ctx, cfg, name, "start", name); err != nil {
+			return err
+		}
+		return nil
 	}
 
 	// Pull the image from the local registry.
 	slog.Info("pulling ingressd image", "image", image)
-	if out, err := nerdctlCmd(ctx, cfg.nerdctlBin, cfg.namespace, cfg.containerdAddr,
-		"pull", "--insecure-registry", image).CombinedOutput(); err != nil {
+	if out, err := systemCommand(ctx, cfg, "pull", "--insecure-registry", image); err != nil {
 		slog.Error("ingressd image pull failed", "err", err, "output", strings.TrimSpace(string(out)))
-		return
+		return err
 	}
 
 	// Ensure the ingress config directory exists before bind-mounting it.
@@ -1446,6 +1446,7 @@ func reconcileIngressd(ctx context.Context, cfg config, meshReady bool) {
 		"run", "-d", "--name", name,
 		"--restart", "always",
 		"--insecure-registry",
+		"--label", nerdctl.SystemServiceLabel + "=" + name,
 	}
 	if meshReady {
 		// Keep bridge alongside mesh0: a bare "--network mesh0" would make the
@@ -1464,16 +1465,16 @@ func reconcileIngressd(ctx context.Context, cfg config, meshReady bool) {
 	}
 	args = append(args, image)
 
-	out, err := nerdctlCmd(ctx, cfg.nerdctlBin, cfg.namespace, cfg.containerdAddr, args...).CombinedOutput()
+	out, err := startSystemContainer(ctx, cfg, name, args...)
 	if err != nil {
 		slog.Error("ingressd container start failed", "err", err, "output", strings.TrimSpace(string(out)))
-		return
+		return err
 	}
 	containerID := strings.TrimSpace(string(out))
 	slog.Info("ingressd container started", "id", containerID,
 		"http", cfg.ingressdHTTP, "https", cfg.ingressdHTTPS, "mesh_attached", meshReady)
 
-	_ = writeIngressdState(cfg.dataDir, ingressdState{
+	return writeIngressdState(cfg.dataDir, ingressdState{
 		ContainerID:  containerID,
 		RegistryAddr: cfg.registryAddr,
 		HTTPBind:     cfg.ingressdHTTP,
@@ -1481,56 +1482,6 @@ func reconcileIngressd(ctx context.Context, cfg config, meshReady bool) {
 		ImageDigest:  cfg.ingressdImageDigest,
 		MeshAttached: meshReady,
 	})
-}
-
-// reconcileIngressdLoop reconciles ingressd once at startup (after a short
-// settle delay so the local registry is accepting connections before nerdctl
-// tries to pull), matching the original one-shot behavior for clusters
-// without mesh. If mesh0 isn't ready yet at that point — the common case,
-// since it depends on this node's Raft-assigned mesh subnet and a completed
-// WireGuard handshake, both slower than 3s — it then polls nc.NetworkNative
-// (the same readiness check reconcileMeshRouterLoop uses for the same
-// network) until mesh0 becomes ready and reconciles once more to attach it.
-// After that it keeps polling on the same ticker, but only as a liveness
-// check: --restart always covers ordinary crashes, but not e.g. someone
-// running `nerdctl rm -f ingressd`, or the restart supervisor itself failing
-// to come back — those leave the container simply absent, which nothing
-// else in the orchestrator would otherwise notice. reconcileIngressd is only
-// called (and only logs) when the container is actually found not running,
-// to avoid log noise while settled.
-func reconcileIngressdLoop(ctx context.Context, nc *nerdctl.Client, cfg config) {
-	select {
-	case <-ctx.Done():
-		return
-	case <-time.After(3 * time.Second):
-	}
-
-	meshReady := func() bool {
-		native, err := nc.NetworkNative(ctx, meshNetworkName)
-		return err == nil && native.Internal
-	}
-
-	attached := meshReady()
-	reconcileIngressd(ctx, cfg, attached)
-
-	ticker := time.NewTicker(5 * time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-		if !attached && meshReady() {
-			reconcileIngressd(ctx, cfg, true)
-			attached = true
-			continue
-		}
-		if !containerRunning(ctx, cfg, "ingressd") {
-			slog.Warn("ingressd container is not running, redeploying")
-			reconcileIngressd(ctx, cfg, attached)
-		}
-	}
 }
 
 // ── meshrouterd reconciliation ───────────────────────────────────────────────
@@ -1545,6 +1496,7 @@ type meshrouterdState struct {
 	ListenPort    int    `json:"listen_port"`
 	ImageDigest   string `json:"image_digest"`
 	RlkPortID     int    `json:"rlk_port_id"` // rootlesskit port-mapping ID; 0 if not registered
+	DNS           bool   `json:"dns"`
 }
 
 func meshrouterdStatePath(dataDir string) string {
@@ -1575,60 +1527,12 @@ func writeMeshrouterdState(dataDir string, s meshrouterdState) error {
 	return os.WriteFile(meshrouterdStatePath(dataDir), data, 0o600)
 }
 
-// reconcileMeshRouterLoop polls Raft state until the node gets a mesh address
-// assigned, then calls reconcileMeshRouter. Re-reconciles whenever the mesh
-// address, subnet, cluster CIDR, or embedded image digest changes, *or* when
-// the container is simply found not running with an unchanged config —
-// --restart always covers ordinary crashes, but not e.g. someone running
-// `nerdctl rm -f meshrouterd`, or the restart supervisor itself failing to
-// come back; without this liveness check, an unchanged key would make the
-// loop skip reconciling forever and leave meshrouterd gone for good. It
-// waits for the mesh network to exist in its fixed (--internal) form before
-// starting meshrouterd: launching earlier would bake in an empty
-// --mesh-bridge-dev, and this key-gated loop would never correct it.
-func reconcileMeshRouterLoop(ctx context.Context, peer *internraft.Peer, nc *nerdctl.Client, cfg config) {
-	ticker := time.NewTicker(5 * time.Second)
-	defer ticker.Stop()
-	var lastKey string
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			n, ok := peer.State().Nodes[cfg.nodeID]
-			if !ok || n.MeshAddr == "" || n.MeshSubnet == "" {
-				continue
-			}
-			meshCIDR := peer.State().MeshCIDR
-			if meshCIDR == "" {
-				meshCIDR = "100.64.0.0/10"
-			}
-			key := n.MeshAddr + "\x00" + n.MeshSubnet + "\x00" + meshCIDR + "\x00" + cfg.meshrouterdImageDigest
-			configChanged := key != lastKey
-			if !configChanged && containerRunning(ctx, cfg, "meshrouterd") {
-				continue
-			}
-			// lastKey only advances after reconciling with a resolved bridge
-			// device, so a not-yet-created mesh network means retry next tick.
-			native, err := nc.NetworkNative(ctx, meshNetworkName)
-			if err != nil || !native.Internal {
-				continue // mesh network absent or pre-fix; meshNetworkLoop owns rebuilding it
-			}
-			if !configChanged {
-				slog.Warn("meshrouterd container is not running, redeploying")
-			}
-			reconcileMeshRouter(ctx, cfg, n.MeshAddr, n.MeshSubnet, meshCIDR, native.BridgeDevice)
-			lastKey = key
-		}
-	}
-}
-
 // reconcileMeshRouter ensures the meshrouterd container is running in the
 // RootlessKit network namespace. If it already exists with the same config it
 // is left untouched; if config or image changed it is replaced. After a
 // successful start the WireGuard UDP port is registered with rootlesskit so
 // inbound encrypted packets reach the container.
-func reconcileMeshRouter(ctx context.Context, cfg config, meshAddr, meshSubnet, meshCIDR, meshBridgeDev string) {
+func reconcileMeshRouter(ctx context.Context, cfg config, meshAddr, meshSubnet, meshCIDR, meshBridgeDev string) error {
 	const name = "meshrouterd"
 
 	tag := cfg.meshrouterdImageTag
@@ -1645,9 +1549,14 @@ func reconcileMeshRouter(ctx context.Context, cfg config, meshAddr, meshSubnet, 
 		prev.MeshSubnet != meshSubnet ||
 		prev.MeshBridgeDev != meshBridgeDev ||
 		prev.ListenPort != cfg.meshListenPort ||
+		prev.DNS != (cfg.dnsAddr != "") ||
 		prev.ImageDigest != cfg.meshrouterdImageDigest
 
-	running := containerRunning(ctx, cfg, name)
+	state, exists, err := inspectSystemContainer(ctx, cfg, name)
+	if err != nil {
+		return err
+	}
+	running := exists && state == "running"
 
 	// Our own bookkeeping can say "unchanged" while the running container is
 	// actually serving different content (stale/missing/pre-digest state
@@ -1660,30 +1569,56 @@ func reconcileMeshRouter(ctx context.Context, cfg config, meshAddr, meshSubnet, 
 		}
 	}
 
-	if stale && running {
-		slog.Info("meshrouterd settings or image changed, replacing container",
-			"old_digest", prev.ImageDigest, "new_digest", cfg.meshrouterdImageDigest)
-		_ = nerdctlCmd(ctx, cfg.nerdctlBin, cfg.namespace, cfg.containerdAddr, "stop", name).Run()
-		if prev.RlkPortID != 0 {
-			if err := rlkDeletePort(xdgRuntimeDir(), prev.RlkPortID); err != nil {
-				slog.Warn("rootlesskit port delete failed", "id", prev.RlkPortID, "err", err)
-			}
+	if stale && exists {
+		if err := stopSystemContainer(ctx, cfg, name); err != nil {
+			return err
 		}
-		_ = nerdctlCmd(ctx, cfg.nerdctlBin, cfg.namespace, cfg.containerdAddr, "rm", "-f", name).Run()
-		_ = nerdctlCmd(ctx, cfg.nerdctlBin, cfg.namespace, cfg.containerdAddr, "rmi", "-f", image).Run()
 		running = false
+		exists = false
 	}
 
 	if running {
-		slog.Info("meshrouterd already running, no action needed")
-		return
+		// A recorded mapping can vanish (RootlessKit restarted); verify it
+		// rather than trusting the state file, or inbound WireGuard stops.
+		if prev.RlkPortID != 0 {
+			if ok, err := rlkHasUDPPort(xdgRuntimeDir(), prev.RlkPortID, cfg.meshListenPort); err == nil && !ok {
+				slog.Warn("rootlesskit UDP port mapping is gone; re-registering", "rlk_id", prev.RlkPortID, "port", cfg.meshListenPort)
+				prev.RlkPortID = 0
+			}
+		}
+		if prev.RlkPortID == 0 {
+			portID, err := rlkRegisterPort(xdgRuntimeDir(), cfg.meshListenPort)
+			if err != nil {
+				return err
+			}
+			prev.RlkPortID = portID
+			return writeMeshrouterdState(cfg.dataDir, prev)
+		}
+		slog.Debug("meshrouterd already running, no action needed")
+		return nil
+	}
+	if exists {
+		if _, err := startSystemContainer(ctx, cfg, name, "start", name); err != nil {
+			return err
+		}
+		return nil
 	}
 
 	slog.Info("pulling meshrouterd image", "image", image)
-	if out, err := nerdctlCmd(ctx, cfg.nerdctlBin, cfg.namespace, cfg.containerdAddr,
-		"pull", "--insecure-registry", image).CombinedOutput(); err != nil {
+	// A previous Stop may have removed the container before the RootlessKit
+	// API became available to release its mapping. Finish that cleanup first.
+	if previous, ok := readMeshrouterdState(cfg.dataDir); ok && previous.RlkPortID != 0 {
+		if err := rlkDeletePort(xdgRuntimeDir(), previous.RlkPortID); err != nil {
+			return err
+		}
+		previous.RlkPortID = 0
+		if err := writeMeshrouterdState(cfg.dataDir, previous); err != nil {
+			return err
+		}
+	}
+	if out, err := systemCommand(ctx, cfg, "pull", "--insecure-registry", image); err != nil {
 		slog.Error("meshrouterd image pull failed", "err", err, "output", strings.TrimSpace(string(out)))
-		return
+		return err
 	}
 
 	_ = os.MkdirAll(filepath.Join(cfg.dataDir, "mesh"), 0o700)
@@ -1694,11 +1629,17 @@ func reconcileMeshRouter(ctx context.Context, cfg config, meshAddr, meshSubnet, 
 		"run", "-d", "--name", name,
 		"--restart", "always",
 		"--network", "ns:" + rlkNetnsPath,
+		"--label", nerdctl.SystemServiceLabel + "=" + name,
 		"--cap-add", "NET_ADMIN",
 		"--device", "/dev/net/tun",
 		"--insecure-registry",
 		"-v", filepath.Join(cfg.dataDir, "mesh") + ":/data/mesh",
-		image,
+	}
+	if cfg.dnsAddr != "" {
+		_ = os.MkdirAll(filepath.Join(cfg.dataDir, "proxy"), 0o700)
+		args = append(args, "--cap-add", "NET_BIND_SERVICE", "-v", filepath.Join(cfg.dataDir, "proxy")+":/data/proxy:ro")
+	}
+	args = append(args, image,
 		"--mesh-addr", meshAddr,
 		"--mesh-cidr", meshCIDR,
 		"--mesh-subnet", meshSubnet,
@@ -1706,12 +1647,15 @@ func reconcileMeshRouter(ctx context.Context, cfg config, meshAddr, meshSubnet, 
 		"--listen-port", fmt.Sprintf("%d", cfg.meshListenPort),
 		"--private-key-file", "/data/mesh/private.key",
 		"--config", "/data/mesh/peers.conf",
+	)
+	if cfg.dnsAddr != "" {
+		args = append(args, "--dns-config", "/data/proxy/config.json")
 	}
 
-	out, err := nerdctlCmd(ctx, cfg.nerdctlBin, cfg.namespace, cfg.containerdAddr, args...).CombinedOutput()
+	out, err := startSystemContainer(ctx, cfg, name, args...)
 	if err != nil {
 		slog.Error("meshrouterd container start failed", "err", err, "output", strings.TrimSpace(string(out)))
-		return
+		return err
 	}
 	containerID := strings.TrimSpace(string(out))
 	slog.Info("meshrouterd container started", "id", containerID, "mesh_addr", meshAddr)
@@ -1724,7 +1668,7 @@ func reconcileMeshRouter(ctx context.Context, cfg config, meshAddr, meshSubnet, 
 		slog.Info("rootlesskit UDP port registered", "port", cfg.meshListenPort, "rlk_id", portID)
 	}
 
-	_ = writeMeshrouterdState(cfg.dataDir, meshrouterdState{
+	return writeMeshrouterdState(cfg.dataDir, meshrouterdState{
 		ContainerID:   containerID,
 		RegistryAddr:  cfg.registryAddr,
 		MeshAddr:      meshAddr,
@@ -1734,6 +1678,7 @@ func reconcileMeshRouter(ctx context.Context, cfg config, meshAddr, meshSubnet, 
 		ListenPort:    cfg.meshListenPort,
 		ImageDigest:   cfg.meshrouterdImageDigest,
 		RlkPortID:     portID,
+		DNS:           cfg.dnsAddr != "",
 	})
 }
 
@@ -1792,17 +1737,58 @@ func rlkDeletePort(rlkDir string, portID int) error {
 		return fmt.Errorf("DELETE /v1/ports/%d: %w", portID, err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil
+	}
 	if resp.StatusCode >= 300 {
 		b, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("DELETE /v1/ports/%d: status %d: %s", portID, resp.StatusCode, strings.TrimSpace(string(b)))
+		msg := strings.TrimSpace(string(b))
+		// RootlessKit answers 400 "unknown id" for a mapping it no longer
+		// has, e.g. after it restarted: the forward is already gone.
+		if resp.StatusCode == http.StatusBadRequest && strings.Contains(strings.ToLower(msg), "unknown id") {
+			return nil
+		}
+		return fmt.Errorf("DELETE /v1/ports/%d: status %d: %s", portID, resp.StatusCode, msg)
 	}
 	return nil
+}
+
+// rlkHasUDPPort reports whether the rootlesskit port API currently lists a
+// UDP forward with the given ID for port.
+func rlkHasUDPPort(rlkDir string, portID, port int) (bool, error) {
+	c := rlkHTTPClient(filepath.Join(rlkDir, "containerd-rootless", "api.sock"))
+	resp, err := c.Get("http://local/v1/ports")
+	if err != nil {
+		return false, fmt.Errorf("GET /v1/ports: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		b, _ := io.ReadAll(resp.Body)
+		return false, fmt.Errorf("GET /v1/ports: status %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
+	}
+	var ports []struct {
+		ID   int `json:"id"`
+		Spec struct {
+			Proto      string `json:"proto"`
+			ParentPort int    `json:"parentPort"`
+		} `json:"spec"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&ports); err != nil {
+		return false, fmt.Errorf("decode /v1/ports: %w", err)
+	}
+	for _, p := range ports {
+		if p.ID == portID && p.Spec.ParentPort == port && strings.HasPrefix(p.Spec.Proto, "udp") {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // rlkHTTPClient returns an http.Client that dials the given Unix socket.
 // The "local" host in request URLs is a placeholder; the transport ignores it.
 func rlkHTTPClient(sockPath string) *http.Client {
 	return &http.Client{
+		Timeout: 5 * time.Second,
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 				return (&net.Dialer{}).DialContext(ctx, "unix", sockPath)
