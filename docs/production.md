@@ -675,10 +675,24 @@ How it behaves today:
 - The leader evaluates schedules every 5 s. Each firing is claimed through Raft before it runs, and the FSM rejects a second live claim for the same job and scheduled time, so two leaders cannot both start the same firing. A job with a firing still claimed or running is skipped (no overlap).
 - A newly elected leader schedules forward from the moment it took over; missed schedules are not replayed.
 - The job runs as `nerdctl run --rm` on the chosen node. Output is collected as a bounded 4 KiB tail of combined stdout/stderr. On timeout the job's container is removed and the firing is marked failed.
-- Exit code 0 is `succeeded`; a nonzero exit, a timeout or a rejected start is `failed` and is never retried. If the leader loses contact with the node mid-run the firing is `lost`: `--delivery at-least-once` (default) retries it, up to a fixed cap, which can run the job's external effects twice; `--delivery at-most-once` records it as failed and never retries.
-- The last 50 finished firings per job are kept.
+- Exit code 0 is `succeeded`; a nonzero exit, a timeout or a rejected start is `failed` and is never retried. If the outcome cannot be known (see below), the firing is `lost` under `--delivery at-least-once` (default), which retries it up to 3 attempts in total, and `failed` under `--delivery at-most-once`, which never retries.
+- The last 50 finished firings per job are kept. A finished firing's status is final: a late result cannot overwrite it.
 
-Known gaps (tracked in [`hardening-designs.md`](hardening-designs.md)): a firing that is claimed or running when the leader fails is not recovered by the new leader and blocks that job's later runs until it is resolved, and a result whose commit fails after a leadership change is lost. A committed claim means the job was started at most once by the orchestrator, not that its external effects happened exactly once.
+**Execution journal and leader changes.** The node runs each firing in its agent, bound to the job's timeout rather than to the leader's RPC, so a leader dying mid-run does not kill the job. Before the container starts, the agent writes `<data-dir>/cron/<firing-id>.json`, and it rewrites that file with the result when the run ends. A firing ID the node already knows is never started twice: a repeated request attaches to the run in progress or returns the stored result. Entries are deleted once the cluster has recorded the result, or after 7 days.
+
+Every leader, a new one included, checks each claimed or running firing that it is not executing itself against its node's journal every 5 s:
+
+| Node reports | Result |
+|---|---|
+| finished | the stored result is committed; the job is not rerun |
+| still running | the leader attaches and waits for the result |
+| never started (and the claim is over 30 s old) | at-least-once: `lost`, so a new attempt runs; at-most-once: `failed` ("not started") |
+| started, but its agent restarted before the run ended | outcome unknown: at-least-once `lost`, at-most-once `failed` |
+| node unreachable past the job timeout + 40 s | outcome unknown: at-least-once `lost`, at-most-once `failed` |
+
+A node also refuses to start a firing that its copy of the cluster state already shows as resolved, which covers a late dispatch from a deposed leader.
+
+**Guarantees.** The orchestrator starts each attempt of a firing at most once. External effects happen exactly once only for at-most-once jobs whose result was recovered. An at-least-once job's effects can happen up to 3 times, once per attempt, so make such jobs idempotent. Losing a node's data directory loses its journal; the leader then cannot tell "never started" from "ran", so treat that as at-least-once.
 
 ## Web console
 

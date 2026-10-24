@@ -29,6 +29,12 @@ service NodeService {
   // removal step and no long-running lifecycle tracked in agent state.
   rpc ExecuteCronFiring(ExecuteCronFiringRequest) returns (ExecuteCronFiringResponse);
 
+  // GetCronFiring reports what this node's execution journal knows about a
+  // firing, so a new leader can recover a firing claimed or started under a
+  // previous one without running it twice. ExecuteCronFiring for a firing ID
+  // the journal already knows attaches to that run instead of starting one.
+  rpc GetCronFiring(GetCronFiringRequest) returns (GetCronFiringResponse);
+
   // ForwardHTTP tunnels an HTTP request to a container on this node.
   // Used by the ingress proxy on a remote node to reach a locally-bound container.
   rpc ForwardHTTP(ForwardHTTPRequest) returns (ForwardHTTPResponse);
@@ -111,6 +117,22 @@ message ExecuteCronFiringResponse {
   bool   timed_out   = 4;
   int64  duration_ms = 5;
   string output_tail = 6;
+}
+
+message GetCronFiringRequest {
+  string firing_id = 1;
+}
+
+enum CronFiringRunState {
+  CRON_RUN_UNKNOWN     = 0; // no journal entry: this node never started it
+  CRON_RUN_RUNNING     = 1; // started and still running here
+  CRON_RUN_FINISHED    = 2; // finished; result holds the outcome
+  CRON_RUN_INTERRUPTED = 3; // started, but the agent restarted before it finished: outcome unknown
+}
+
+message GetCronFiringResponse {
+  CronFiringRunState state = 1;
+  ExecuteCronFiringResponse result = 2; // set when state is FINISHED
 }
 
 message ForwardTCPRequest {

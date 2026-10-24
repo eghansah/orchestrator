@@ -2,7 +2,9 @@ package control
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/robfig/cron/v3"
@@ -23,6 +25,13 @@ const (
 	// maxCronAutoRetries caps automatic retries of a Lost firing for the
 	// same (job, scheduled_at) under at-least-once delivery.
 	maxCronAutoRetries = 3
+	// cronRecoveryGrace is how long a claim must be old before a node's
+	// "never started" answer is acted on, so a deposed leader's dispatch
+	// still in flight is not overtaken. It also pads the unreachable-node
+	// deadline beyond the job timeout and RPC slack.
+	cronRecoveryGrace = 30 * time.Second
+	// cronQueryTimeout bounds one GetCronFiring call.
+	cronQueryTimeout = 5 * time.Second
 )
 
 // CronScheduler claims and executes due cron jobs. It only acts when running
@@ -37,6 +46,11 @@ type CronScheduler struct {
 	// goroutine's sequential tick() calls, so they need no lock.
 	lastTick  time.Time
 	wasLeader bool
+
+	// executing holds the firings this process is executing or attached
+	// to; recovery leaves those alone.
+	execMu    sync.Mutex
+	executing map[string]bool
 }
 
 func NewCronScheduler(ctrl *Server) *CronScheduler {
@@ -72,10 +86,12 @@ func (cs *CronScheduler) tick(ctx context.Context) {
 	if !cs.wasLeader {
 		cs.wasLeader = true
 		cs.lastTick = now
+		cs.recoverFirings(cs.ctrl.peer.State())
 		return
 	}
 
 	state := cs.ctrl.peer.State()
+	cs.recoverFirings(state)
 
 	for _, job := range state.CronJobs {
 		if job.Paused {
@@ -146,7 +162,9 @@ func (cs *CronScheduler) retrySweep(ctx context.Context, state internraft.Cluste
 	}
 }
 
-// latestFiring returns the most-recently-scheduled firing for jobID, if any.
+// latestFiring returns jobID's last firing in (ScheduledAt, Attempt, ID)
+// order — the FSM's history-pruning order. Retries share ScheduledAt, so
+// ordering by it alone could pick attempt 1 and let attempts pass the cap.
 func latestFiring(jobID string, state internraft.ClusterState) (types.CronFiring, bool) {
 	var latest types.CronFiring
 	found := false
@@ -154,12 +172,22 @@ func latestFiring(jobID string, state internraft.ClusterState) (types.CronFiring
 		if fr.JobID != jobID {
 			continue
 		}
-		if !found || fr.ScheduledAt.After(latest.ScheduledAt) {
+		if !found || firingAfter(fr, latest) {
 			latest = fr
 			found = true
 		}
 	}
 	return latest, found
+}
+
+func firingAfter(a, b types.CronFiring) bool {
+	if !a.ScheduledAt.Equal(b.ScheduledAt) {
+		return a.ScheduledAt.After(b.ScheduledAt)
+	}
+	if a.Attempt != b.Attempt {
+		return a.Attempt > b.Attempt
+	}
+	return a.ID > b.ID
 }
 
 // claimAndExecute picks a healthy node, commits a ClaimCronFiring, and — on
@@ -189,8 +217,106 @@ func (cs *CronScheduler) claimAndExecute(ctx context.Context, job types.CronJobS
 		return "", err
 	}
 
+	cs.setExecuting(firing.ID, true)
 	go cs.executeFiring(firing, job, addr, certDER)
 	return firing.ID, nil
+}
+
+func (cs *CronScheduler) setExecuting(firingID string, on bool) {
+	cs.execMu.Lock()
+	defer cs.execMu.Unlock()
+	if cs.executing == nil {
+		cs.executing = make(map[string]bool)
+	}
+	if on {
+		cs.executing[firingID] = true
+	} else {
+		delete(cs.executing, firingID)
+	}
+}
+
+func (cs *CronScheduler) isExecuting(firingID string) bool {
+	cs.execMu.Lock()
+	defer cs.execMu.Unlock()
+	return cs.executing[firingID]
+}
+
+// recoverFirings resolves Claimed/Running firings this process is not
+// executing — typically ones a previous leader claimed — by asking the
+// assigned node's journal, so none is stranded (blocking its job forever)
+// or run twice:
+//
+//   - finished: commit the journaled result (no rerun).
+//   - running: attach (ExecuteCronFiring on a known firing ID waits for it).
+//   - never started (once the claim is cronRecoveryGrace old):
+//     at-least-once → Lost, so the retry sweep claims a new attempt;
+//     at-most-once → Failed "not started".
+//   - interrupted (started, outcome lost), or node unreachable past
+//     timeout+slack+grace: at-least-once → Lost; at-most-once → Failed.
+func (cs *CronScheduler) recoverFirings(state internraft.ClusterState) {
+	for _, fr := range state.CronFirings {
+		if (fr.Status != types.FiringClaimed && fr.Status != types.FiringRunning) || cs.isExecuting(fr.ID) {
+			continue
+		}
+		job, jobOK := state.CronJobs[fr.JobID]
+		n, nodeOK := state.Nodes[fr.NodeID]
+		var res *gen.GetCronFiringResponse
+		qerr := errors.New("node left the cluster")
+		if nodeOK {
+			res, qerr = cs.queryFiring(n, fr.ID)
+		}
+		if qerr != nil {
+			since := fr.ClaimedAt
+			if !fr.StartedAt.IsZero() {
+				since = fr.StartedAt
+			}
+			if time.Since(since) > job.Timeout+cronRPCDeadlineSlack+cronRecoveryGrace {
+				cs.resolveAmbiguous(fr, job, "outcome unknown: node unreachable: "+qerr.Error())
+			}
+			continue
+		}
+		switch res.State {
+		case gen.CronFiringRunState_CRON_RUN_FINISHED:
+			slog.Info("cron: recovered finished firing from its node", "firing", fr.ID, "job", fr.JobID)
+			cs.commitResponse(fr, res.Result)
+		case gen.CronFiringRunState_CRON_RUN_RUNNING:
+			if jobOK {
+				slog.Info("cron: re-attaching to running firing", "firing", fr.ID, "job", fr.JobID)
+				cs.setExecuting(fr.ID, true)
+				go cs.executeFiring(fr, job, n.Address, n.TLSCert)
+			}
+		case gen.CronFiringRunState_CRON_RUN_INTERRUPTED:
+			cs.resolveAmbiguous(fr, job, "outcome unknown: the node's agent restarted during the run")
+		default: // CRON_RUN_UNKNOWN: the journal is written before start, so it never started
+			if time.Since(fr.ClaimedAt) > cronRecoveryGrace {
+				if job.DeliveryTag == types.AtLeastOnce {
+					cs.commitResult(fr, types.FiringLost, 0, 0, "", "not started on its node (leader changed before dispatch)")
+				} else {
+					cs.commitResult(fr, types.FiringFailed, 0, 0, "", "not started (leader changed before dispatch)")
+				}
+			}
+		}
+	}
+}
+
+// resolveAmbiguous settles a firing whose outcome cannot be known.
+func (cs *CronScheduler) resolveAmbiguous(fr types.CronFiring, job types.CronJobSpec, reason string) {
+	status := types.FiringFailed
+	if job.DeliveryTag == types.AtLeastOnce {
+		status = types.FiringLost
+	}
+	cs.commitResult(fr, status, 0, 0, "", reason)
+}
+
+func (cs *CronScheduler) queryFiring(n types.Node, firingID string) (*gen.GetCronFiringResponse, error) {
+	conn, err := cs.ctrl.dialNode(n.Address, n.TLSCert)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), cronQueryTimeout)
+	defer cancel()
+	return gen.NewNodeServiceClient(conn).GetCronFiring(ctx, &gen.GetCronFiringRequest{FiringId: firingID})
 }
 
 // executeFiring dials the claimed node and runs the firing to completion via
@@ -198,8 +324,15 @@ func (cs *CronScheduler) claimAndExecute(ctx context.Context, job types.CronJobS
 // The RPC context is deliberately rooted at context.Background(), not the
 // tick's ctx, since a firing can run for up to job.Timeout+cronRPCDeadlineSlack
 // — far longer than a single 5s tick.
+//
+// A result that fails to commit (e.g. leadership was lost) is not retried
+// here: the firing stays live in Raft and the next leader's recoverFirings
+// reads the result back from the node's journal.
 func (cs *CronScheduler) executeFiring(firing types.CronFiring, job types.CronJobSpec, addr string, certDER []byte) {
-	_ = cs.ctrl.peer.MarkCronFiringRunning(firing.ID, time.Now()) // best-effort; UI just shows Claimed a bit longer if this fails
+	defer cs.setExecuting(firing.ID, false)
+	if firing.Status == types.FiringClaimed {
+		_ = cs.ctrl.peer.MarkCronFiringRunning(firing.ID, time.Now()) // best-effort; UI just shows Claimed a bit longer if this fails
+	}
 
 	conn, err := cs.ctrl.dialNode(addr, certDER)
 	if err != nil {
@@ -232,6 +365,11 @@ func (cs *CronScheduler) executeFiring(firing types.CronFiring, job types.CronJo
 		cs.commitResult(firing, finalStatus, 0, 0, "", "execute rpc: "+err.Error())
 		return
 	}
+	cs.commitResponse(firing, resp)
+}
+
+// commitResponse commits the outcome an agent reported for firing.
+func (cs *CronScheduler) commitResponse(firing types.CronFiring, resp *gen.ExecuteCronFiringResponse) {
 	if !resp.Accepted {
 		// The agent knows for certain it didn't run (bad request, pull
 		// failure) — a definite outcome, not an ambiguous one.
@@ -261,6 +399,11 @@ func (cs *CronScheduler) commitResult(firing types.CronFiring, status types.Firi
 		FinishedAt: time.Now(),
 	}
 	if err := cs.ctrl.peer.ApplyCronFiringResult(result); err != nil {
+		if internraft.IsRejected(err) {
+			// Already resolved (e.g. by recovery); the FSM keeps the first result.
+			slog.Info("cron: firing result not applied", "firing", firing.ID, "job", firing.JobID, "err", err)
+			return
+		}
 		slog.Error("cron: commit firing result failed", "firing", firing.ID, "job", firing.JobID, "err", err)
 	}
 }

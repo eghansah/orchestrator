@@ -646,6 +646,7 @@ func (f *fsm) Apply(l *raft.Log) any {
 			}
 		}
 		fr.Attempt = attempt
+		fr.Status = types.FiringClaimed // a claim always starts the lifecycle
 		f.state.CronFirings[fr.ID] = fr
 
 	case cmdMarkCronFiringRunning:
@@ -656,6 +657,9 @@ func (f *fsm) Apply(l *raft.Log) any {
 		existing, ok := f.state.CronFirings[payload.ID]
 		if !ok {
 			return fmt.Errorf("cron firing %q not found", payload.ID)
+		}
+		if existing.Status != types.FiringClaimed && existing.Status != types.FiringRunning {
+			return fmt.Errorf("cron firing %q is already %s", payload.ID, existing.Status)
 		}
 		existing.Status = types.FiringRunning
 		existing.StartedAt = payload.StartedAt
@@ -669,6 +673,18 @@ func (f *fsm) Apply(l *raft.Log) any {
 		existing, ok := f.state.CronFirings[payload.ID]
 		if !ok {
 			return fmt.Errorf("cron firing %q not found", payload.ID)
+		}
+		// A terminal firing is final: a late result (a deposed leader's, or
+		// a recovery racing the original run) must not rewrite it. Each
+		// attempt has its own firing ID, so this also keeps attempt 1's
+		// result off attempt 2.
+		if existing.Status != types.FiringClaimed && existing.Status != types.FiringRunning {
+			return fmt.Errorf("cron firing %q is already %s", payload.ID, existing.Status)
+		}
+		switch payload.Status {
+		case types.FiringSucceeded, types.FiringFailed, types.FiringLost:
+		default:
+			return fmt.Errorf("cron firing result for %q has non-terminal status %s", payload.ID, payload.Status)
 		}
 		existing.Status = payload.Status
 		existing.ExitCode = payload.ExitCode
