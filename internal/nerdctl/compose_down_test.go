@@ -1,0 +1,104 @@
+package nerdctl
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// fakeComposeNerdctl stands in for nerdctl: `compose ... down` exits with
+// downExit, and `ps` prints psOut. Every invocation is appended to the log.
+func fakeComposeNerdctl(t *testing.T, downExit, psOut string) (bin, log string) {
+	t.Helper()
+	dir := t.TempDir()
+	log = filepath.Join(dir, "calls.log")
+	script := `#!/bin/sh
+echo "$@" >> "` + log + `"
+for a in "$@"; do
+  case "$a" in
+    down) echo "down failed" >&2; exit ` + downExit + ` ;;
+    ps) printf '` + psOut + `'; exit 0 ;;
+    rm) exit 0 ;;
+  esac
+done
+`
+	bin = filepath.Join(dir, "nerdctl")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin, log
+}
+
+// stageStack writes the compose file and a staged secret file for stack.
+func stageStack(t *testing.T, c *Client, stack string) (composeDir, secretDir string) {
+	t.Helper()
+	composeDir = filepath.Join(c.dataDir, "stacks", stack)
+	secretDir = filepath.Join(secretsRuntimeRoot(), stack)
+	for _, d := range []string{composeDir, secretDir} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(composeDir, "docker-compose.yml"), []byte("services: {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(secretDir, "token"), []byte("s3cret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return composeDir, secretDir
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+func TestComposeDownFailureKeepsFilesForRetry(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	bin, _ := fakeComposeNerdctl(t, "1", "")
+	c := &Client{binary: bin, namespace: "test", dataDir: t.TempDir()}
+	composeDir, secretDir := stageStack(t, c, "shop")
+
+	err := c.ComposeDown(context.Background(), "shop")
+	if err == nil || !strings.Contains(err.Error(), "down failed") {
+		t.Fatalf("err = %v, want nerdctl's stderr", err)
+	}
+	if !exists(composeDir) || !exists(secretDir) {
+		t.Fatalf("failed down deleted retry state: compose dir %v, secret dir %v", exists(composeDir), exists(secretDir))
+	}
+
+	// The retry finds the compose file and completes.
+	c.binary, _ = fakeComposeNerdctl(t, "0", "")
+	if err := c.ComposeDown(context.Background(), "shop"); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if exists(composeDir) || exists(secretDir) {
+		t.Fatal("successful down left the compose or secret dir behind")
+	}
+}
+
+func TestComposeDownWithoutComposeFile(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+
+	// Nothing left: already torn down, so it succeeds without running down.
+	bin, log := fakeComposeNerdctl(t, "1", "")
+	c := &Client{binary: bin, namespace: "test", dataDir: t.TempDir()}
+	if err := c.ComposeDown(context.Background(), "shop"); err != nil {
+		t.Fatalf("already-gone stack: %v", err)
+	}
+	if got := calls(t, log); strings.Contains(got, "down") || !strings.Contains(got, "label="+ComposeProjectLabel+"=shop") {
+		t.Fatalf("calls:\n%s", got)
+	}
+
+	// Leftover project containers are force-removed.
+	bin, log = fakeComposeNerdctl(t, "1", `abc\ndef\n`)
+	c.binary = bin
+	if err := c.ComposeDown(context.Background(), "shop"); err != nil {
+		t.Fatalf("leftovers: %v", err)
+	}
+	if got := calls(t, log); !strings.Contains(got, "rm -f abc def") {
+		t.Fatalf("leftover containers not removed; calls:\n%s", got)
+	}
+}

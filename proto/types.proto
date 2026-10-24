@@ -192,6 +192,7 @@ enum WorkloadPhase {
   RUNNING                    = 3;
   STOPPED                    = 4;
   FAILED                     = 5;
+  REMOVING                   = 6; // removal requested; runtime teardown retried until it succeeds
 }
 
 // ── Node ─────────────────────────────────────────────────────────────────────

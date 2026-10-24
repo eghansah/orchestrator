@@ -1342,7 +1342,12 @@ func (c *Client) ComposeFileContents(stackName string) (string, error) {
 	return string(data), nil
 }
 
-// ComposeDown stops and removes a compose stack.
+// ComposeDown stops and removes a compose stack. The project directory (the
+// compose file and .env) and the staged secret files are deleted only after
+// `compose down` succeeds, so a failed teardown can be retried. With no
+// compose file left, the stack counts as gone once no container carries its
+// project label; leftovers (e.g. from a teardown that predates this rule) are
+// force-removed.
 func (c *Client) ComposeDown(ctx context.Context, stackName string) error {
 	c.opMu.RLock()
 	defer c.opMu.RUnlock()
@@ -1351,24 +1356,44 @@ func (c *Client) ComposeDown(ctx context.Context, stackName string) error {
 		return err
 	}
 	composeFile := filepath.Join(dir, "docker-compose.yml")
-	if _, err := os.Stat(composeFile); err != nil {
-		return fmt.Errorf("compose file not found for stack %q: %w", stackName, err)
+	if _, statErr := os.Stat(composeFile); statErr != nil {
+		if !os.IsNotExist(statErr) {
+			return fmt.Errorf("compose file for stack %q: %w", stackName, statErr)
+		}
+		if err := c.removeComposeLeftovers(ctx, stackName); err != nil {
+			return err
+		}
+	} else {
+		// Explicit stop before down for the same reason as RemoveContainer: rootlesskit
+		// must release port-forwarding before containers are deleted. compose down issues
+		// stops internally, but running stop first ensures the network teardown is fully
+		// complete before removal begins.
+		_, _ = c.run(ctx, "compose", "-f", composeFile, "--project-name", stackName, "stop")
+		if _, err := c.run(ctx, "compose", "-f", composeFile, "--project-name", stackName, "down", "--remove-orphans"); err != nil {
+			return err
+		}
 	}
-	// Explicit stop before down for the same reason as RemoveContainer: rootlesskit
-	// must release port-forwarding before containers are deleted. compose down issues
-	// stops internally, but running stop first ensures the network teardown is fully
-	// complete before removal begins.
-	_, _ = c.run(ctx, "compose", "-f", composeFile, "--project-name", stackName, "stop")
-	_, err = c.run(ctx, "compose", "-f", composeFile, "--project-name", stackName, "down", "--remove-orphans")
-	// Always attempt cleanup, even if `down` failed, so a partially-torn-down
-	// stack never leaves docker-compose.yml, .env plaintext, or staged secret
-	// plaintext behind. down's own error (if any) is what the caller sees.
-	if rmErr := os.RemoveAll(dir); rmErr != nil {
-		slog.Warn("nerdctl: failed to remove compose dir", "stack", stackName, "err", rmErr)
+	if err := os.RemoveAll(dir); err != nil {
+		return fmt.Errorf("remove compose dir for stack %q: %w", stackName, err)
 	}
-	if rmErr := os.RemoveAll(filepath.Join(secretsRuntimeRoot(), stackName)); rmErr != nil {
-		slog.Warn("nerdctl: failed to remove secret staging dir", "stack", stackName, "err", rmErr)
+	if err := os.RemoveAll(filepath.Join(secretsRuntimeRoot(), stackName)); err != nil {
+		return fmt.Errorf("remove secret staging dir for stack %q: %w", stackName, err)
 	}
+	return nil
+}
+
+// removeComposeLeftovers force-removes containers labelled with stackName's
+// compose project, for a stack whose compose file is already gone.
+func (c *Client) removeComposeLeftovers(ctx context.Context, stackName string) error {
+	out, err := c.runStdout(ctx, "ps", "-a", "-q", "--filter", "label="+ComposeProjectLabel+"="+stackName)
+	if err != nil {
+		return err
+	}
+	ids := strings.Fields(string(out))
+	if len(ids) == 0 {
+		return nil
+	}
+	_, err = c.run(ctx, append([]string{"rm", "-f"}, ids...)...)
 	return err
 }
 

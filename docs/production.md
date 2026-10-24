@@ -570,6 +570,8 @@ ctl rm WORKLOAD_ID [WORKLOAD_ID...]
 
 **Replicas.** `ctl run --replicas N` stores a parent workload that never runs itself; the reconciler keeps N children (`<id>-r0` … `<id>-rN-1`) on N distinct healthy nodes, each with its own host ports. Every 30 s it re-creates missing children (so nodes added later are used without resubmitting), re-places failed ones without doubling up on a node, and removes children beyond N. The parent shows `running` only when all N children are running, and `pending` otherwise — for example while there are fewer healthy nodes than replicas. Removing the parent removes every child.
 
+**Removal.** `ctl rm` first marks the workload (and, for a replica parent, every child) `removing`, then tears it down on its node. Its record is dropped only after the teardown succeeds. If the teardown fails, `ctl rm` reports the nerdctl error and the reconciler retries the teardown every 30 s until it succeeds. A `removing` workload is never re-placed and cannot return to another phase. A replica parent is dropped only after all of its children are gone. A stack's compose file, `.env` and staged secret files are kept until `compose down` succeeds, so a retry can always finish. A workload whose node has left the cluster is dropped without a teardown.
+
 ### Nodes
 
 ```bash

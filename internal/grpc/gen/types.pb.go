@@ -137,6 +137,7 @@ const (
 	WorkloadPhase_RUNNING                    WorkloadPhase = 3
 	WorkloadPhase_STOPPED                    WorkloadPhase = 4
 	WorkloadPhase_FAILED                     WorkloadPhase = 5
+	WorkloadPhase_REMOVING                   WorkloadPhase = 6 // removal requested; runtime teardown retried until it succeeds
 )
 
 // Enum value maps for WorkloadPhase.
@@ -148,6 +149,7 @@ var (
 		3: "RUNNING",
 		4: "STOPPED",
 		5: "FAILED",
+		6: "REMOVING",
 	}
 	WorkloadPhase_value = map[string]int32{
 		"WORKLOAD_PHASE_UNSPECIFIED": 0,
@@ -156,6 +158,7 @@ var (
 		"RUNNING":                    3,
 		"STOPPED":                    4,
 		"FAILED":                     5,
+		"REMOVING":                   6,
 	}
 )
 
@@ -2538,7 +2541,7 @@ const file_types_proto_rawDesc = "" +
 	"\x0eFIRING_RUNNING\x10\x02\x12\x14\n" +
 	"\x10FIRING_SUCCEEDED\x10\x03\x12\x11\n" +
 	"\rFIRING_FAILED\x10\x04\x12\x0f\n" +
-	"\vFIRING_LOST\x10\x05*q\n" +
+	"\vFIRING_LOST\x10\x05*\x7f\n" +
 	"\rWorkloadPhase\x12\x1e\n" +
 	"\x1aWORKLOAD_PHASE_UNSPECIFIED\x10\x00\x12\v\n" +
 	"\aPENDING\x10\x01\x12\r\n" +
@@ -2546,7 +2549,8 @@ const file_types_proto_rawDesc = "" +
 	"\aRUNNING\x10\x03\x12\v\n" +
 	"\aSTOPPED\x10\x04\x12\n" +
 	"\n" +
-	"\x06FAILED\x10\x05*U\n" +
+	"\x06FAILED\x10\x05\x12\f\n" +
+	"\bREMOVING\x10\x06*U\n" +
 	"\n" +
 	"NodeStatus\x12\x1b\n" +
 	"\x17NODE_STATUS_UNSPECIFIED\x10\x00\x12\v\n" +

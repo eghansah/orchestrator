@@ -66,7 +66,9 @@ func parsePhase(s string) (gen.WorkloadPhase, error) {
 		return gen.WorkloadPhase_STOPPED, nil
 	case "failed":
 		return gen.WorkloadPhase_FAILED, nil
+	case "removing":
+		return gen.WorkloadPhase_REMOVING, nil
 	default:
-		return 0, fmt.Errorf("unknown phase %q; valid: pending|scheduled|running|stopped|failed", s)
+		return 0, fmt.Errorf("unknown phase %q; valid: pending|scheduled|running|stopped|failed|removing", s)
 	}
 }

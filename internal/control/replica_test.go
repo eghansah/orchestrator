@@ -16,13 +16,15 @@ import (
 	"github.com/eghansah/orchestrator/pkg/types"
 )
 
-// fakeNode records placements and removals and always accepts.
+// fakeNode records placements and removals. It accepts everything unless
+// failRemove is set, in which case removals are rejected.
 type fakeNode struct {
 	gen.UnimplementedNodeServiceServer
-	id      string
-	mu      sync.Mutex
-	placed  []string
-	removed []string
+	id         string
+	mu         sync.Mutex
+	placed     []string
+	removed    []string
+	failRemove bool
 }
 
 func (n *fakeNode) PlaceWorkload(_ context.Context, req *gen.PlaceWorkloadRequest) (*gen.PlaceWorkloadResponse, error) {
@@ -34,9 +36,18 @@ func (n *fakeNode) PlaceWorkload(_ context.Context, req *gen.PlaceWorkloadReques
 
 func (n *fakeNode) RemoveWorkload(_ context.Context, req *gen.RemoveWorkloadRequest) (*gen.RemoveWorkloadResponse, error) {
 	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.failRemove {
+		return &gen.RemoveWorkloadResponse{Accepted: false, Reason: "compose down: boom"}, nil
+	}
 	n.removed = append(n.removed, req.WorkloadId)
-	n.mu.Unlock()
 	return &gen.RemoveWorkloadResponse{Accepted: true}, nil
+}
+
+func (n *fakeNode) setFailRemove(fail bool) {
+	n.mu.Lock()
+	n.failRemove = fail
+	n.mu.Unlock()
 }
 
 func (n *fakeNode) placements() []string {

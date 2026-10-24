@@ -214,6 +214,11 @@ func (f *fsm) Apply(l *raft.Log) any {
 		if err := json.Unmarshal(cmd.Data, &wl); err != nil {
 			return err
 		}
+		// Removal is one-way: a writer holding an older snapshot (e.g. a
+		// reconciler placing the workload) must not resurrect it.
+		if existing, ok := f.state.Workloads[wl.ID]; ok && existing.Phase == types.PhaseRemoving && wl.Phase != types.PhaseRemoving {
+			return fmt.Errorf("workload %s is being removed", wl.ID)
+		}
 		// Auto-assign host ports, scanning the full pool so freed ports are reused.
 		if wl.Kind == types.KindContainer && wl.Container != nil {
 			inUse := make(map[uint32]bool)

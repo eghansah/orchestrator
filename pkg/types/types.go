@@ -18,6 +18,10 @@ const (
 	PhaseRunning
 	PhaseStopped
 	PhaseFailed
+	// PhaseRemoving marks a workload whose removal was requested. Its record
+	// stays until runtime teardown succeeds; the reconciler retries it and
+	// nothing moves it back to another phase.
+	PhaseRemoving
 )
 
 func (p WorkloadPhase) String() string {
@@ -32,6 +36,8 @@ func (p WorkloadPhase) String() string {
 		return "stopped"
 	case PhaseFailed:
 		return "failed"
+	case PhaseRemoving:
+		return "removing"
 	default:
 		return "unknown"
 	}
