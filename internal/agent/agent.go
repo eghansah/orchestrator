@@ -319,7 +319,7 @@ func (a *Agent) PlaceWorkload(ctx context.Context, req *gen.PlaceWorkloadRequest
 		if wl.Container == nil {
 			return nil, status.Error(codes.InvalidArgument, "container spec is required")
 		}
-		runErr = a.nc.RunContainer(ctx, wl.ID, *wl.Container, wl.PortAllocations, registryCABundle, wl.ResolvedSecretFiles)
+		runErr = a.nc.RunContainer(ctx, wl.ID, wl.SpecHash, *wl.Container, wl.PortAllocations, registryCABundle, wl.ResolvedSecretFiles)
 	case types.KindStack:
 		if wl.Stack == nil {
 			return nil, status.Error(codes.InvalidArgument, "stack spec is required")

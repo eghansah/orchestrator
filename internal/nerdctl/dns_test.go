@@ -84,7 +84,7 @@ func TestPlacementWaitsForMeshBeforeChangingRuntime(t *testing.T) {
 	// No runtime binary: an early placement must reject before any stop/run.
 	c := &Client{binary: "/no/runtime", dataDir: t.TempDir()}
 	c.RequireMeshNetwork()
-	err := c.RunContainer(context.Background(), "wl", types.ContainerSpec{Name: "web", Image: "alpine"}, nil, "", nil)
+	err := c.RunContainer(context.Background(), "wl", "", types.ContainerSpec{Name: "web", Image: "alpine"}, nil, "", nil)
 	if err == nil || !strings.Contains(err.Error(), "mesh network is not ready") {
 		t.Fatalf("early container placement: %v", err)
 	}

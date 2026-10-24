@@ -1435,8 +1435,11 @@ type Workload struct {
 	GroupName           string                `protobuf:"bytes,8,opt,name=group_name,json=groupName,proto3" json:"group_name,omitempty"`                                 // set on replica instances; links them to the parent workload name
 	ResolvedSecretFiles []*ResolvedSecretFile `protobuf:"bytes,9,rep,name=resolved_secret_files,json=resolvedSecretFiles,proto3" json:"resolved_secret_files,omitempty"` // plaintext secret-volume contents; leader→agent only, never Raft-persisted
 	ResolvedEnv         []string              `protobuf:"bytes,10,rep,name=resolved_env,json=resolvedEnv,proto3" json:"resolved_env,omitempty"`                          // stack env-secrets resolved to KEY=VALUE; leader→agent only, never Raft-persisted
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// (fixes a pre-existing gap: ComposeStackSpec.ResolvedEnv never had a proto field,
+	// so stack env-secrets never reached the target node's ComposeUp)
+	SpecHash      string `protobuf:"bytes,11,opt,name=spec_hash,json=specHash,proto3" json:"spec_hash,omitempty"` // types.SpecHash of the committed workload; leader→agent placement only
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Workload) Reset() {
@@ -1548,6 +1551,13 @@ func (x *Workload) GetResolvedEnv() []string {
 		return x.ResolvedEnv
 	}
 	return nil
+}
+
+func (x *Workload) GetSpecHash() string {
+	if x != nil {
+		return x.SpecHash
+	}
+	return ""
 }
 
 type isWorkload_Spec interface {
@@ -2457,7 +2467,7 @@ const file_types_proto_rawDesc = "" +
 	"\x0ePortAllocation\x12%\n" +
 	"\x0econtainer_port\x18\x01 \x01(\rR\rcontainerPort\x12%\n" +
 	"\x0eallocated_port\x18\x02 \x01(\rR\rallocatedPort\x12\x1a\n" +
-	"\bprotocol\x18\x03 \x01(\tR\bprotocol\"\xe3\x03\n" +
+	"\bprotocol\x18\x03 \x01(\tR\bprotocol\"\x80\x04\n" +
 	"\bWorkload\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12;\n" +
 	"\tcontainer\x18\x02 \x01(\v2\x1b.orchestrator.ContainerSpecH\x00R\tcontainer\x126\n" +
@@ -2471,7 +2481,8 @@ const file_types_proto_rawDesc = "" +
 	"group_name\x18\b \x01(\tR\tgroupName\x12T\n" +
 	"\x15resolved_secret_files\x18\t \x03(\v2 .orchestrator.ResolvedSecretFileR\x13resolvedSecretFiles\x12!\n" +
 	"\fresolved_env\x18\n" +
-	" \x03(\tR\vresolvedEnvB\x06\n" +
+	" \x03(\tR\vresolvedEnv\x12\x1b\n" +
+	"\tspec_hash\x18\v \x01(\tR\bspecHashB\x06\n" +
 	"\x04spec\"\x81\x03\n" +
 	"\x04Node\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x18\n" +

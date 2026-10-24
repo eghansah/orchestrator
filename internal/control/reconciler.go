@@ -235,6 +235,7 @@ func (r *Reconciler) tryPlace(ctx context.Context, wl types.Workload, excluded m
 		return
 	}
 
+	placed.SpecHash = types.SpecHash(committed)
 	if err := r.ctrl.placeOnNode(ctx, addr, certDER, placed); err != nil {
 		slog.Warn("reconciler: place failed", "workload", wl.ID, "node", nodeID, "err", err)
 		committed.Phase = types.PhaseFailed
