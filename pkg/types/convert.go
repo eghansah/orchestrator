@@ -489,6 +489,8 @@ func actualContainerToProto(c ActualContainer) *gen.ActualContainer {
 		ComposeProject: c.ComposeProject,
 		ComposeService: c.ComposeService,
 		ComposeNumber:  int32(c.ComposeNumber),
+		State:          c.State,
+		ExitCode:       int32(c.ExitCode),
 	}
 }
 
@@ -503,6 +505,8 @@ func actualContainerFromProto(c *gen.ActualContainer) ActualContainer {
 		ComposeProject: c.ComposeProject,
 		ComposeService: c.ComposeService,
 		ComposeNumber:  int(c.ComposeNumber),
+		State:          c.State,
+		ExitCode:       int(c.ExitCode),
 	}
 }
 

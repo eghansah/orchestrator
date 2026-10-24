@@ -4,7 +4,10 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sort"
 	"time"
+
+	"gopkg.in/yaml.v3"
 
 	internraft "github.com/eghansah/orchestrator/internal/raft"
 	"github.com/eghansah/orchestrator/pkg/types"
@@ -240,6 +243,7 @@ func (r *Reconciler) tryPlace(ctx context.Context, wl types.Workload, excluded m
 	}
 
 	committed.Phase = types.PhaseRunning
+	committed.PlacedAt = time.Now()
 	if err := r.ctrl.peer.ApplyWorkload(committed); err != nil {
 		slog.Warn("reconciler: apply running failed", "workload", wl.ID, "err", err)
 		return
@@ -305,8 +309,12 @@ func (r *Reconciler) checkRunning(wl types.Workload, actual map[string]types.Act
 	if time.Since(nodeState.ReportedAt) > 2*time.Minute {
 		return // stale report — agent may be restarting; don't flip phase
 	}
+	if nodeState.ReportedAt.Before(wl.PlacedAt.Truncate(time.Second)) {
+		return // taken before the last placement; it cannot show its result
+	}
 
 	found := false
+	var unhealthy []string
 	switch wl.Kind {
 	case types.KindContainer:
 		for _, c := range nodeState.Containers {
@@ -319,16 +327,86 @@ func (r *Reconciler) checkRunning(wl types.Workload, actual map[string]types.Act
 		for _, s := range nodeState.Stacks {
 			if s.WorkloadID == wl.ID {
 				found = true
+				unhealthy = unhealthyServices(wl, s)
 				break
 			}
 		}
 	}
 
-	if !found {
+	switch {
+	case !found:
 		slog.Warn("reconciler: running workload absent from actual state; marking failed",
 			"workload", wl.ID, "node", wl.NodeID)
-		wl.Phase = types.PhaseFailed
-		_ = r.ctrl.peer.ApplyWorkload(wl)
-		// Next reconcile cycle will re-place it.
+	case len(unhealthy) > 0:
+		// Re-placement runs `compose up -d` on the same node, which recreates
+		// missing services and restarts exited ones in place.
+		slog.Warn("reconciler: stack services not running; marking failed for re-placement",
+			"workload", wl.ID, "node", wl.NodeID, "services", unhealthy)
+	default:
+		return
 	}
+	wl.Phase = types.PhaseFailed
+	_ = r.ctrl.peer.ApplyWorkload(wl)
+	// Next reconcile cycle will re-place it.
+}
+
+// unhealthyServices returns the services declared by wl's compose file that
+// the report shows neither running nor finished. A service is satisfied by a
+// running, restarting or paused container, or one that exited 0 (a one-shot
+// job that completed). Services gated behind compose profiles are skipped,
+// since a plain `compose up` never starts them. It returns nil when the
+// report carries no state (a node predating ActualContainer.State) or the
+// compose file cannot be parsed, so nothing is concluded from missing data.
+func unhealthyServices(wl types.Workload, st types.ActualStack) []string {
+	if wl.Stack == nil {
+		return nil
+	}
+	declared, err := defaultComposeServices(wl.Stack.ComposeYAML)
+	if err != nil {
+		return nil
+	}
+	known := false
+	satisfied := make(map[string]bool)
+	for _, c := range st.Services {
+		if c.State == "" {
+			continue
+		}
+		known = true
+		switch {
+		case c.State == types.StateRunning, c.State == "restarting", c.State == "paused",
+			c.State == types.StateExited && c.ExitCode == 0:
+			satisfied[c.ComposeService] = true
+		}
+	}
+	if !known && len(st.Services) > 0 {
+		return nil
+	}
+	var out []string
+	for _, name := range declared {
+		if !satisfied[name] {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// defaultComposeServices returns the sorted names of the services a plain
+// `compose up` starts: every declared service without a profiles key.
+func defaultComposeServices(composeYAML string) ([]string, error) {
+	var doc struct {
+		Services map[string]struct {
+			Profiles []string `yaml:"profiles"`
+		} `yaml:"services"`
+	}
+	if err := yaml.Unmarshal([]byte(composeYAML), &doc); err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(doc.Services))
+	for name, svc := range doc.Services {
+		if len(svc.Profiles) == 0 {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return names, nil
 }

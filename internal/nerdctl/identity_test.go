@@ -92,9 +92,9 @@ esac
 		t.Fatal(err)
 	}
 	want := []types.ActualContainer{
-		{WorkloadID: "wl-shop", ContainerID: "aaa", Name: "shop-api-1", Status: "Up 1 minute", MeshIP: "100.64.1.10", ComposeProject: "shop", ComposeService: "api", ComposeNumber: 1},
-		{WorkloadID: "wl-web", ContainerID: "bbb", Name: "web", Status: "Up 1 minute", MeshIP: "100.64.1.2"},
-		{ContainerID: "ccc", Name: "old", Status: "Exited (0)", ComposeProject: "shop", ComposeService: "api", ComposeNumber: 2},
+		{WorkloadID: "wl-shop", ContainerID: "aaa", Name: "shop-api-1", Status: "Up 1 minute", MeshIP: "100.64.1.10", ComposeProject: "shop", ComposeService: "api", ComposeNumber: 1, State: types.StateRunning},
+		{WorkloadID: "wl-web", ContainerID: "bbb", Name: "web", Status: "Up 1 minute", MeshIP: "100.64.1.2", State: types.StateRunning},
+		{ContainerID: "ccc", Name: "old", Status: "Exited (0)", ComposeProject: "shop", ComposeService: "api", ComposeNumber: 2, State: types.StateExited},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %+v", got)

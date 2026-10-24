@@ -283,6 +283,10 @@ message ActualContainer {
   string compose_project = 7;
   string compose_service = 8;
   int32  compose_number  = 9; // com.docker.compose.container-number (1-based)
+  // Normalized runtime state (running|exited|created|restarting|paused);
+  // empty when unknown, including reports from older nodes.
+  string state     = 10;
+  int32  exit_code = 11; // meaningful when state is "exited"
 }
 
 message ActualStack {
