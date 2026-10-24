@@ -121,7 +121,7 @@ failure.
 
 (1) teardown recoverability ✅ (2026-10-24), (2) stack self-heal via observed status ✅ (2026-10-24),
 (3) durable identity on the agent ✅ (2026-10-24), (4) spec-hash idempotent placement ✅ (2026-10-24),
-(5) `Scheduled` reconciliation ✅ (2026-10-24), (6) restart policy ✅ (2026-10-24), (7) fencing knobs.
+(5) `Scheduled` reconciliation ✅ (2026-10-24), (6) restart policy ✅ (2026-10-24), (7) fencing knobs ✅ (2026-10-24). No operator command removes a node record today, so "removed by an operator" covers only records already absent; drain plus two minutes of silence is the operator path.
 
 ---
 

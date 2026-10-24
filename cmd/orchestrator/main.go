@@ -99,6 +99,7 @@ type config struct {
 	meshListenPort int    // local UDP port for WireGuard (>= 1024)
 	meshEndpoint   string // externally reachable WireGuard endpoint (host:port); default dataAddr:meshListenPort
 	meshBackend    string // "container" (default) or "netstack"
+	nodeDeadAfter  time.Duration
 
 	// Derived at runtime from embedded images, not from flags.
 	ingressdImageTag       string // repo:tag the local registry serves, e.g. "ingressd:v1.4.0"
@@ -141,6 +142,7 @@ func parseFlags() config {
 	flag.BoolVar(&cfg.mesh, "mesh", false, "enable the userland WireGuard mesh overlay (see docs/mesh-network.md)")
 	flag.IntVar(&cfg.meshListenPort, "mesh-listen-port", 51820, "local UDP port for the mesh WireGuard device (must be ≥1024)")
 	flag.StringVar(&cfg.meshEndpoint, "mesh-endpoint", "", "externally reachable WireGuard endpoint host:port (default: data-addr:mesh-listen-port)")
+	flag.DurationVar(&cfg.nodeDeadAfter, "node-dead-after", 0, "let workloads move off a node that has sent no state report for this long, e.g. 10m (0 = never; drain or remove the node instead)")
 	flag.StringVar(&cfg.meshBackend, "mesh-backend", "container", `WireGuard device backend: "container" (meshrouterd, default) or "netstack" (in-process userland)`)
 	flag.StringVar(&cfg.ldapAddr, "ldap-addr", "", "LDAP/AD server address host:port (empty = use local password auth)")
 	flag.BoolVar(&cfg.ldapTLS, "ldap-tls", false, "use implicit TLS when connecting to LDAP (LDAPS, typically port 636)")
@@ -457,7 +459,7 @@ func main() {
 		}
 	}()
 
-	go control.NewReconciler(ctrl, ag).Run(ctx)
+	go control.NewReconciler(ctrl, ag).WithNodeDeadAfter(cfg.nodeDeadAfter).Run(ctx)
 
 	cronSched := control.NewCronScheduler(ctrl)
 	ctrl.SetCronScheduler(cronSched)

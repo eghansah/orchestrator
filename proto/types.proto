@@ -20,6 +20,7 @@ message ContainerSpec {
   bool   insecure_registry = 11; // pass --insecure-registry to nerdctl (plain-HTTP or self-signed registries)
   map<string, string> config_refs = 12; // env_var_name → config_name; resolved at placement (plaintext, no OpenBao)
   string restart_policy = 13; // always (default when empty) | on-failure | never; enforced by the reconciler
+  bool   relocatable    = 14; // may move to another node despite declaring volumes
 }
 
 message ComposeStackSpec {
@@ -31,6 +32,7 @@ message ComposeStackSpec {
   repeated ComposeSecretMount secret_mounts = 6; // per-service file-mounted secrets; resolved at placement
   map<string, string> config_refs = 7; // env_var_name → config_name; resolved at placement (plaintext, no OpenBao)
   repeated ComposeConfigMount config_mounts = 8; // per-service file-mounted configs; resolved at placement
+  bool relocatable = 9; // may move to another node despite declaring volumes
 }
 
 // ComposeSecretMount declares that Service should get SecretName mounted as a

@@ -213,6 +213,7 @@ journalctl --user -u orchestrator -f
 | `--data-addr` | auto-detected | Routable IP used as the ingress/service backend address |
 | `--nerdctl` | `nerdctl` | Path to the nerdctl binary |
 | `--namespace` | `orchestrator` | nerdctl namespace for managed containers |
+| `--node-dead-after` | `0` (off) | Let workloads move off a node that has sent no state report for this long, e.g. `10m`. See "Node failure and fencing" |
 
 ---
 
@@ -701,11 +702,20 @@ Start the new node with `--join` pointing at any existing node (not just the lea
 ### Removing a node
 
 1. Drain the node to stop new placements: `ctl drain NODE_ID`
-2. Manually reschedule any workloads that were on it: `ctl rm` the old workload IDs and resubmit
-3. Stop the orchestrator process on the removed node
-4. The node will eventually appear as `unreachable` in `ctl nodes`
+2. Stop the orchestrator process on the node. Two minutes after its last state report, the leader moves its workloads to other nodes. Workloads that declare volumes stay unless they were submitted with `--relocatable`; `ctl rm` and resubmit those yourself once their data is safe.
+3. The node will eventually appear as `unreachable` in `ctl nodes`
 
-There is currently no automated rescheduling on node failure — the scheduler places workloads on demand; it does not re-converge after a node loss.
+Draining a node that keeps running does not evict its running workloads; it only stops new placements and lets failed ones move elsewhere.
+
+### Node failure and fencing
+
+A workload on a node that has stopped answering is ambiguous: the node may be partitioned rather than dead, and the workload may still be running there. Moving it could leave two copies running, or two writers on the same data. So by default the leader never moves a workload off its node on its own. A workload moves only when:
+
+- its node was drained (`ctl drain`). Failed workloads move straight away; running ones move once the node has sent no report for two minutes.
+- `--node-dead-after` is set and the node has sent no state report for that long. A newly elected leader first waits that long itself, because it starts with no reports.
+- it is a replica. Losing one replica is what replicas are for, so a failed replica is re-placed on another node.
+
+Even when one of those conditions holds, a workload that declares volumes (container `-v` volumes other than secret/config files, or any compose volume) moves only if it was submitted with `--relocatable` (`relocatable: true` in the API, templates and exports). Otherwise the reconciler logs why it is leaving the workload where it is. Until then a failed workload is retried on its own node.
 
 ### Restarting a node
 

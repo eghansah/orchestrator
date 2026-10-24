@@ -107,6 +107,7 @@ func ContainerSpecToProto(s ContainerSpec) *gen.ContainerSpec {
 		Replicas:         int32(s.Replicas),
 		InsecureRegistry: s.InsecureRegistry,
 		RestartPolicy:    string(s.RestartPolicy),
+		Relocatable:      s.Relocatable,
 	}
 }
 
@@ -133,6 +134,7 @@ func ContainerSpecFromProto(ps *gen.ContainerSpec) ContainerSpec {
 		Replicas:         int(ps.Replicas),
 		InsecureRegistry: ps.InsecureRegistry,
 		RestartPolicy:    RestartPolicy(ps.RestartPolicy),
+		Relocatable:      ps.Relocatable,
 	}
 }
 
@@ -152,6 +154,7 @@ func ComposeStackSpecToProto(s ComposeStackSpec) *gen.ComposeStackSpec {
 		ConfigRefs:       s.ConfigRefs,
 		Replicas:         int32(s.Replicas),
 		InsecureRegistry: s.InsecureRegistry,
+		Relocatable:      s.Relocatable,
 		SecretMounts:     mounts,
 		ConfigMounts:     configMounts,
 	}
@@ -173,6 +176,7 @@ func ComposeStackSpecFromProto(ps *gen.ComposeStackSpec) ComposeStackSpec {
 		ConfigRefs:       ps.ConfigRefs,
 		Replicas:         int(ps.Replicas),
 		InsecureRegistry: ps.InsecureRegistry,
+		Relocatable:      ps.Relocatable,
 		SecretMounts:     mounts,
 		ConfigMounts:     configMounts,
 	}
