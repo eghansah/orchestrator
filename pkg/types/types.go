@@ -168,6 +168,7 @@ type Workload struct {
 	Phase           WorkloadPhase
 	NodeID          string // empty = unscheduled
 	CreatedAt       time.Time
+	PlacedAt        time.Time        // last successful placement; actual-state reports older than this are ignored
 	PortAllocations []PortAllocation // auto-assigned host ports (containers only)
 	GroupName       string           // non-empty on replica instances; equals the parent workload name
 
@@ -569,7 +570,19 @@ type ActualContainer struct {
 	ComposeProject string
 	ComposeService string
 	ComposeNumber  int // 1-based container-number within the service
+
+	// State is the normalized runtime state: "running", "exited", "created",
+	// "restarting", "paused", or "" when unknown (including reports from
+	// nodes that predate the field). ExitCode is meaningful when "exited".
+	State    string
+	ExitCode int
 }
+
+// Container runtime states reported in ActualContainer.State.
+const (
+	StateRunning = "running"
+	StateExited  = "exited"
+)
 
 type ActualStack struct {
 	WorkloadID string

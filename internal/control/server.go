@@ -233,6 +233,7 @@ func (s *Server) scheduleAndPlace(ctx context.Context, wl types.Workload) (*gen.
 	}
 
 	wl.Phase = types.PhaseRunning
+	wl.PlacedAt = time.Now()
 	_ = s.peer.ApplyWorkload(wl)
 	return &gen.SubmitResponse{WorkloadId: wl.ID, Accepted: true}, nil
 }

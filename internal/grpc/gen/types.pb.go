@@ -2074,8 +2074,12 @@ type ActualContainer struct {
 	ComposeProject string `protobuf:"bytes,7,opt,name=compose_project,json=composeProject,proto3" json:"compose_project,omitempty"`
 	ComposeService string `protobuf:"bytes,8,opt,name=compose_service,json=composeService,proto3" json:"compose_service,omitempty"`
 	ComposeNumber  int32  `protobuf:"varint,9,opt,name=compose_number,json=composeNumber,proto3" json:"compose_number,omitempty"` // com.docker.compose.container-number (1-based)
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Normalized runtime state (running|exited|created|restarting|paused);
+	// empty when unknown, including reports from older nodes.
+	State         string `protobuf:"bytes,10,opt,name=state,proto3" json:"state,omitempty"`
+	ExitCode      int32  `protobuf:"varint,11,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"` // meaningful when state is "exited"
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ActualContainer) Reset() {
@@ -2167,6 +2171,20 @@ func (x *ActualContainer) GetComposeService() string {
 func (x *ActualContainer) GetComposeNumber() int32 {
 	if x != nil {
 		return x.ComposeNumber
+	}
+	return 0
+}
+
+func (x *ActualContainer) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *ActualContainer) GetExitCode() int32 {
+	if x != nil {
+		return x.ExitCode
 	}
 	return 0
 }
@@ -2505,7 +2523,7 @@ const file_types_proto_rawDesc = "" +
 	"\bis_stack\x18\x03 \x01(\bR\aisStack\"L\n" +
 	"\x16RemoveWorkloadResponse\x12\x1a\n" +
 	"\baccepted\x18\x01 \x01(\bR\baccepted\x12\x16\n" +
-	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xb2\x02\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xe5\x02\n" +
 	"\x0fActualContainer\x12\x1f\n" +
 	"\vworkload_id\x18\x01 \x01(\tR\n" +
 	"workloadId\x12!\n" +
@@ -2517,7 +2535,10 @@ const file_types_proto_rawDesc = "" +
 	"\amesh_ip\x18\x06 \x01(\tR\x06meshIp\x12'\n" +
 	"\x0fcompose_project\x18\a \x01(\tR\x0ecomposeProject\x12'\n" +
 	"\x0fcompose_service\x18\b \x01(\tR\x0ecomposeService\x12%\n" +
-	"\x0ecompose_number\x18\t \x01(\x05R\rcomposeNumber\"}\n" +
+	"\x0ecompose_number\x18\t \x01(\x05R\rcomposeNumber\x12\x14\n" +
+	"\x05state\x18\n" +
+	" \x01(\tR\x05state\x12\x1b\n" +
+	"\texit_code\x18\v \x01(\x05R\bexitCode\"}\n" +
 	"\vActualStack\x12\x1f\n" +
 	"\vworkload_id\x18\x01 \x01(\tR\n" +
 	"workloadId\x12\x12\n" +

@@ -1105,6 +1105,7 @@ func (c *Client) ListContainers(ctx context.Context) ([]types.ActualContainer, e
 		}
 		labels := ci.labels()
 		project, service, number := composeIdentity(labels)
+		state, exitCode := parsePSStatus(ci.Status)
 		result = append(result, types.ActualContainer{
 			WorkloadID:     labels[workloadIDLabel],
 			ContainerID:    ci.ID,
@@ -1113,6 +1114,8 @@ func (c *Client) ListContainers(ctx context.Context) ([]types.ActualContainer, e
 			ComposeProject: project,
 			ComposeService: service,
 			ComposeNumber:  number,
+			State:          state,
+			ExitCode:       exitCode,
 		})
 	}
 	if err := scanner.Err(); err != nil {
@@ -1133,6 +1136,35 @@ func (c *Client) ListContainers(ctx context.Context) ([]types.ActualContainer, e
 		}
 	}
 	return result, nil
+}
+
+// parsePSStatus derives the normalized state and exit code from the
+// human-readable `nerdctl ps` Status column ("Up", "Up 5 minutes",
+// "Exited (3) 2 seconds ago", "Created", ...), since ps JSON carries no
+// separate state field. Unrecognized text yields "".
+func parsePSStatus(status string) (state string, exitCode int) {
+	s := strings.ToLower(strings.TrimSpace(status))
+	switch {
+	case s == "up" || strings.HasPrefix(s, "up "):
+		if strings.Contains(s, "(paused)") {
+			return "paused", 0
+		}
+		return types.StateRunning, 0
+	case strings.HasPrefix(s, "exited"):
+		if open, closing := strings.IndexByte(s, '('), strings.IndexByte(s, ')'); open >= 0 && closing > open {
+			if code, err := strconv.Atoi(s[open+1 : closing]); err == nil {
+				exitCode = code
+			}
+		}
+		return types.StateExited, exitCode
+	case strings.HasPrefix(s, "created"):
+		return "created", 0
+	case strings.HasPrefix(s, "restarting"):
+		return "restarting", 0
+	case strings.HasPrefix(s, "paused"):
+		return "paused", 0
+	}
+	return "", 0
 }
 
 // applyInspect overwrites ac's identity with the inspected labels and sets
@@ -1430,10 +1462,12 @@ func parseComposePSOutput(out []byte) ([]serviceInfo, error) {
 
 // serviceInfo matches the per-line JSON from `nerdctl compose ps --format '{{json .}}'`.
 type serviceInfo struct {
-	ID      string `json:"ID"`
-	Name    string `json:"Name"`
-	Service string `json:"Service"`
-	Status  string `json:"Status"`
+	ID       string `json:"ID"`
+	Name     string `json:"Name"`
+	Service  string `json:"Service"`
+	Status   string `json:"Status"`
+	State    string `json:"State"`
+	ExitCode int    `json:"ExitCode"`
 }
 
 // ContainerInspectResult holds the fields we surface from `nerdctl inspect`.
@@ -1773,8 +1807,9 @@ func (c *Client) InspectVolume(ctx context.Context, name string) (*VolumeDetail,
 	return &results[0], nil
 }
 
-// ComposePS returns the services of a running compose stack.
-// Returns nil, nil if the stack is not deployed on this node.
+// ComposePS returns every container of a compose stack, including exited
+// ones, with their state. Returns nil, nil if the stack is not deployed on
+// this node.
 func (c *Client) ComposePS(ctx context.Context, stackName string) ([]types.ActualContainer, error) {
 	dir, err := c.composeDir(stackName)
 	if err != nil {
@@ -1788,7 +1823,7 @@ func (c *Client) ComposePS(ctx context.Context, stackName string) ([]types.Actua
 	// the Go template syntax {{json .}} used by plain "nerdctl ps" is not supported.
 	// Use runStdout so that nerdctl log lines written to stderr do not corrupt
 	// the JSON output we need to parse.
-	out, err := c.runStdout(ctx, "compose", "-f", composeFile, "--project-name", stackName, "ps", "--format", "json")
+	out, err := c.runStdout(ctx, "compose", "-f", composeFile, "--project-name", stackName, "ps", "-a", "--format", "json")
 	if err != nil {
 		return nil, err
 	}
@@ -1798,13 +1833,27 @@ func (c *Client) ComposePS(ctx context.Context, stackName string) ([]types.Actua
 	}
 	result := make([]types.ActualContainer, 0, len(services))
 	for _, si := range services {
-		result = append(result, types.ActualContainer{
+		ac := types.ActualContainer{
 			ContainerID:    si.ID,
 			Name:           si.Name,
 			Status:         si.Status,
 			ComposeProject: stackName,
 			ComposeService: si.Service,
-		})
+			State:          strings.ToLower(si.State),
+			ExitCode:       si.ExitCode,
+		}
+		// nerdctl 2.x compose ps JSON has State/ExitCode but no Status;
+		// older versions have only Status.
+		if ac.State == "" {
+			ac.State, ac.ExitCode = parsePSStatus(si.Status)
+		}
+		if ac.Status == "" {
+			ac.Status = ac.State
+			if ac.State == types.StateExited {
+				ac.Status = fmt.Sprintf("exited (%d)", ac.ExitCode)
+			}
+		}
+		result = append(result, ac)
 	}
 	return result, nil
 }
