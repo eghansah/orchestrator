@@ -214,6 +214,21 @@ func TargetWorkload(state internraft.ClusterState, t types.HeadlessTarget) (wl t
 	return wl, fmt.Sprintf("%d %s workloads are named %q; remove the duplicates", len(matches), kind, t.WorkloadName), false
 }
 
+// BindByName converts an ID-bound target (from an alias saved before name
+// binding, or a client that sends only workload_id) into a kind+name binding
+// while its workload exists. Name-bound targets drop any stale ID. Both the
+// save and preview paths apply it, so they accept the same input.
+func BindByName(state internraft.ClusterState, t types.HeadlessTarget) types.HeadlessTarget {
+	if t.WorkloadName != "" {
+		t.WorkloadID = ""
+		return t
+	}
+	if wl, ok := state.Workloads[t.WorkloadID]; ok && wl.GroupName == "" {
+		t.WorkloadKind, t.WorkloadName, t.WorkloadID = wl.Kind, wl.Name(), ""
+	}
+	return t
+}
+
 // ResolveTarget returns the instances a headless target currently selects.
 // Group membership comes from the bound workload's own replica child IDs,
 // so a pinned replica never expands to its group or to another replica. A

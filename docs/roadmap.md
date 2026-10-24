@@ -9,6 +9,33 @@ Status legend: 🟢 designed (doc exists) · 🟡 sketched (notes only) · 🔴 
 
 ---
 
+## 🟢 Control-plane and worker roles in one binary
+
+Run the same `orchestrator` binary as control plane, worker, or both. Keep Raft
+voting membership on control-plane nodes; deliver authenticated, node-scoped
+configuration and durable assignments to workers. Align node UI terminology
+with Kubernetes where behavior matches (Control Plane, Worker, Ready, Cordon,
+Uncordon and actual Drain).
+
+- **Handoff:** [`control-plane-worker-handoff.md`](control-plane-worker-handoff.md)
+- **Status:** design/implementation plan; not implemented.
+- **Needs:** agent/Raft decoupling, versioned worker protocol, scoped role
+  authorization, safe membership migration and multi-node acceptance. Preserve
+  combined-mode compatibility and existing mesh/Services behavior.
+
+## 🟢 Linux workspaces and image capture
+
+Create an editable Linux container, access it through a browser terminal or
+optional SSH, install/test a legacy app through custom ports, then capture and
+publish an image for fresh deployments.
+
+- **Handoff:** [`linux-workspaces-handoff.md`](linux-workspaces-handoff.md)
+- **Status:** proposed; runtime implementation and live compatibility pending.
+- **Needs:** non-destructive mutable-container lifecycle, authenticated PTY
+  sessions, ports that can change without losing edits, capture/publication
+  recovery and a durable registry. Systemd-dependent app compatibility is not
+  yet established.
+
 ## 🟢 Mesh network (userland cross-node private network)
 
 Give every container its own cluster-routable private address over an
