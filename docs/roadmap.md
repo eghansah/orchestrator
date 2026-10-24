@@ -91,15 +91,6 @@ instead of `localhost` and reach each other directly across nodes.
   `--vip`); NAT traversal / relay for nodes behind routers (deferred); MTU
   default (~1380); kernel-WireGuard fast path when the module is present.
 
-## 🟢 Raft and CLI transport security
-
-Raft over mTLS with the existing pinned node identities, an authenticated join
-string (`token@sha256:pin`), and certificate verification by default in `ctl`.
-
-- **Design:** [`hardening-designs.md`](hardening-designs.md) §C
-- **Needs:** review of the pinning-vs-CA and migration decisions; requires a
-  coordinated full-cluster restart to deploy. A blocker for untrusted networks.
-
 ## 🟡 OpenBao secret rotation policies
 
 The Level 1 foundation (token auth, KV v2, orchestrator-mediated injection) has

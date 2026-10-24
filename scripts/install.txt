@@ -402,7 +402,7 @@ cat <<EOF
 Node ID:       $NODE_ID
 Data dir:      $DATA_DIR
 Admin token:   $DATA_DIR/admin-token
-Join token:    $DATA_DIR/join-token   (share with operators adding nodes)
+Join string:   $DATA_DIR/join-string  (token@certificate-pin; share with operators adding nodes)
 Web console:   http://${DETECTED_IP:-<this-node-ip>}:${WEB_PORT}   (user: admin, password in $DATA_DIR/web-password)
 
 Check status:
@@ -411,7 +411,7 @@ Check status:
 
 To add another node, on that machine run:
   ./install.sh --node-id nodeN --grpc-addr <nodeN-ip>:${GRPC_PORT} --raft-addr <nodeN-ip>:${RAFT_ADDR##*:} \\
-    --join ${DETECTED_IP:-<this-node-ip>}:${GRPC_PORT} --join-token \$(cat $DATA_DIR/join-token)
+    --join ${DETECTED_IP:-<this-node-ip>}:${GRPC_PORT} --join-token \$(cat $DATA_DIR/join-string)
 
 Logs:
   journalctl --user -u orchestrator -f

@@ -72,6 +72,7 @@ type config struct {
 	bootstrap      bool
 	joinAddr       string // gRPC address of an existing node to join through
 	joinToken      string // shared secret required to join the cluster
+	joinPin        string // sha256 pin of the seed's certificate, from a TOKEN@sha256:PIN join string
 	adminToken     string // bearer token required for all ControlService RPCs
 	webPassword    string // password for the web console login form
 	webDisableMFA  bool   // skip TOTP MFA for all logins when true
@@ -191,6 +192,12 @@ func main() {
 			cfg.bootstrap = true
 		}
 	}
+	if token, pin, ok := strings.Cut(cfg.joinToken, "@"); ok {
+		if !tlsutil.ValidPin(pin) {
+			dieOnErr(fmt.Errorf("--join-token %q: expected TOKEN or TOKEN@sha256:<64 hex digits>", "…@"+pin), "parse join string")
+		}
+		cfg.joinToken, cfg.joinPin = token, pin
+	}
 	cfg.joinToken = resolveJoinToken(cfg.dataDir, cfg.joinToken, cfg.bootstrap)
 	cfg.adminToken = resolveAdminToken(cfg.dataDir, cfg.adminToken, cfg.bootstrap)
 	cfg.webPassword = resolveWebPassword(cfg.dataDir, cfg.webPassword, cfg.bootstrap)
@@ -210,7 +217,19 @@ func main() {
 	tlsCert, err := tlsutil.LoadOrCreate(cfg.dataDir, cfg.nodeID)
 	dieOnErr(err, "load/create TLS cert")
 	ownCertDER := tlsutil.CertDER(tlsCert)
-	slog.Info("TLS identity ready", "node-id", cfg.nodeID)
+	slog.Info("TLS identity ready", "node-id", cfg.nodeID, "pin", tlsutil.CertPin(ownCertDER))
+	if cfg.joinToken != "" {
+		// TOKEN@PIN for operators adding nodes through this one; as secret as
+		// the join-token file beside it.
+		joinString := cfg.joinToken + "@" + tlsutil.CertPin(ownCertDER)
+		if err := os.WriteFile(filepath.Join(cfg.dataDir, "join-string"), []byte(joinString+"\n"), 0o600); err != nil {
+			slog.Warn("could not save join string", "err", err)
+		}
+	}
+	if cfg.bootstrap && cfg.joinToken != "" {
+		fmt.Printf("  Joining nodes require: --join-token %s@%s\n", cfg.joinToken, tlsutil.CertPin(ownCertDER))
+		fmt.Printf("  (the @sha256 part lets them verify this node before sending the token)\n\n")
+	}
 
 	// 2. nerdctl client -------------------------------------------------------
 	// Inject DNS IP + port only when DNS server is enabled so containers resolve svc.local.
@@ -299,6 +318,7 @@ func main() {
 		BindAddr:  cfg.raftAddr,
 		DataDir:   filepath.Join(cfg.dataDir, "raft"),
 		Bootstrap: cfg.bootstrap,
+		TLSCert:   &tlsCert,
 	})
 	dieOnErr(err, "create raft peer")
 	slog.Info("raft peer started", "node-id", cfg.nodeID, "raft-addr", cfg.raftAddr)
@@ -492,7 +512,7 @@ func main() {
 	// If joining an existing cluster, heartbeat the given node so the leader
 	// can add us as a Raft voter and register us in the cluster state.
 	if cfg.joinAddr != "" {
-		go heartbeatLoop(ctx, peer, tlsCert, ownCertDER, cfg.nodeID, cfg.grpcAddr, cfg.raftAddr, cfg.dataAddr, cfg.joinAddr, cfg.joinToken, meshPubKey, meshEndpoint)
+		go heartbeatLoop(ctx, peer, cfg.dataDir, tlsCert, ownCertDER, cfg.nodeID, cfg.grpcAddr, cfg.raftAddr, cfg.dataAddr, cfg.joinAddr, cfg.joinToken, cfg.joinPin, meshPubKey, meshEndpoint)
 	}
 
 	slog.Info("orchestrator running", "node-id", cfg.nodeID)
@@ -643,11 +663,17 @@ func (ns *nodeServer) Heartbeat(ctx context.Context, req *gen.HeartbeatRequest) 
 		}
 	}
 
-	return &gen.HeartbeatResponse{
+	resp := &gen.HeartbeatResponse{
 		LeaderId:      leaderID,
 		LeaderAddress: leaderGRPCAddr,
-		TlsCert:       ns.ownCertDER, // joining node pins this for future mTLS connections
-	}, nil
+		TlsCert:       ns.ownCertDER,
+	}
+	if ns.peer.IsLeader() {
+		resp.LeaderTlsCert = ns.ownCertDER
+	} else if n, ok := ns.peer.State().Nodes[leaderID]; ok {
+		resp.LeaderTlsCert = n.TLSCert
+	}
+	return resp, nil
 }
 
 // ForwardHTTP tunnels an HTTP request to a container bound on 127.0.0.1 on this node.
@@ -871,31 +897,46 @@ func registryRegisterLoop(ctx context.Context, peer *internraft.Peer, nodeID, re
 // heartbeatLoop sends periodic gRPC Heartbeats to the leader so the leader can
 // add this node as a Raft voter and track it in cluster state.
 //
-// The first heartbeat uses TOFU (no pinned server cert). The HeartbeatResponse
-// carries the leader's cert, which is pinned for all subsequent heartbeats.
+// The seed is verified before the join token is sent: by joinPin (from a
+// TOKEN@sha256:PIN join string), or by the pin this node recorded for that
+// address on an earlier run (known-seeds.json, like SSH known_hosts — the
+// Raft state is not usable here, since a restarted node has not replayed its
+// log until it reaches the leader). Only with neither is the first contact
+// trust-on-first-use, and a warning says so. After that, the leader's
+// certificate from each authenticated response is pinned — including across
+// redirects — and trusted on the Raft transport, so the leader can replicate
+// to this node.
 func heartbeatLoop(
 	ctx context.Context,
 	peer *internraft.Peer,
+	dataDir string,
 	ownCert tls.Certificate,
 	ownCertDER []byte,
-	nodeID, grpcAddr, raftAddr, dataIP, seedAddr, token, meshPubKey, meshEndpoint string,
+	nodeID, grpcAddr, raftAddr, dataIP, seedAddr, token, joinPin, meshPubKey, meshEndpoint string,
 ) {
-	knownLeaderAddr := seedAddr
-	var knownLeaderCert []byte // nil = TOFU until first successful heartbeat
+	known := loadKnownSeeds(dataDir)
+	target := heartbeatTarget{addr: seedAddr, pin: joinPin}
+	if target.pin == "" {
+		target.pin = known[seedAddr]
+	}
+	if target.pin == "" {
+		slog.Warn("joining without a certificate pin: the seed is trusted on first use; pass --join-token TOKEN@sha256:PIN to verify it",
+			"seed", seedAddr)
+	}
 
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
-
-	// Send an immediate first heartbeat without waiting for the ticker.
-	addr, cert := doHeartbeat(ctx, knownLeaderAddr, knownLeaderCert, ownCert, ownCertDER, nodeID, grpcAddr, raftAddr, dataIP, token, meshPubKey, meshEndpoint)
-	if addr != "" {
-		knownLeaderAddr = addr
-	}
-	if cert != nil {
-		knownLeaderCert = cert
-	}
-
 	for {
+		if next, responder, ok := doHeartbeat(ctx, target, ownCert, ownCertDER, nodeID, grpcAddr, raftAddr, dataIP, token, meshPubKey, meshEndpoint); ok {
+			if err := peer.TrustPeerCert(next.cert); err != nil {
+				slog.Warn("trust leader certificate for raft failed", "err", err)
+			}
+			if pin := tlsutil.CertPin(responder); len(responder) > 0 && known[target.addr] != pin {
+				known[target.addr] = pin
+				saveKnownSeeds(dataDir, known)
+			}
+			target = next
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -903,34 +944,61 @@ func heartbeatLoop(
 			if peer.IsLeader() {
 				return // we became leader; no need to heartbeat outward
 			}
-			addr, cert := doHeartbeat(ctx, knownLeaderAddr, knownLeaderCert, ownCert, ownCertDER, nodeID, grpcAddr, raftAddr, dataIP, token, meshPubKey, meshEndpoint)
-			if addr != "" {
-				knownLeaderAddr = addr
-				knownLeaderCert = nil // reset pin when following a redirect to a new leader
-			}
-			if cert != nil {
-				knownLeaderCert = cert
-			}
 		}
 	}
 }
 
-// doHeartbeat dials targetAddr and sends one Heartbeat RPC.
-// targetCertDER is the pinned server cert; nil means TOFU (skip verification).
-// Returns (newLeaderAddr, leaderCertDER) — both may be empty/nil on failure.
+// heartbeatTarget is where the next heartbeat goes and how its server is
+// verified: by exact certificate, else by pin, else not at all (TOFU).
+type heartbeatTarget struct {
+	addr string
+	cert []byte
+	pin  string
+}
+
+// knownSeedsFile maps node gRPC addresses to the certificate pin this node
+// last verified there.
+func knownSeedsFile(dataDir string) string { return filepath.Join(dataDir, "known-seeds.json") }
+
+func loadKnownSeeds(dataDir string) map[string]string {
+	known := map[string]string{}
+	if data, err := os.ReadFile(knownSeedsFile(dataDir)); err == nil {
+		if err := json.Unmarshal(data, &known); err != nil {
+			slog.Warn("ignoring unreadable known-seeds.json", "err", err)
+			known = map[string]string{}
+		}
+	}
+	return known
+}
+
+func saveKnownSeeds(dataDir string, known map[string]string) {
+	data, err := json.Marshal(known)
+	if err == nil {
+		err = os.WriteFile(knownSeedsFile(dataDir), data, 0o600)
+	}
+	if err != nil {
+		slog.Warn("could not save known-seeds.json", "err", err)
+	}
+}
+
+// doHeartbeat sends one Heartbeat to target. On success it returns the
+// leader to heartbeat next, with the leader certificate the (verified)
+// responder reported, and the responder's own certificate.
 func doHeartbeat(
 	ctx context.Context,
-	targetAddr string,
-	targetCertDER []byte,
+	target heartbeatTarget,
 	ownCert tls.Certificate,
 	ownCertDER []byte,
 	nodeID, grpcAddr, raftAddr, dataIP, token, meshPubKey, meshEndpoint string,
-) (newLeaderAddr string, leaderCert []byte) {
-	tlsCfg := tlsutil.ClientTLSConfig(ownCert, targetCertDER)
-	conn, err := grpc.NewClient(targetAddr, grpc.WithTransportCredentials(credentials.NewTLS(tlsCfg)))
+) (next heartbeatTarget, responder []byte, ok bool) {
+	tlsCfg := tlsutil.ClientTLSConfig(ownCert, target.cert)
+	if target.cert == nil && target.pin != "" {
+		tlsCfg = tlsutil.ClientTLSConfigPin(&ownCert, target.pin)
+	}
+	conn, err := grpc.NewClient(target.addr, grpc.WithTransportCredentials(credentials.NewTLS(tlsCfg)))
 	if err != nil {
-		slog.Warn("heartbeat dial failed", "target", targetAddr, "err", err)
-		return "", nil
+		slog.Warn("heartbeat dial failed", "target", target.addr, "err", err)
+		return heartbeatTarget{}, nil, false
 	}
 	defer conn.Close()
 
@@ -945,16 +1013,19 @@ func doHeartbeat(
 		MeshEndpoint: meshEndpoint,
 	})
 	if err != nil {
-		slog.Warn("heartbeat RPC failed", "target", targetAddr, "err", err)
-		return "", nil
+		slog.Warn("heartbeat RPC failed", "target", target.addr, "err", err)
+		return heartbeatTarget{}, nil, false
 	}
 
-	cert := resp.TlsCert
-	if resp.LeaderAddress != "" && resp.LeaderAddress != targetAddr {
-		slog.Info("leader redirect", "from", targetAddr, "to", resp.LeaderAddress)
-		return resp.LeaderAddress, cert
+	leaderCert := resp.LeaderTlsCert
+	if len(leaderCert) == 0 {
+		leaderCert = resp.TlsCert // an older responder: only right when it is the leader
 	}
-	return "", cert
+	if resp.LeaderAddress != "" && resp.LeaderAddress != target.addr {
+		slog.Info("leader redirect", "from", target.addr, "to", resp.LeaderAddress)
+		return heartbeatTarget{addr: resp.LeaderAddress, cert: leaderCert}, resp.TlsCert, true
+	}
+	return heartbeatTarget{addr: target.addr, cert: leaderCert}, resp.TlsCert, true
 }
 
 // stateReportLoop sends each local snapshot to every other node. Actual state
@@ -1045,7 +1116,6 @@ func resolveJoinToken(dataDir, flagToken string, bootstrap bool) string {
 		}
 	}
 	fmt.Printf("\n  *** Join token: %s ***\n", token)
-	fmt.Printf("  Joining nodes require: --join-token %s\n\n", token)
 	return token
 }
 
