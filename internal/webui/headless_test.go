@@ -103,3 +103,32 @@ func TestHeadlessServiceAPI(t *testing.T) {
 		}
 	}
 }
+
+// A client sending only workload_id (e.g. a console tab opened before name
+// binding) gets the same answer from preview as from save.
+func TestHeadlessPreviewAcceptsIDOnlyTarget(t *testing.T) {
+	s := newTestServer(t)
+	s.agent = agent.New(nil, agent.Config{NodeID: "n1"})
+	s.adminToken = "test-token"
+	resp, err := s.ctrl.SubmitContainer(context.Background(), &gen.SubmitContainerRequest{Spec: &gen.ContainerSpec{Name: "web", Image: "alpine"}})
+	if err != nil || !resp.Accepted {
+		t.Fatalf("submit: %v %v", resp, err)
+	}
+	body := `{"name":"web-alias","container_port":80,"target":{"workload_id":"` + resp.WorkloadId + `","selection":"group"}}`
+	w := call(t, s, "POST", "/api/headless-services/preview", body)
+	var preview struct {
+		Error      string             `json:"error"`
+		Resolution headlessResolution `json:"resolution"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &preview); err != nil || preview.Error != "" || preview.Resolution.TargetLabel != "web" {
+		t.Fatalf("preview: %s", w.Body)
+	}
+	if w := call(t, s, "POST", "/api/headless-services", body); w.Code != 200 {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	for _, hs := range s.peer.State().HeadlessServices {
+		if hs.Target.WorkloadName != "web" || hs.Target.WorkloadID != "" {
+			t.Fatalf("saved target %+v", hs.Target)
+		}
+	}
+}

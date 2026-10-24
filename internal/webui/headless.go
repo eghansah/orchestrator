@@ -174,12 +174,13 @@ func (s *Server) handlePreviewHeadless(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state := s.peer.State()
-	res := s.resolveHeadless(state, s.headlessInstances(state), req.Target.toTarget())
+	target := meshidx.BindByName(state, req.Target.toTarget()) // as saving does
+	res := s.resolveHeadless(state, s.headlessInstances(state), target)
 	out := map[string]any{"resolution": res}
 	if req.Name != "" {
 		out["connection"] = fmt.Sprintf("%s.mesh:%d", strings.ToLower(req.Name), req.ContainerPort)
 		if err := meshidx.ValidateHeadless(state, types.HeadlessService{ID: r.URL.Query().Get("id"), Name: req.Name,
-			ContainerPort: req.ContainerPort, Target: req.Target.toTarget()}); err != nil {
+			ContainerPort: req.ContainerPort, Target: target}); err != nil {
 			out["error"] = err.Error()
 		}
 	}

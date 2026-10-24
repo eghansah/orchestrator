@@ -9,7 +9,6 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/eghansah/orchestrator/internal/meshidx"
-	internraft "github.com/eghansah/orchestrator/internal/raft"
 	"github.com/eghansah/orchestrator/pkg/types"
 )
 
@@ -37,7 +36,7 @@ func (s *Server) ApplyHeadlessService(hs types.HeadlessService) (types.HeadlessS
 	}
 	hs.Name = strings.TrimSpace(hs.Name)
 	hs.UpdatedAt = now
-	hs.Target = bindByName(state, hs.Target)
+	hs.Target = meshidx.BindByName(state, hs.Target)
 	if err := meshidx.ValidateHeadless(state, hs); err != nil {
 		code := codes.InvalidArgument
 		if strings.Contains(err.Error(), "already used") || strings.Contains(err.Error(), "collides") {
@@ -65,19 +64,6 @@ func (s *Server) RemoveHeadlessService(id string) error {
 	return nil
 }
 
-// bindByName converts an ID-bound target into a kind+name binding while its
-// workload still exists. Name-bound targets are returned unchanged.
-func bindByName(state internraft.ClusterState, t types.HeadlessTarget) types.HeadlessTarget {
-	if t.WorkloadName != "" {
-		t.WorkloadID = ""
-		return t
-	}
-	if wl, ok := state.Workloads[t.WorkloadID]; ok && wl.GroupName == "" {
-		t.WorkloadKind, t.WorkloadName, t.WorkloadID = wl.Kind, wl.Name(), ""
-	}
-	return t
-}
-
 // MigrateHeadlessTargets rewrites aliases saved with the legacy workload-ID
 // binding to bind by kind and name. It runs on the leader and is idempotent;
 // an alias whose workload is already gone keeps its ID binding (and stays
@@ -93,7 +79,7 @@ func (s *Server) MigrateHeadlessTargets() {
 		if hs.Target.WorkloadName != "" {
 			continue
 		}
-		bound := bindByName(state, hs.Target)
+		bound := meshidx.BindByName(state, hs.Target)
 		if bound.WorkloadName == "" {
 			continue
 		}
