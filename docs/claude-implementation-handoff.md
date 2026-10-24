@@ -15,13 +15,13 @@ code before editing: this handoff describes the working tree reviewed on
 | 2. Propagate FSM rejections | done | `e404605` |
 | 3. Immutable state snapshots | done | `6baf501` |
 | 4. Deterministic cron pruning | done | `1bac125` |
-| 5. Workload recovery | designed, awaiting review — [`hardening-designs.md`](hardening-designs.md) §A | — |
+| 5. Workload recovery | done — [`hardening-designs.md`](hardening-designs.md) §A, seven steps | `2fe47ac`…`be9af59` |
 | 6. Replica reconciliation | done | `e6c4c57` |
-| 7. Cron recovery | designed, awaiting review — §B | — |
-| 8. Raft/CLI transport security | designed, awaiting review — §C | — |
+| 7. Cron recovery | done (agent journal live-verified) — §B | `ecb8333` |
+| 8. Raft/CLI transport security | done (live-verified on two local nodes) — §C; needs a full-cluster restart to deploy | `ab94b19` |
 | 9. Bounded cron output | done (live-verified) | `1456347` |
 | 10. Per-arch embedded images | done (arm64 ingressd image not buildable on the dev host) | `772d4dd` |
-| 11. CI + doc refresh | done; the webui→control consolidation is deferred until 5/7/8 land, as this task requires | `6310daf` |
+| 11. CI + doc refresh | done; the webui→control consolidation it deferred until 5/7/8 land is still to do (they have landed) | `6310daf` |
 
 Still needs a live environment: cross-node cluster behavior (join, failover,
 mesh traffic) after Task 1's join changes; `make release` with an arm64 Docker
