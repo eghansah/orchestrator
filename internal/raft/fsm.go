@@ -354,6 +354,9 @@ func (f *fsm) Apply(l *raft.Log) any {
 			return err
 		}
 		if wl, ok := f.state.Workloads[payload.WorkloadID]; ok {
+			if wl.Phase == types.PhaseRemoving {
+				return fmt.Errorf("workload %s is being removed", wl.ID)
+			}
 			wl.NodeID = payload.NodeID
 			wl.Phase = types.PhaseScheduled
 			f.state.Workloads[payload.WorkloadID] = wl

@@ -71,6 +71,8 @@ func (r *Reconciler) reconcile(ctx context.Context) {
 		switch wl.Phase {
 		case types.PhasePending, types.PhaseFailed:
 			r.tryPlace(ctx, wl, siblingNodes(state, wl))
+		case types.PhaseScheduled:
+			r.checkScheduled(ctx, wl, state, actual)
 		case types.PhaseRunning:
 			r.checkRunning(wl, actual)
 		}
@@ -204,6 +206,7 @@ func (r *Reconciler) tryPlace(ctx context.Context, wl types.Workload, excluded m
 
 	wl.NodeID = nodeID
 	wl.Phase = types.PhaseScheduled
+	wl.ScheduledAt = time.Now()
 	if err := r.ctrl.peer.ApplyWorkload(wl); err != nil {
 		slog.Warn("reconciler: apply scheduled failed", "workload", wl.ID, "err", err)
 		return
@@ -300,6 +303,63 @@ func replicaChild(parent types.Workload, index int, groupName string) types.Work
 		child.Stack = &spec
 	}
 	return child
+}
+
+// checkScheduled resolves a workload left in PhaseScheduled, which happens
+// when a leader dies between committing the assignment and completing the
+// PlaceWorkload RPC. Once no placement is in flight here and one reconcile
+// interval has passed, a fresh report showing it healthy on its node marks
+// it Running; otherwise it is placed again on the same node, which is
+// idempotent. While that node is not healthy the workload stays put: it may
+// be running there, and moving it is the fencing policy's decision.
+func (r *Reconciler) checkScheduled(ctx context.Context, wl types.Workload, state internraft.ClusterState, actual map[string]types.ActualWorkloadState) {
+	if r.ctrl.placementInFlight(wl.ID) || time.Since(wl.ScheduledAt) < reconcileInterval {
+		return
+	}
+	if observedHealthy(wl, actual) {
+		wl.Phase = types.PhaseRunning
+		wl.PlacedAt = time.Now()
+		if err := r.ctrl.peer.ApplyWorkload(wl); err != nil {
+			slog.Warn("reconciler: apply running failed", "workload", wl.ID, "err", err)
+			return
+		}
+		slog.Info("reconciler: scheduled workload found running on its node", "workload", wl.ID, "node", wl.NodeID)
+		return
+	}
+	if n, ok := state.Nodes[wl.NodeID]; !ok || n.Status != types.NodeHealthy {
+		slog.Warn("reconciler: scheduled workload's node is not healthy; leaving it assigned",
+			"workload", wl.ID, "node", wl.NodeID)
+		return
+	}
+	slog.Info("reconciler: re-placing workload stranded in scheduled", "workload", wl.ID, "node", wl.NodeID)
+	r.tryPlace(ctx, wl, siblingNodes(state, wl))
+}
+
+// observedHealthy reports whether a fresh report from wl's node, taken after
+// it was scheduled, shows it running: a running container, or a stack with
+// at least one service and none unhealthy. Reports without state fall back
+// to presence.
+func observedHealthy(wl types.Workload, actual map[string]types.ActualWorkloadState) bool {
+	nodeState, ok := actual[wl.NodeID]
+	if !ok || time.Since(nodeState.ReportedAt) > 2*time.Minute ||
+		nodeState.ReportedAt.Before(wl.ScheduledAt.Truncate(time.Second)) {
+		return false
+	}
+	switch wl.Kind {
+	case types.KindContainer:
+		for _, c := range nodeState.Containers {
+			if c.WorkloadID == wl.ID && c.ComposeProject == "" {
+				return c.State == types.StateRunning || c.State == ""
+			}
+		}
+	case types.KindStack:
+		for _, s := range nodeState.Stacks {
+			if s.WorkloadID == wl.ID {
+				return len(s.Services) > 0 && len(unhealthyServices(wl, s)) == 0
+			}
+		}
+	}
+	return false
 }
 
 func (r *Reconciler) checkRunning(wl types.Workload, actual map[string]types.ActualWorkloadState) {

@@ -168,6 +168,7 @@ type Workload struct {
 	Phase           WorkloadPhase
 	NodeID          string // empty = unscheduled
 	CreatedAt       time.Time
+	ScheduledAt     time.Time        // when the workload last entered PhaseScheduled
 	PlacedAt        time.Time        // last successful placement; actual-state reports older than this are ignored
 	PortAllocations []PortAllocation // auto-assigned host ports (containers only)
 	GroupName       string           // non-empty on replica instances; equals the parent workload name
