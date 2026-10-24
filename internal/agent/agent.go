@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -96,21 +98,13 @@ func (a *Agent) poll(ctx context.Context) error {
 		return fmt.Errorf("list containers: %w", err)
 	}
 
-	a.mu.RLock()
-	localWorkloads := make(map[string]types.Workload, len(a.workloads))
-	for k, v := range a.workloads {
-		localWorkloads[k] = v
-	}
-	a.mu.RUnlock()
-
 	var stacks []types.ActualStack
-	for id, wl := range localWorkloads {
-		if wl.Kind != types.KindStack || wl.Stack == nil {
-			continue
-		}
-		svcs, err := a.nc.ComposePS(ctx, wl.Stack.Name)
+	owned := a.ownedStacks(containers)
+	for _, id := range slices.Sorted(maps.Keys(owned)) {
+		name := owned[id]
+		svcs, err := a.nc.ComposePS(ctx, name)
 		if err != nil {
-			slog.Warn("compose ps failed", "stack", wl.Stack.Name, "err", err)
+			slog.Warn("compose ps failed", "stack", name, "err", err)
 			continue
 		}
 		for i := range svcs {
@@ -118,7 +112,7 @@ func (a *Agent) poll(ctx context.Context) error {
 		}
 		stacks = append(stacks, types.ActualStack{
 			WorkloadID: id,
-			Name:       wl.Stack.Name,
+			Name:       name,
 			Services:   svcs,
 		})
 	}
@@ -153,6 +147,37 @@ func (a *Agent) poll(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// ownedStacks returns the stacks this node reports, as workload ID → stack
+// name. Ownership is the union of placements cached in memory, stacks
+// assigned to this node in the local Raft state, and compose projects found
+// on runtime containers carrying the orchestrator workload label. The latter
+// two survive an agent restart, so a surviving stack keeps being reported
+// without waiting for the leader. This is the only ownership lookup, so a
+// worker-side assignment cache can replace the Raft read here.
+func (a *Agent) ownedStacks(containers []types.ActualContainer) map[string]string {
+	owned := make(map[string]string)
+	for _, c := range containers {
+		if c.ComposeProject != "" && c.WorkloadID != "" {
+			owned[c.WorkloadID] = c.ComposeProject
+		}
+	}
+	if a.peer != nil {
+		for id, wl := range a.peer.State().Workloads {
+			if wl.NodeID == a.id && wl.Kind == types.KindStack && wl.Stack != nil {
+				owned[id] = wl.Stack.Name
+			}
+		}
+	}
+	a.mu.RLock()
+	for id, wl := range a.workloads {
+		if wl.Kind == types.KindStack && wl.Stack != nil {
+			owned[id] = wl.Stack.Name
+		}
+	}
+	a.mu.RUnlock()
+	return owned
 }
 
 // ContainerLogs returns the last tail lines of logs for the named container.
