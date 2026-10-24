@@ -255,6 +255,7 @@ type ContainerSpec struct {
 	Replicas         int32                  `protobuf:"varint,10,opt,name=replicas,proto3" json:"replicas,omitempty"`                                                                                                // desired replica count; 0/1 = single instance
 	InsecureRegistry bool                   `protobuf:"varint,11,opt,name=insecure_registry,json=insecureRegistry,proto3" json:"insecure_registry,omitempty"`                                                        // pass --insecure-registry to nerdctl (plain-HTTP or self-signed registries)
 	ConfigRefs       map[string]string      `protobuf:"bytes,12,rep,name=config_refs,json=configRefs,proto3" json:"config_refs,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // env_var_name → config_name; resolved at placement (plaintext, no OpenBao)
+	RestartPolicy    string                 `protobuf:"bytes,13,opt,name=restart_policy,json=restartPolicy,proto3" json:"restart_policy,omitempty"`                                                                  // always (default when empty) | on-failure | never; enforced by the reconciler
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -371,6 +372,13 @@ func (x *ContainerSpec) GetConfigRefs() map[string]string {
 		return x.ConfigRefs
 	}
 	return nil
+}
+
+func (x *ContainerSpec) GetRestartPolicy() string {
+	if x != nil {
+		return x.RestartPolicy
+	}
+	return ""
 }
 
 type ComposeStackSpec struct {
@@ -2331,7 +2339,7 @@ var File_types_proto protoreflect.FileDescriptor
 
 const file_types_proto_rawDesc = "" +
 	"\n" +
-	"\vtypes.proto\x12\forchestrator\"\xc8\x05\n" +
+	"\vtypes.proto\x12\forchestrator\"\xef\x05\n" +
 	"\rContainerSpec\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05image\x18\x02 \x01(\tR\x05image\x12\x18\n" +
@@ -2347,7 +2355,8 @@ const file_types_proto_rawDesc = "" +
 	" \x01(\x05R\breplicas\x12+\n" +
 	"\x11insecure_registry\x18\v \x01(\bR\x10insecureRegistry\x12L\n" +
 	"\vconfig_refs\x18\f \x03(\v2+.orchestrator.ContainerSpec.ConfigRefsEntryR\n" +
-	"configRefs\x1a9\n" +
+	"configRefs\x12%\n" +
+	"\x0erestart_policy\x18\r \x01(\tR\rrestartPolicy\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a=\n" +

@@ -158,6 +158,7 @@ export interface RunRequest {
 	volumes?: Volume[];
 	config_refs?: Record<string, string>;
 	secret_refs?: Record<string, string>;
+	restart_policy?: "always" | "on-failure" | "never";
 }
 
 export interface StackRequest {

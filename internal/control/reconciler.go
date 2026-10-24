@@ -74,7 +74,9 @@ func (r *Reconciler) reconcile(ctx context.Context) {
 		case types.PhaseScheduled:
 			r.checkScheduled(ctx, wl, state, actual)
 		case types.PhaseRunning:
-			r.checkRunning(wl, actual)
+			r.checkRunning(ctx, wl, state, actual)
+		case types.PhaseStopped:
+			r.checkStopped(wl, actual)
 		}
 	}
 }
@@ -347,10 +349,8 @@ func observedHealthy(wl types.Workload, actual map[string]types.ActualWorkloadSt
 	}
 	switch wl.Kind {
 	case types.KindContainer:
-		for _, c := range nodeState.Containers {
-			if c.WorkloadID == wl.ID && c.ComposeProject == "" {
-				return c.State == types.StateRunning || c.State == ""
-			}
+		if c, found := reportedContainer(wl, nodeState); found {
+			return c.State == types.StateRunning || c.State == ""
 		}
 	case types.KindStack:
 		for _, s := range nodeState.Stacks {
@@ -362,7 +362,7 @@ func observedHealthy(wl types.Workload, actual map[string]types.ActualWorkloadSt
 	return false
 }
 
-func (r *Reconciler) checkRunning(wl types.Workload, actual map[string]types.ActualWorkloadState) {
+func (r *Reconciler) checkRunning(ctx context.Context, wl types.Workload, state internraft.ClusterState, actual map[string]types.ActualWorkloadState) {
 	nodeState, ok := actual[wl.NodeID]
 	if !ok {
 		return // no report from this node yet — assume still running
@@ -374,41 +374,84 @@ func (r *Reconciler) checkRunning(wl types.Workload, actual map[string]types.Act
 		return // taken before the last placement; it cannot show its result
 	}
 
-	found := false
-	var unhealthy []string
 	switch wl.Kind {
 	case types.KindContainer:
-		for _, c := range nodeState.Containers {
-			if c.WorkloadID == wl.ID {
-				found = true
-				break
-			}
+		if wl.Container == nil {
+			return
+		}
+		c, found := reportedContainer(wl, nodeState)
+		switch {
+		case !found:
+			r.markAbsent(wl)
+		case c.State == types.StateExited && wl.Container.RestartPolicy.RestartsAfter(c.ExitCode):
+			slog.Info("reconciler: container exited; restarting in place per restart policy",
+				"workload", wl.ID, "node", wl.NodeID, "exit_code", c.ExitCode, "policy", wl.Container.RestartPolicy.Effective())
+			r.tryPlace(ctx, wl, siblingNodes(state, wl))
+		case c.State == types.StateExited:
+			slog.Info("reconciler: container exited; stopping workload per restart policy",
+				"workload", wl.ID, "node", wl.NodeID, "exit_code", c.ExitCode, "policy", wl.Container.RestartPolicy.Effective())
+			wl.Phase = types.PhaseStopped
+			_ = r.ctrl.peer.ApplyWorkload(wl)
+		case c.State == "created":
+			// Created but never started (e.g. the agent died mid-run).
+			r.tryPlace(ctx, wl, siblingNodes(state, wl))
 		}
 	case types.KindStack:
-		for _, s := range nodeState.Stacks {
-			if s.WorkloadID == wl.ID {
-				found = true
-				unhealthy = unhealthyServices(wl, s)
+		var st *types.ActualStack
+		for i := range nodeState.Stacks {
+			if nodeState.Stacks[i].WorkloadID == wl.ID {
+				st = &nodeState.Stacks[i]
 				break
 			}
 		}
+		if st == nil {
+			r.markAbsent(wl)
+			return
+		}
+		if unhealthy := unhealthyServices(wl, *st); len(unhealthy) > 0 {
+			// `compose up -d` on the same node recreates missing services and
+			// restarts exited ones in place.
+			slog.Warn("reconciler: stack services not running; re-placing in place",
+				"workload", wl.ID, "node", wl.NodeID, "services", unhealthy)
+			r.tryPlace(ctx, wl, siblingNodes(state, wl))
+		}
 	}
+}
 
-	switch {
-	case !found:
-		slog.Warn("reconciler: running workload absent from actual state; marking failed",
-			"workload", wl.ID, "node", wl.NodeID)
-	case len(unhealthy) > 0:
-		// Re-placement runs `compose up -d` on the same node, which recreates
-		// missing services and restarts exited ones in place.
-		slog.Warn("reconciler: stack services not running; marking failed for re-placement",
-			"workload", wl.ID, "node", wl.NodeID, "services", unhealthy)
-	default:
-		return
-	}
+// markAbsent marks a running workload missing from its node's report failed;
+// the next cycle re-places it.
+func (r *Reconciler) markAbsent(wl types.Workload) {
+	slog.Warn("reconciler: running workload absent from actual state; marking failed",
+		"workload", wl.ID, "node", wl.NodeID)
 	wl.Phase = types.PhaseFailed
 	_ = r.ctrl.peer.ApplyWorkload(wl)
-	// Next reconcile cycle will re-place it.
+}
+
+// reportedContainer returns wl's standalone container from a node report.
+func reportedContainer(wl types.Workload, nodeState types.ActualWorkloadState) (types.ActualContainer, bool) {
+	for _, c := range nodeState.Containers {
+		if c.WorkloadID == wl.ID && c.ComposeProject == "" {
+			return c, true
+		}
+	}
+	return types.ActualContainer{}, false
+}
+
+// checkStopped returns a stopped container workload to Running when a fresh
+// report shows its container running again (e.g. started from the console).
+func (r *Reconciler) checkStopped(wl types.Workload, actual map[string]types.ActualWorkloadState) {
+	if wl.Kind != types.KindContainer {
+		return
+	}
+	nodeState, ok := actual[wl.NodeID]
+	if !ok || time.Since(nodeState.ReportedAt) > 2*time.Minute {
+		return
+	}
+	if c, found := reportedContainer(wl, nodeState); found && c.State == types.StateRunning {
+		wl.Phase = types.PhaseRunning
+		wl.PlacedAt = time.Now()
+		_ = r.ctrl.peer.ApplyWorkload(wl)
+	}
 }
 
 // unhealthyServices returns the services declared by wl's compose file that

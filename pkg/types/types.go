@@ -63,6 +63,47 @@ type ContainerSpec struct {
 	ConfigRefs       map[string]string `yaml:"config_refs,omitempty"`       // env_var_name → config_name; resolved at placement (plaintext, no OpenBao)
 	Replicas         int               `yaml:"replicas,omitempty"`          // desired replica count; 0 or 1 = single instance
 	InsecureRegistry bool              `yaml:"insecure_registry,omitempty"` // pass --insecure-registry to nerdctl (plain-HTTP or self-signed registries)
+	RestartPolicy    RestartPolicy     `yaml:"restart_policy,omitempty"`    // what the reconciler does when the container exits; "" = always
+}
+
+// RestartPolicy says what the reconciler does when a container exits. It is
+// enforced by the reconciler, not nerdctl's restart monitor, so it behaves
+// the same on every node.
+type RestartPolicy string
+
+const (
+	RestartAlways    RestartPolicy = "always"     // restart in place whatever the exit code (the default)
+	RestartOnFailure RestartPolicy = "on-failure" // restart on a non-zero exit; a clean exit stops the workload
+	RestartNever     RestartPolicy = "never"      // any exit stops the workload
+)
+
+// Effective returns the policy with "" resolved to the default.
+func (p RestartPolicy) Effective() RestartPolicy {
+	if p == "" {
+		return RestartAlways
+	}
+	return p
+}
+
+// Validate rejects anything but "", always, on-failure and never.
+func (p RestartPolicy) Validate() error {
+	switch p {
+	case "", RestartAlways, RestartOnFailure, RestartNever:
+		return nil
+	}
+	return fmt.Errorf("unknown restart policy %q; valid: always|on-failure|never", p)
+}
+
+// RestartsAfter reports whether a container that exited with exitCode is
+// restarted under p.
+func (p RestartPolicy) RestartsAfter(exitCode int) bool {
+	switch p.Effective() {
+	case RestartOnFailure:
+		return exitCode != 0
+	case RestartNever:
+		return false
+	}
+	return true
 }
 
 type ComposeStackSpec struct {

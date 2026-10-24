@@ -90,12 +90,8 @@ func TestStackWithVanishedServiceIsHealedInPlace(t *testing.T) {
 		t.Fatalf("pre-placement report changed phase to %v", got)
 	}
 
-	// web vanishes: marked failed, then re-placed on n0.
+	// web vanishes: re-placed on n0 in the same cycle.
 	report(time.Now().Add(time.Second), svc("migrate", types.StateExited, 0))
-	c.rec.reconcile(context.Background())
-	if got := c.peer.State().Workloads["s1"].Phase; got != types.PhaseFailed {
-		t.Fatalf("phase with web missing = %v, want failed", got)
-	}
 	before := len(node.placements())
 	c.rec.reconcile(context.Background())
 	if got := c.peer.State().Workloads["s1"]; got.Phase != types.PhaseRunning || got.NodeID != "n0" {

@@ -19,6 +19,7 @@ message ContainerSpec {
   int32  replicas    = 10; // desired replica count; 0/1 = single instance
   bool   insecure_registry = 11; // pass --insecure-registry to nerdctl (plain-HTTP or self-signed registries)
   map<string, string> config_refs = 12; // env_var_name → config_name; resolved at placement (plaintext, no OpenBao)
+  string restart_policy = 13; // always (default when empty) | on-failure | never; enforced by the reconciler
 }
 
 message ComposeStackSpec {
