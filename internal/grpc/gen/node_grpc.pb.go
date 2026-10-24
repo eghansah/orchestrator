@@ -24,6 +24,7 @@ const (
 	NodeService_PlaceWorkload_FullMethodName     = "/orchestrator.NodeService/PlaceWorkload"
 	NodeService_RemoveWorkload_FullMethodName    = "/orchestrator.NodeService/RemoveWorkload"
 	NodeService_ExecuteCronFiring_FullMethodName = "/orchestrator.NodeService/ExecuteCronFiring"
+	NodeService_GetCronFiring_FullMethodName     = "/orchestrator.NodeService/GetCronFiring"
 	NodeService_ForwardHTTP_FullMethodName       = "/orchestrator.NodeService/ForwardHTTP"
 	NodeService_ForwardTCP_FullMethodName        = "/orchestrator.NodeService/ForwardTCP"
 )
@@ -50,6 +51,11 @@ type NodeServiceClient interface {
 	// out. Unlike PlaceWorkload, this is a one-shot call with no separate
 	// removal step and no long-running lifecycle tracked in agent state.
 	ExecuteCronFiring(ctx context.Context, in *ExecuteCronFiringRequest, opts ...grpc.CallOption) (*ExecuteCronFiringResponse, error)
+	// GetCronFiring reports what this node's execution journal knows about a
+	// firing, so a new leader can recover a firing claimed or started under a
+	// previous one without running it twice. ExecuteCronFiring for a firing ID
+	// the journal already knows attaches to that run instead of starting one.
+	GetCronFiring(ctx context.Context, in *GetCronFiringRequest, opts ...grpc.CallOption) (*GetCronFiringResponse, error)
 	// ForwardHTTP tunnels an HTTP request to a container on this node.
 	// Used by the ingress proxy on a remote node to reach a locally-bound container.
 	ForwardHTTP(ctx context.Context, in *ForwardHTTPRequest, opts ...grpc.CallOption) (*ForwardHTTPResponse, error)
@@ -116,6 +122,16 @@ func (c *nodeServiceClient) ExecuteCronFiring(ctx context.Context, in *ExecuteCr
 	return out, nil
 }
 
+func (c *nodeServiceClient) GetCronFiring(ctx context.Context, in *GetCronFiringRequest, opts ...grpc.CallOption) (*GetCronFiringResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetCronFiringResponse)
+	err := c.cc.Invoke(ctx, NodeService_GetCronFiring_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *nodeServiceClient) ForwardHTTP(ctx context.Context, in *ForwardHTTPRequest, opts ...grpc.CallOption) (*ForwardHTTPResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ForwardHTTPResponse)
@@ -161,6 +177,11 @@ type NodeServiceServer interface {
 	// out. Unlike PlaceWorkload, this is a one-shot call with no separate
 	// removal step and no long-running lifecycle tracked in agent state.
 	ExecuteCronFiring(context.Context, *ExecuteCronFiringRequest) (*ExecuteCronFiringResponse, error)
+	// GetCronFiring reports what this node's execution journal knows about a
+	// firing, so a new leader can recover a firing claimed or started under a
+	// previous one without running it twice. ExecuteCronFiring for a firing ID
+	// the journal already knows attaches to that run instead of starting one.
+	GetCronFiring(context.Context, *GetCronFiringRequest) (*GetCronFiringResponse, error)
 	// ForwardHTTP tunnels an HTTP request to a container on this node.
 	// Used by the ingress proxy on a remote node to reach a locally-bound container.
 	ForwardHTTP(context.Context, *ForwardHTTPRequest) (*ForwardHTTPResponse, error)
@@ -191,6 +212,9 @@ func (UnimplementedNodeServiceServer) RemoveWorkload(context.Context, *RemoveWor
 }
 func (UnimplementedNodeServiceServer) ExecuteCronFiring(context.Context, *ExecuteCronFiringRequest) (*ExecuteCronFiringResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ExecuteCronFiring not implemented")
+}
+func (UnimplementedNodeServiceServer) GetCronFiring(context.Context, *GetCronFiringRequest) (*GetCronFiringResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetCronFiring not implemented")
 }
 func (UnimplementedNodeServiceServer) ForwardHTTP(context.Context, *ForwardHTTPRequest) (*ForwardHTTPResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ForwardHTTP not implemented")
@@ -309,6 +333,24 @@ func _NodeService_ExecuteCronFiring_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _NodeService_GetCronFiring_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetCronFiringRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeServiceServer).GetCronFiring(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeService_GetCronFiring_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeServiceServer).GetCronFiring(ctx, req.(*GetCronFiringRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _NodeService_ForwardHTTP_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ForwardHTTPRequest)
 	if err := dec(in); err != nil {
@@ -360,6 +402,10 @@ var NodeService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ExecuteCronFiring",
 			Handler:    _NodeService_ExecuteCronFiring_Handler,
+		},
+		{
+			MethodName: "GetCronFiring",
+			Handler:    _NodeService_GetCronFiring_Handler,
 		},
 		{
 			MethodName: "ForwardHTTP",

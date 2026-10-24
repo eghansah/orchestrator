@@ -25,6 +25,36 @@ type fakeNode struct {
 	placed     []string
 	removed    []string
 	failRemove bool
+
+	cron     map[string]*gen.GetCronFiringResponse // GetCronFiring answers; absent = unknown
+	executed []string                              // ExecuteCronFiring firing IDs
+}
+
+func (n *fakeNode) GetCronFiring(_ context.Context, req *gen.GetCronFiringRequest) (*gen.GetCronFiringResponse, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if res, ok := n.cron[req.FiringId]; ok {
+		return res, nil
+	}
+	return &gen.GetCronFiringResponse{State: gen.CronFiringRunState_CRON_RUN_UNKNOWN}, nil
+}
+
+// ExecuteCronFiring returns the journaled result when one is set, and
+// otherwise succeeds with exit code 0.
+func (n *fakeNode) ExecuteCronFiring(_ context.Context, req *gen.ExecuteCronFiringRequest) (*gen.ExecuteCronFiringResponse, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.executed = append(n.executed, req.FiringId)
+	if res, ok := n.cron[req.FiringId]; ok && res.Result != nil {
+		return res.Result, nil
+	}
+	return &gen.ExecuteCronFiringResponse{Accepted: true}, nil
+}
+
+func (n *fakeNode) executions() []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return append([]string(nil), n.executed...)
 }
 
 func (n *fakeNode) PlaceWorkload(_ context.Context, req *gen.PlaceWorkloadRequest) (*gen.PlaceWorkloadResponse, error) {

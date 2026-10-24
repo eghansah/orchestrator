@@ -21,6 +21,58 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type CronFiringRunState int32
+
+const (
+	CronFiringRunState_CRON_RUN_UNKNOWN     CronFiringRunState = 0 // no journal entry: this node never started it
+	CronFiringRunState_CRON_RUN_RUNNING     CronFiringRunState = 1 // started and still running here
+	CronFiringRunState_CRON_RUN_FINISHED    CronFiringRunState = 2 // finished; result holds the outcome
+	CronFiringRunState_CRON_RUN_INTERRUPTED CronFiringRunState = 3 // started, but the agent restarted before it finished: outcome unknown
+)
+
+// Enum value maps for CronFiringRunState.
+var (
+	CronFiringRunState_name = map[int32]string{
+		0: "CRON_RUN_UNKNOWN",
+		1: "CRON_RUN_RUNNING",
+		2: "CRON_RUN_FINISHED",
+		3: "CRON_RUN_INTERRUPTED",
+	}
+	CronFiringRunState_value = map[string]int32{
+		"CRON_RUN_UNKNOWN":     0,
+		"CRON_RUN_RUNNING":     1,
+		"CRON_RUN_FINISHED":    2,
+		"CRON_RUN_INTERRUPTED": 3,
+	}
+)
+
+func (x CronFiringRunState) Enum() *CronFiringRunState {
+	p := new(CronFiringRunState)
+	*p = x
+	return p
+}
+
+func (x CronFiringRunState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (CronFiringRunState) Descriptor() protoreflect.EnumDescriptor {
+	return file_node_proto_enumTypes[0].Descriptor()
+}
+
+func (CronFiringRunState) Type() protoreflect.EnumType {
+	return &file_node_proto_enumTypes[0]
+}
+
+func (x CronFiringRunState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use CronFiringRunState.Descriptor instead.
+func (CronFiringRunState) EnumDescriptor() ([]byte, []int) {
+	return file_node_proto_rawDescGZIP(), []int{0}
+}
+
 type HttpHeader struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -747,6 +799,102 @@ func (x *ExecuteCronFiringResponse) GetOutputTail() string {
 	return ""
 }
 
+type GetCronFiringRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	FiringId      string                 `protobuf:"bytes,1,opt,name=firing_id,json=firingId,proto3" json:"firing_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetCronFiringRequest) Reset() {
+	*x = GetCronFiringRequest{}
+	mi := &file_node_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetCronFiringRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetCronFiringRequest) ProtoMessage() {}
+
+func (x *GetCronFiringRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_node_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetCronFiringRequest.ProtoReflect.Descriptor instead.
+func (*GetCronFiringRequest) Descriptor() ([]byte, []int) {
+	return file_node_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *GetCronFiringRequest) GetFiringId() string {
+	if x != nil {
+		return x.FiringId
+	}
+	return ""
+}
+
+type GetCronFiringResponse struct {
+	state         protoimpl.MessageState     `protogen:"open.v1"`
+	State         CronFiringRunState         `protobuf:"varint,1,opt,name=state,proto3,enum=orchestrator.CronFiringRunState" json:"state,omitempty"`
+	Result        *ExecuteCronFiringResponse `protobuf:"bytes,2,opt,name=result,proto3" json:"result,omitempty"` // set when state is FINISHED
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetCronFiringResponse) Reset() {
+	*x = GetCronFiringResponse{}
+	mi := &file_node_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetCronFiringResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetCronFiringResponse) ProtoMessage() {}
+
+func (x *GetCronFiringResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_node_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetCronFiringResponse.ProtoReflect.Descriptor instead.
+func (*GetCronFiringResponse) Descriptor() ([]byte, []int) {
+	return file_node_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *GetCronFiringResponse) GetState() CronFiringRunState {
+	if x != nil {
+		return x.State
+	}
+	return CronFiringRunState_CRON_RUN_UNKNOWN
+}
+
+func (x *GetCronFiringResponse) GetResult() *ExecuteCronFiringResponse {
+	if x != nil {
+		return x.Result
+	}
+	return nil
+}
+
 type ForwardTCPRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Payload:
@@ -760,7 +908,7 @@ type ForwardTCPRequest struct {
 
 func (x *ForwardTCPRequest) Reset() {
 	*x = ForwardTCPRequest{}
-	mi := &file_node_proto_msgTypes[11]
+	mi := &file_node_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -772,7 +920,7 @@ func (x *ForwardTCPRequest) String() string {
 func (*ForwardTCPRequest) ProtoMessage() {}
 
 func (x *ForwardTCPRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_node_proto_msgTypes[11]
+	mi := &file_node_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -785,7 +933,7 @@ func (x *ForwardTCPRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForwardTCPRequest.ProtoReflect.Descriptor instead.
 func (*ForwardTCPRequest) Descriptor() ([]byte, []int) {
-	return file_node_proto_rawDescGZIP(), []int{11}
+	return file_node_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ForwardTCPRequest) GetPayload() isForwardTCPRequest_Payload {
@@ -838,7 +986,7 @@ type ForwardTCPChunk struct {
 
 func (x *ForwardTCPChunk) Reset() {
 	*x = ForwardTCPChunk{}
-	mi := &file_node_proto_msgTypes[12]
+	mi := &file_node_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -850,7 +998,7 @@ func (x *ForwardTCPChunk) String() string {
 func (*ForwardTCPChunk) ProtoMessage() {}
 
 func (x *ForwardTCPChunk) ProtoReflect() protoreflect.Message {
-	mi := &file_node_proto_msgTypes[12]
+	mi := &file_node_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -863,7 +1011,7 @@ func (x *ForwardTCPChunk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForwardTCPChunk.ProtoReflect.Descriptor instead.
 func (*ForwardTCPChunk) Descriptor() ([]byte, []int) {
-	return file_node_proto_rawDescGZIP(), []int{12}
+	return file_node_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ForwardTCPChunk) GetData() []byte {
@@ -937,19 +1085,30 @@ const file_node_proto_rawDesc = "" +
 	"\vduration_ms\x18\x05 \x01(\x03R\n" +
 	"durationMs\x12\x1f\n" +
 	"\voutput_tail\x18\x06 \x01(\tR\n" +
-	"outputTail\"]\n" +
+	"outputTail\"3\n" +
+	"\x14GetCronFiringRequest\x12\x1b\n" +
+	"\tfiring_id\x18\x01 \x01(\tR\bfiringId\"\x90\x01\n" +
+	"\x15GetCronFiringResponse\x126\n" +
+	"\x05state\x18\x01 \x01(\x0e2 .orchestrator.CronFiringRunStateR\x05state\x12?\n" +
+	"\x06result\x18\x02 \x01(\v2'.orchestrator.ExecuteCronFiringResponseR\x06result\"]\n" +
 	"\x11ForwardTCPRequest\x12'\n" +
 	"\x0eallocated_port\x18\x01 \x01(\rH\x00R\rallocatedPort\x12\x14\n" +
 	"\x04data\x18\x02 \x01(\fH\x00R\x04dataB\t\n" +
 	"\apayload\"%\n" +
 	"\x0fForwardTCPChunk\x12\x12\n" +
-	"\x04data\x18\x01 \x01(\fR\x04data2\xf2\x04\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data*q\n" +
+	"\x12CronFiringRunState\x12\x14\n" +
+	"\x10CRON_RUN_UNKNOWN\x10\x00\x12\x14\n" +
+	"\x10CRON_RUN_RUNNING\x10\x01\x12\x15\n" +
+	"\x11CRON_RUN_FINISHED\x10\x02\x12\x18\n" +
+	"\x14CRON_RUN_INTERRUPTED\x10\x032\xcc\x05\n" +
 	"\vNodeService\x12L\n" +
 	"\tHeartbeat\x12\x1e.orchestrator.HeartbeatRequest\x1a\x1f.orchestrator.HeartbeatResponse\x12R\n" +
 	"\vReportState\x12 .orchestrator.ReportStateRequest\x1a!.orchestrator.ReportStateResponse\x12X\n" +
 	"\rPlaceWorkload\x12\".orchestrator.PlaceWorkloadRequest\x1a#.orchestrator.PlaceWorkloadResponse\x12[\n" +
 	"\x0eRemoveWorkload\x12#.orchestrator.RemoveWorkloadRequest\x1a$.orchestrator.RemoveWorkloadResponse\x12d\n" +
-	"\x11ExecuteCronFiring\x12&.orchestrator.ExecuteCronFiringRequest\x1a'.orchestrator.ExecuteCronFiringResponse\x12R\n" +
+	"\x11ExecuteCronFiring\x12&.orchestrator.ExecuteCronFiringRequest\x1a'.orchestrator.ExecuteCronFiringResponse\x12X\n" +
+	"\rGetCronFiring\x12\".orchestrator.GetCronFiringRequest\x1a#.orchestrator.GetCronFiringResponse\x12R\n" +
 	"\vForwardHTTP\x12 .orchestrator.ForwardHTTPRequest\x1a!.orchestrator.ForwardHTTPResponse\x12P\n" +
 	"\n" +
 	"ForwardTCP\x12\x1f.orchestrator.ForwardTCPRequest\x1a\x1d.orchestrator.ForwardTCPChunk(\x010\x01B4Z2github.com/eghansah/orchestrator/internal/grpc/genb\x06proto3"
@@ -966,52 +1125,60 @@ func file_node_proto_rawDescGZIP() []byte {
 	return file_node_proto_rawDescData
 }
 
-var file_node_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_node_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_node_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_node_proto_goTypes = []any{
-	(*HttpHeader)(nil),                // 0: orchestrator.HttpHeader
-	(*ForwardHTTPRequest)(nil),        // 1: orchestrator.ForwardHTTPRequest
-	(*ForwardHTTPResponse)(nil),       // 2: orchestrator.ForwardHTTPResponse
-	(*HeartbeatRequest)(nil),          // 3: orchestrator.HeartbeatRequest
-	(*HeartbeatResponse)(nil),         // 4: orchestrator.HeartbeatResponse
-	(*ReportStateRequest)(nil),        // 5: orchestrator.ReportStateRequest
-	(*ReportStateResponse)(nil),       // 6: orchestrator.ReportStateResponse
-	(*PlaceWorkloadRequest)(nil),      // 7: orchestrator.PlaceWorkloadRequest
-	(*PlaceWorkloadResponse)(nil),     // 8: orchestrator.PlaceWorkloadResponse
-	(*ExecuteCronFiringRequest)(nil),  // 9: orchestrator.ExecuteCronFiringRequest
-	(*ExecuteCronFiringResponse)(nil), // 10: orchestrator.ExecuteCronFiringResponse
-	(*ForwardTCPRequest)(nil),         // 11: orchestrator.ForwardTCPRequest
-	(*ForwardTCPChunk)(nil),           // 12: orchestrator.ForwardTCPChunk
-	(*NodeResources)(nil),             // 13: orchestrator.NodeResources
-	(*ActualWorkloadState)(nil),       // 14: orchestrator.ActualWorkloadState
-	(*Workload)(nil),                  // 15: orchestrator.Workload
-	(*RemoveWorkloadRequest)(nil),     // 16: orchestrator.RemoveWorkloadRequest
-	(*RemoveWorkloadResponse)(nil),    // 17: orchestrator.RemoveWorkloadResponse
+	(CronFiringRunState)(0),           // 0: orchestrator.CronFiringRunState
+	(*HttpHeader)(nil),                // 1: orchestrator.HttpHeader
+	(*ForwardHTTPRequest)(nil),        // 2: orchestrator.ForwardHTTPRequest
+	(*ForwardHTTPResponse)(nil),       // 3: orchestrator.ForwardHTTPResponse
+	(*HeartbeatRequest)(nil),          // 4: orchestrator.HeartbeatRequest
+	(*HeartbeatResponse)(nil),         // 5: orchestrator.HeartbeatResponse
+	(*ReportStateRequest)(nil),        // 6: orchestrator.ReportStateRequest
+	(*ReportStateResponse)(nil),       // 7: orchestrator.ReportStateResponse
+	(*PlaceWorkloadRequest)(nil),      // 8: orchestrator.PlaceWorkloadRequest
+	(*PlaceWorkloadResponse)(nil),     // 9: orchestrator.PlaceWorkloadResponse
+	(*ExecuteCronFiringRequest)(nil),  // 10: orchestrator.ExecuteCronFiringRequest
+	(*ExecuteCronFiringResponse)(nil), // 11: orchestrator.ExecuteCronFiringResponse
+	(*GetCronFiringRequest)(nil),      // 12: orchestrator.GetCronFiringRequest
+	(*GetCronFiringResponse)(nil),     // 13: orchestrator.GetCronFiringResponse
+	(*ForwardTCPRequest)(nil),         // 14: orchestrator.ForwardTCPRequest
+	(*ForwardTCPChunk)(nil),           // 15: orchestrator.ForwardTCPChunk
+	(*NodeResources)(nil),             // 16: orchestrator.NodeResources
+	(*ActualWorkloadState)(nil),       // 17: orchestrator.ActualWorkloadState
+	(*Workload)(nil),                  // 18: orchestrator.Workload
+	(*RemoveWorkloadRequest)(nil),     // 19: orchestrator.RemoveWorkloadRequest
+	(*RemoveWorkloadResponse)(nil),    // 20: orchestrator.RemoveWorkloadResponse
 }
 var file_node_proto_depIdxs = []int32{
-	0,  // 0: orchestrator.ForwardHTTPRequest.headers:type_name -> orchestrator.HttpHeader
-	0,  // 1: orchestrator.ForwardHTTPResponse.headers:type_name -> orchestrator.HttpHeader
-	13, // 2: orchestrator.HeartbeatRequest.resources:type_name -> orchestrator.NodeResources
-	14, // 3: orchestrator.ReportStateRequest.state:type_name -> orchestrator.ActualWorkloadState
-	15, // 4: orchestrator.PlaceWorkloadRequest.workload:type_name -> orchestrator.Workload
-	3,  // 5: orchestrator.NodeService.Heartbeat:input_type -> orchestrator.HeartbeatRequest
-	5,  // 6: orchestrator.NodeService.ReportState:input_type -> orchestrator.ReportStateRequest
-	7,  // 7: orchestrator.NodeService.PlaceWorkload:input_type -> orchestrator.PlaceWorkloadRequest
-	16, // 8: orchestrator.NodeService.RemoveWorkload:input_type -> orchestrator.RemoveWorkloadRequest
-	9,  // 9: orchestrator.NodeService.ExecuteCronFiring:input_type -> orchestrator.ExecuteCronFiringRequest
-	1,  // 10: orchestrator.NodeService.ForwardHTTP:input_type -> orchestrator.ForwardHTTPRequest
-	11, // 11: orchestrator.NodeService.ForwardTCP:input_type -> orchestrator.ForwardTCPRequest
-	4,  // 12: orchestrator.NodeService.Heartbeat:output_type -> orchestrator.HeartbeatResponse
-	6,  // 13: orchestrator.NodeService.ReportState:output_type -> orchestrator.ReportStateResponse
-	8,  // 14: orchestrator.NodeService.PlaceWorkload:output_type -> orchestrator.PlaceWorkloadResponse
-	17, // 15: orchestrator.NodeService.RemoveWorkload:output_type -> orchestrator.RemoveWorkloadResponse
-	10, // 16: orchestrator.NodeService.ExecuteCronFiring:output_type -> orchestrator.ExecuteCronFiringResponse
-	2,  // 17: orchestrator.NodeService.ForwardHTTP:output_type -> orchestrator.ForwardHTTPResponse
-	12, // 18: orchestrator.NodeService.ForwardTCP:output_type -> orchestrator.ForwardTCPChunk
-	12, // [12:19] is the sub-list for method output_type
-	5,  // [5:12] is the sub-list for method input_type
-	5,  // [5:5] is the sub-list for extension type_name
-	5,  // [5:5] is the sub-list for extension extendee
-	0,  // [0:5] is the sub-list for field type_name
+	1,  // 0: orchestrator.ForwardHTTPRequest.headers:type_name -> orchestrator.HttpHeader
+	1,  // 1: orchestrator.ForwardHTTPResponse.headers:type_name -> orchestrator.HttpHeader
+	16, // 2: orchestrator.HeartbeatRequest.resources:type_name -> orchestrator.NodeResources
+	17, // 3: orchestrator.ReportStateRequest.state:type_name -> orchestrator.ActualWorkloadState
+	18, // 4: orchestrator.PlaceWorkloadRequest.workload:type_name -> orchestrator.Workload
+	0,  // 5: orchestrator.GetCronFiringResponse.state:type_name -> orchestrator.CronFiringRunState
+	11, // 6: orchestrator.GetCronFiringResponse.result:type_name -> orchestrator.ExecuteCronFiringResponse
+	4,  // 7: orchestrator.NodeService.Heartbeat:input_type -> orchestrator.HeartbeatRequest
+	6,  // 8: orchestrator.NodeService.ReportState:input_type -> orchestrator.ReportStateRequest
+	8,  // 9: orchestrator.NodeService.PlaceWorkload:input_type -> orchestrator.PlaceWorkloadRequest
+	19, // 10: orchestrator.NodeService.RemoveWorkload:input_type -> orchestrator.RemoveWorkloadRequest
+	10, // 11: orchestrator.NodeService.ExecuteCronFiring:input_type -> orchestrator.ExecuteCronFiringRequest
+	12, // 12: orchestrator.NodeService.GetCronFiring:input_type -> orchestrator.GetCronFiringRequest
+	2,  // 13: orchestrator.NodeService.ForwardHTTP:input_type -> orchestrator.ForwardHTTPRequest
+	14, // 14: orchestrator.NodeService.ForwardTCP:input_type -> orchestrator.ForwardTCPRequest
+	5,  // 15: orchestrator.NodeService.Heartbeat:output_type -> orchestrator.HeartbeatResponse
+	7,  // 16: orchestrator.NodeService.ReportState:output_type -> orchestrator.ReportStateResponse
+	9,  // 17: orchestrator.NodeService.PlaceWorkload:output_type -> orchestrator.PlaceWorkloadResponse
+	20, // 18: orchestrator.NodeService.RemoveWorkload:output_type -> orchestrator.RemoveWorkloadResponse
+	11, // 19: orchestrator.NodeService.ExecuteCronFiring:output_type -> orchestrator.ExecuteCronFiringResponse
+	13, // 20: orchestrator.NodeService.GetCronFiring:output_type -> orchestrator.GetCronFiringResponse
+	3,  // 21: orchestrator.NodeService.ForwardHTTP:output_type -> orchestrator.ForwardHTTPResponse
+	15, // 22: orchestrator.NodeService.ForwardTCP:output_type -> orchestrator.ForwardTCPChunk
+	15, // [15:23] is the sub-list for method output_type
+	7,  // [7:15] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_node_proto_init() }
@@ -1020,7 +1187,7 @@ func file_node_proto_init() {
 		return
 	}
 	file_types_proto_init()
-	file_node_proto_msgTypes[11].OneofWrappers = []any{
+	file_node_proto_msgTypes[13].OneofWrappers = []any{
 		(*ForwardTCPRequest_AllocatedPort)(nil),
 		(*ForwardTCPRequest_Data)(nil),
 	}
@@ -1029,13 +1196,14 @@ func file_node_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_node_proto_rawDesc), len(file_node_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   13,
+			NumEnums:      1,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_node_proto_goTypes,
 		DependencyIndexes: file_node_proto_depIdxs,
+		EnumInfos:         file_node_proto_enumTypes,
 		MessageInfos:      file_node_proto_msgTypes,
 	}.Build()
 	File_node_proto = out.File

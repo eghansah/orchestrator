@@ -183,6 +183,14 @@ complete attempt 2.
 same total order as history pruning, so the cap holds when attempts share a
 timestamp.
 
+**Implemented 2026-10-24.** Beyond the above: a journal entry that says
+"started" with no run attached (agent restarted mid-run) is reported as a
+fourth state, `interrupted`, and handled like the unreachable case. A node
+refuses to start a firing its local Raft state already shows as terminal,
+which narrows the deposed-leader dispatch race. The FSM forces new claims to
+`Claimed`, and terminal-status checks make the attempt-number fence
+redundant, since each attempt has its own firing ID.
+
 **Guarantees, stated precisely.** A committed claim plus the agent journal means
 the orchestrator *starts* a given firing at most once per attempt. External
 effects are exactly-once only for at-most-once jobs whose outcome was

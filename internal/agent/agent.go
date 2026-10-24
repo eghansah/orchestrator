@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -58,6 +59,12 @@ type Agent struct {
 	placeLocks keyedMutex
 
 	meshStatus func() *meshd.Status // nil when the mesh is disabled
+
+	// Cron execution journal and in-progress runs (see cron.go).
+	cronDir  string // <data-dir>/cron; empty disables the journal
+	cronMu   sync.Mutex
+	cronRuns map[string]*cronRun
+	runCron  cronRunner
 }
 
 // SetMeshStatus installs the provider of this node's mesh diagnostics,
@@ -71,7 +78,7 @@ func New(nc *nerdctl.Client, cfg Config) *Agent {
 	if interval == 0 {
 		interval = defaultPollInterval
 	}
-	return &Agent{
+	a := &Agent{
 		id:           cfg.NodeID,
 		nc:           nc,
 		peer:         cfg.Peer,
@@ -80,6 +87,11 @@ func New(nc *nerdctl.Client, cfg Config) *Agent {
 		workloads:    make(map[string]types.Workload),
 		stateUpdates: cfg.StateUpdates,
 	}
+	if nc != nil {
+		a.cronDir = filepath.Join(nc.DataDir(), "cron")
+		a.runCron = nc.RunCronJob
+	}
+	return a
 }
 
 // Run starts the polling loop. It blocks until ctx is cancelled.
@@ -145,6 +157,8 @@ func (a *Agent) poll(ctx context.Context) error {
 	a.mu.Lock()
 	a.states[a.id] = newState
 	a.mu.Unlock()
+
+	a.pruneCronJournal()
 
 	if a.stateUpdates != nil {
 		select {
@@ -346,40 +360,6 @@ func (a *Agent) PlaceWorkload(ctx context.Context, req *gen.PlaceWorkloadRequest
 	a.mu.Unlock()
 
 	return &gen.PlaceWorkloadResponse{Accepted: true}, nil
-}
-
-// ExecuteCronFiring runs one cron job firing to completion and blocks until
-// it finishes or times out. Unlike PlaceWorkload, this is a one-shot call —
-// no lifecycle is tracked in a.workloads, since the container removes
-// itself (--rm) and there is no later RemoveWorkload call for it.
-func (a *Agent) ExecuteCronFiring(ctx context.Context, req *gen.ExecuteCronFiringRequest) (*gen.ExecuteCronFiringResponse, error) {
-	if req.Image == "" {
-		return nil, status.Error(codes.InvalidArgument, "image is required")
-	}
-	timeout := time.Duration(req.TimeoutSeconds) * time.Second
-	if timeout <= 0 {
-		timeout = 5 * time.Minute // defensive fallback; the leader always sets this from job.Timeout, which CreateCronJob validates as >0
-	}
-
-	var registryCABundle string
-	if a.peer != nil {
-		registryCABundle = types.RegistryTrustBundle(a.peer.State().TrustedCAs)
-	}
-
-	exitCode, outputTail, durationMS, timedOut, err := a.nc.RunCronJob(
-		ctx, req.FiringId, req.Image, req.Command, req.Env, req.Networks,
-		req.InsecureRegistry, registryCABundle, timeout,
-	)
-	if err != nil {
-		return &gen.ExecuteCronFiringResponse{Accepted: false, Reason: err.Error()}, nil
-	}
-	return &gen.ExecuteCronFiringResponse{
-		Accepted:   true,
-		ExitCode:   exitCode,
-		TimedOut:   timedOut,
-		DurationMs: durationMS,
-		OutputTail: outputTail,
-	}, nil
 }
 
 func (a *Agent) RemoveWorkload(ctx context.Context, req *gen.RemoveWorkloadRequest) (*gen.RemoveWorkloadResponse, error) {

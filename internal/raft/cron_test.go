@@ -138,3 +138,26 @@ func TestCronJobNameUniqueness(t *testing.T) {
 		t.Fatalf("expected update of same job to succeed, got: %v", res)
 	}
 }
+
+// Terminal firings are final, and Running only follows Claimed.
+func TestCronFiringTransitionsAreFenced(t *testing.T) {
+	f := newFSM()
+	if res := applyCmd(t, f, cmdClaimCronFiring, types.CronFiring{ID: "f1", JobID: "j1", ScheduledAt: time.Now()}); res != nil {
+		t.Fatal(res)
+	}
+	if res := applyCmd(t, f, cmdApplyCronFiringResult, types.CronFiring{ID: "f1", Status: types.FiringRunning}); res == nil {
+		t.Error("non-terminal result accepted")
+	}
+	if res := applyCmd(t, f, cmdApplyCronFiringResult, types.CronFiring{ID: "f1", Status: types.FiringSucceeded, OutputTail: "first"}); res != nil {
+		t.Fatal(res)
+	}
+	if res := applyCmd(t, f, cmdApplyCronFiringResult, types.CronFiring{ID: "f1", Status: types.FiringFailed, OutputTail: "late"}); res == nil {
+		t.Error("late result overwrote a terminal firing")
+	}
+	if res := applyCmd(t, f, cmdMarkCronFiringRunning, types.CronFiring{ID: "f1", StartedAt: time.Now()}); res == nil {
+		t.Error("terminal firing moved back to running")
+	}
+	if fr := f.State().CronFirings["f1"]; fr.Status != types.FiringSucceeded || fr.OutputTail != "first" {
+		t.Fatalf("firing = %v %q, want the first result kept", fr.Status, fr.OutputTail)
+	}
+}
