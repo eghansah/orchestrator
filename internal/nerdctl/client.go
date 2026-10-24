@@ -50,6 +50,9 @@ func isSpecDescriptor(yaml string) bool {
 const (
 	workloadIDLabel  = "orchestrator.workload-id"
 	lastCommandLabel = "orchestrator.last-command"
+	// specHashLabel records types.SpecHash of the placement that created a
+	// container, so placing the same spec again reuses it (see RunContainer).
+	specHashLabel = "orchestrator.spec-hash"
 	defaultNamespace = "orchestrator"
 
 	// ComposeProjectLabel is the standard label nerdctl compose sets on every
@@ -624,7 +627,13 @@ func (c *Client) materializeRegistryCA(hosts []string, pemBundle string) (string
 // RunContainer starts a detached container from the given spec, tagged with workloadID.
 // portAllocations maps container ports to auto-assigned host ports, always bound on
 // 127.0.0.1 so containers are only reachable via the ingress proxy.
-func (c *Client) RunContainer(ctx context.Context, workloadID string, spec types.ContainerSpec, portAllocations []types.PortAllocation, registryCABundle string, resolvedSecretFiles []types.ResolvedSecretFile) error {
+//
+// Placement is idempotent per specHash (types.SpecHash, computed by the
+// leader): an existing container of the same workload created with the same
+// hash is kept — left alone when running, started in place when stopped —
+// and anything else under the name is replaced. An empty specHash (an older
+// leader) always replaces.
+func (c *Client) RunContainer(ctx context.Context, workloadID, specHash string, spec types.ContainerSpec, portAllocations []types.PortAllocation, registryCABundle string, resolvedSecretFiles []types.ResolvedSecretFile) error {
 	c.opMu.RLock()
 	defer c.opMu.RUnlock()
 	if err := validateName(spec.Name); err != nil {
@@ -632,6 +641,10 @@ func (c *Client) RunContainer(ctx context.Context, workloadID string, spec types
 	}
 	meshNet, dnsIP, dnsPort, err := c.containerNetwork()
 	if err != nil {
+		return err
+	}
+
+	if reused, err := c.reuseContainer(ctx, workloadID, specHash, spec.Name, resolvedSecretFiles); reused || err != nil {
 		return err
 	}
 
@@ -688,6 +701,9 @@ func (c *Client) RunContainer(ctx context.Context, workloadID string, spec types
 	imageIdx := len(args) - 1 - len(spec.Command)
 	cmdLabel := truncateForLabel(lastCommandLabel, shellQuoteJoin(redactedArgv))
 	labelArgs := []string{"--label", fmt.Sprintf("%s=%s", lastCommandLabel, cmdLabel)}
+	if specHash != "" {
+		labelArgs = append(labelArgs, "--label", specHashLabel+"="+specHash)
+	}
 	args = append(args[:imageIdx:imageIdx], append(labelArgs, args[imageIdx:]...)...)
 
 	_, err = c.exec(ctx, insecure, hostsDir, args...)
@@ -776,6 +792,35 @@ func (c *Client) StopContainer(ctx context.Context, name string) error {
 	}
 	_, err := c.run(ctx, "stop", "--", name)
 	return err
+}
+
+// reuseContainer reports whether name already holds workloadID's container
+// created with specHash, starting it if it is stopped. Staged secret files
+// are rewritten before a start, since tmpfs may have been cleared by a
+// reboot, but never under a running container whose bind mounts use them.
+// Any inspect failure (including "not found") means not reusable.
+func (c *Client) reuseContainer(ctx context.Context, workloadID, specHash, name string, resolvedSecretFiles []types.ResolvedSecretFile) (bool, error) {
+	if specHash == "" {
+		return false, nil
+	}
+	existing, err := c.InspectContainer(ctx, name)
+	if err != nil {
+		return false, nil
+	}
+	labels := existing.Config.Labels
+	if labels[workloadIDLabel] != workloadID || labels[specHashLabel] != specHash {
+		return false, nil
+	}
+	if existing.State.Running {
+		return true, nil
+	}
+	root := filepath.Join(secretsRuntimeRoot(), name)
+	if err := stageSecretFiles(root, resolvedSecretFiles, func(types.ResolvedSecretFile) string { return "" }); err != nil {
+		return true, fmt.Errorf("stage secret files: %w", err)
+	}
+	slog.Info("nerdctl: starting existing container with unchanged spec", "name", name)
+	_, err = c.run(ctx, "start", "--", name)
+	return true, err
 }
 
 func (c *Client) StartContainer(ctx context.Context, name string) error {

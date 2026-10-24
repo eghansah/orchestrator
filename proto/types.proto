@@ -183,6 +183,7 @@ message Workload {
   repeated string resolved_env = 10; // stack env-secrets resolved to KEY=VALUE; leader→agent only, never Raft-persisted
                                       // (fixes a pre-existing gap: ComposeStackSpec.ResolvedEnv never had a proto field,
                                       // so stack env-secrets never reached the target node's ComposeUp)
+  string spec_hash = 11; // types.SpecHash of the committed workload; leader→agent placement only
 }
 
 enum WorkloadPhase {

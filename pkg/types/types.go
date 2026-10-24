@@ -176,6 +176,10 @@ type Workload struct {
 	// ComposeSecretMount entries, populated at placement time. Present only
 	// on the leader→agent placement RPC payload; never Raft-persisted.
 	ResolvedSecretFiles []ResolvedSecretFile
+
+	// SpecHash is SpecHash(w) of the committed workload, set by the leader
+	// on the placement payload only; never Raft-persisted.
+	SpecHash string `json:"-"`
 }
 
 // ReplicaCount is the desired number of instances: Replicas when above one,

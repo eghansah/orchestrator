@@ -224,6 +224,7 @@ func (s *Server) scheduleAndPlace(ctx context.Context, wl types.Workload) (*gen.
 		_ = s.peer.ApplyWorkload(wl)
 		return &gen.SubmitResponse{Accepted: false, Reason: "resolve secrets: " + err.Error()}, nil
 	}
+	placed.SpecHash = types.SpecHash(wl)
 
 	if err := s.placeOnNode(ctx, nodeAddr, nodeCert, placed); err != nil {
 		// Mark failed in Raft — the agent never ran it.

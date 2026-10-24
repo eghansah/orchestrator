@@ -13,6 +13,7 @@ func WorkloadToProto(w Workload) *gen.Workload {
 		NodeId:    w.NodeID,
 		CreatedAt: w.CreatedAt.Unix(),
 		GroupName: w.GroupName,
+		SpecHash:  w.SpecHash,
 	}
 	if w.Container != nil {
 		pw.Spec = &gen.Workload_Container{Container: ContainerSpecToProto(*w.Container)}
@@ -47,6 +48,7 @@ func WorkloadFromProto(pw *gen.Workload) Workload {
 		NodeID:    pw.NodeId,
 		CreatedAt: time.Unix(pw.CreatedAt, 0),
 		GroupName: pw.GroupName,
+		SpecHash:  pw.SpecHash,
 	}
 	switch s := pw.Spec.(type) {
 	case *gen.Workload_Container:

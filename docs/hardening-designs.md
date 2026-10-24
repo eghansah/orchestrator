@@ -120,7 +120,7 @@ failure.
 ### Rollout order
 
 (1) teardown recoverability ✅ (2026-10-24), (2) stack self-heal via observed status ✅ (2026-10-24),
-(3) durable identity on the agent ✅ (2026-10-24), (4) spec-hash idempotent placement,
+(3) durable identity on the agent ✅ (2026-10-24), (4) spec-hash idempotent placement ✅ (2026-10-24),
 (5) `Scheduled` reconciliation, (6) restart policy, (7) fencing knobs.
 
 ---
