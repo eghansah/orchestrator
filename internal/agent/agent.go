@@ -51,6 +51,12 @@ type Agent struct {
 
 	stateUpdates chan<- types.ActualWorkloadState
 
+	// placeLocks serializes placement and removal per workload ID. A deposed
+	// leader's late PlaceWorkload can overlap the new leader's retry; run one
+	// after the other, the second finds the first's container and, with the
+	// same spec hash, leaves it alone.
+	placeLocks keyedMutex
+
 	meshStatus func() *meshd.Status // nil when the mesh is disabled
 }
 
@@ -307,6 +313,8 @@ func (a *Agent) PlaceWorkload(ctx context.Context, req *gen.PlaceWorkloadRequest
 		return nil, status.Error(codes.InvalidArgument, "workload is required")
 	}
 	wl := types.WorkloadFromProto(req.Workload)
+	unlock := a.placeLocks.lock(wl.ID)
+	defer unlock()
 
 	var registryCABundle string
 	if a.peer != nil {
@@ -379,6 +387,9 @@ func (a *Agent) RemoveWorkload(ctx context.Context, req *gen.RemoveWorkloadReque
 		return nil, status.Error(codes.InvalidArgument, "workload_id is required")
 	}
 
+	unlock := a.placeLocks.lock(req.WorkloadId)
+	defer unlock()
+
 	// The map is only a cache: it is lost when the agent restarts while the
 	// runtime workload survives, so it supplies names when present but
 	// removal always goes through the idempotent, label-based paths. A retry
@@ -407,4 +418,40 @@ func (a *Agent) RemoveWorkload(ctx context.Context, req *gen.RemoveWorkloadReque
 	delete(a.workloads, req.WorkloadId)
 	a.mu.Unlock()
 	return &gen.RemoveWorkloadResponse{Accepted: true}, nil
+}
+
+// keyedMutex is a set of mutexes keyed by string, each freed once unused.
+type keyedMutex struct {
+	mu    sync.Mutex
+	locks map[string]*keyedLock
+}
+
+type keyedLock struct {
+	sync.Mutex
+	refs int
+}
+
+// lock acquires key's mutex and returns the function that releases it.
+func (k *keyedMutex) lock(key string) (unlock func()) {
+	k.mu.Lock()
+	if k.locks == nil {
+		k.locks = make(map[string]*keyedLock)
+	}
+	l := k.locks[key]
+	if l == nil {
+		l = &keyedLock{}
+		k.locks[key] = l
+	}
+	l.refs++
+	k.mu.Unlock()
+
+	l.Lock()
+	return func() {
+		l.Unlock()
+		k.mu.Lock()
+		if l.refs--; l.refs == 0 {
+			delete(k.locks, key)
+		}
+		k.mu.Unlock()
+	}
 }

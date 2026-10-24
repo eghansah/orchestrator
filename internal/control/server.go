@@ -48,6 +48,12 @@ type Server struct {
 	// exist, and pre-upgrade followers would not apply the same rule.
 	submitMu sync.Mutex
 
+	// placing holds the IDs of workloads with a PlaceWorkload RPC in flight
+	// from this leader, so the reconciler does not re-place a workload whose
+	// placement is merely slow (e.g. pulling an image).
+	placingMu sync.Mutex
+	placing   map[string]bool
+
 	// cronScheduler is set post-construction via SetCronScheduler once both
 	// Server and CronScheduler exist (CronScheduler's constructor needs the
 	// Server itself, so it can't be a New() parameter without a circular
@@ -195,6 +201,7 @@ func (s *Server) scheduleAndPlace(ctx context.Context, wl types.Workload) (*gen.
 
 	wl.NodeID = nodeID
 	wl.Phase = types.PhaseScheduled
+	wl.ScheduledAt = time.Now()
 	err = s.peer.ApplyWorkload(wl)
 	s.submitMu.Unlock()
 	if err != nil {
@@ -638,7 +645,26 @@ func (s *Server) dialNode(addr string, serverCertDER []byte) (*grpc.ClientConn, 
 	return grpc.NewClient(addr, grpc.WithTransportCredentials(credentials.NewTLS(tlsCfg)))
 }
 
+// placementInFlight reports whether this leader is placing workloadID.
+func (s *Server) placementInFlight(workloadID string) bool {
+	s.placingMu.Lock()
+	defer s.placingMu.Unlock()
+	return s.placing[workloadID]
+}
+
 func (s *Server) placeOnNode(ctx context.Context, addr string, certDER []byte, wl types.Workload) error {
+	s.placingMu.Lock()
+	if s.placing == nil {
+		s.placing = make(map[string]bool)
+	}
+	s.placing[wl.ID] = true
+	s.placingMu.Unlock()
+	defer func() {
+		s.placingMu.Lock()
+		delete(s.placing, wl.ID)
+		s.placingMu.Unlock()
+	}()
+
 	conn, err := s.dialNode(addr, certDER)
 	if err != nil {
 		return fmt.Errorf("dial %s: %w", addr, err)
