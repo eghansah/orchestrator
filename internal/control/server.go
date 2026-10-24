@@ -475,33 +475,67 @@ func (s *Server) RemoveWorkload(ctx context.Context, req *gen.RemoveWorkloadRequ
 		return &gen.RemoveWorkloadResponse{Accepted: true}, nil // idempotent
 	}
 
-	// A parent removal must also remove all replica children. Keep the Raft
-	// records until every runtime cleanup has succeeded so retries remain safe.
+	if err := s.removeWorkloads(ctx, removalTargets(state, wl)); err != nil {
+		return &gen.RemoveWorkloadResponse{Accepted: false, Reason: err.Error() + " (the workload is marked removing; the reconciler retries the teardown)"}, nil
+	}
+	return &gen.RemoveWorkloadResponse{Accepted: true}, nil
+}
+
+// removalTargets returns wl followed by, for a replica parent, its children.
+// The parent comes first so it is marked removing before the reconciler
+// could recreate a torn-down child, and its record is dropped last.
+func removalTargets(state internraft.ClusterState, wl types.Workload) []types.Workload {
 	targets := []types.Workload{wl}
 	if isReplicaParent(wl) {
 		for _, child := range replicaChildren(state, wl) {
 			targets = append(targets, child)
 		}
 	}
-	for _, target := range targets {
-		if target.NodeID == "" {
+	return targets
+}
+
+// removeWorkloads marks every target PhaseRemoving, then tears each one down
+// on its node and drops its record. A record stays (still removing) until its
+// teardown succeeds, so a failure is retried by the reconciler rather than
+// leaving runtime objects nothing tracks. A target whose node has left the
+// cluster has no reachable runtime and is dropped without teardown.
+func (s *Server) removeWorkloads(ctx context.Context, targets []types.Workload) error {
+	for i, t := range targets {
+		if t.Phase == types.PhaseRemoving {
 			continue
 		}
-		n, nOK := state.Nodes[target.NodeID]
-		if !nOK {
-			return &gen.RemoveWorkloadResponse{Accepted: false, Reason: fmt.Sprintf("workload node %q is unavailable", target.NodeID)}, nil
+		t.Phase = types.PhaseRemoving
+		if err := s.peer.ApplyWorkload(t); err != nil {
+			return fmt.Errorf("mark %s removing: %w", t.ID, err)
 		}
-		if err := s.removeFromNode(ctx, n.Address, n.TLSCert, target); err != nil {
-			return &gen.RemoveWorkloadResponse{Accepted: false, Reason: err.Error()}, nil
+		targets[i] = t
+	}
+	state := s.peer.State()
+	var firstErr error
+	// Reverse order: children before their parent.
+	for i := len(targets) - 1; i >= 0; i-- {
+		t := targets[i]
+		if t.NodeID != "" {
+			n, ok := state.Nodes[t.NodeID]
+			if ok {
+				if err := s.removeFromNode(ctx, n.Address, n.TLSCert, t); err != nil {
+					if firstErr == nil {
+						firstErr = fmt.Errorf("remove %s from node %s: %w", t.ID, t.NodeID, err)
+					}
+					continue
+				}
+			} else {
+				slog.Warn("control: dropping removed workload whose node left the cluster", "workload", t.ID, "node", t.NodeID)
+			}
+		}
+		if i == 0 && firstErr != nil {
+			break // keep the parent while any child remains
+		}
+		if err := s.peer.RemoveWorkload(t.ID); err != nil && firstErr == nil {
+			firstErr = fmt.Errorf("remove %s from raft: %w", t.ID, err)
 		}
 	}
-
-	for _, target := range targets {
-		if err := s.peer.RemoveWorkload(target.ID); err != nil {
-			return nil, raftStatus(err, "remove from raft: %v", err)
-		}
-	}
-	return &gen.RemoveWorkloadResponse{Accepted: true}, nil
+	return firstErr
 }
 
 // ── Queries ───────────────────────────────────────────────────────────────────

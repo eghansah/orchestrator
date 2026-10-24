@@ -35,7 +35,7 @@ export interface PortAllocation {
 export interface WorkloadInfo {
   id: string;
   node_id: string;
-  phase: "pending" | "scheduled" | "running" | "stopped" | "failed";
+  phase: "pending" | "scheduled" | "running" | "stopped" | "failed" | "removing";
   kind: "container" | "stack";
   name: string;
   created_at: number; // unix seconds

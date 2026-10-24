@@ -205,6 +205,8 @@ func fmtPhase(p gen.WorkloadPhase) string {
 		return "stopped"
 	case gen.WorkloadPhase_FAILED:
 		return "failed"
+	case gen.WorkloadPhase_REMOVING:
+		return "removing"
 	default:
 		return "unknown"
 	}

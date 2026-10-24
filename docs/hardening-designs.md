@@ -6,7 +6,19 @@ changes a protocol or a recovery guarantee, so it is written down and reviewed
 before it is implemented. Decisions that need the maintainer are marked
 **Decision**, each with a recommendation.
 
-Status: **designed, awaiting review.** Nothing here is implemented yet.
+Status: **decisions made 2026-10-24; implementation in progress** (rollout
+order per section). Decisions, all as recommended:
+
+- §A restart policy: reconciler-enforced `RestartPolicy`, default `always`.
+- §A fencing: operator-only by default; `--node-dead-after` opt-in (off);
+  workloads with volumes need `relocatable: true`; replicas exempt.
+- §B at-most-once + `unknown`: mark `Failed` ("not started"), no retry.
+- §C: keep certificate pinning; deploy with a coordinated full-cluster restart.
+
+Note: [`control-plane-worker-handoff.md`](control-plane-worker-handoff.md) later
+replaces §A's "agent reads ownership from local Raft" with a durable assignment
+cache on workers. §A uses local Raft for now (every node is still a Raft peer);
+keep ownership lookup behind one function so that swap stays local.
 
 ---
 
@@ -107,7 +119,7 @@ failure.
 
 ### Rollout order
 
-(1) teardown recoverability, (2) stack self-heal via observed status,
+(1) teardown recoverability ✅ (2026-10-24), (2) stack self-heal via observed status,
 (3) durable identity on the agent, (4) spec-hash idempotent placement,
 (5) `Scheduled` reconciliation, (6) restart policy, (7) fencing knobs.
 

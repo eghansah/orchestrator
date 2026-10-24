@@ -30,6 +30,7 @@ function phaseStatus(phase: string): StatusIndicatorProps.Type {
     case "pending":
       return "pending";
     case "scheduled":
+    case "removing":
       return "in-progress";
     case "stopped":
       return "stopped";

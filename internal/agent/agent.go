@@ -354,42 +354,27 @@ func (a *Agent) RemoveWorkload(ctx context.Context, req *gen.RemoveWorkloadReque
 		return nil, status.Error(codes.InvalidArgument, "workload_id is required")
 	}
 
+	// The map is only a cache: it is lost when the agent restarts while the
+	// runtime workload survives, so it supplies names when present but
+	// removal always goes through the idempotent, label-based paths. A retry
+	// after a partial teardown then succeeds instead of failing on "no such
+	// container".
+	name, isStack := req.WorkloadName, req.IsStack
 	a.mu.Lock()
-	wl, ok := a.workloads[req.WorkloadId]
+	if wl, ok := a.workloads[req.WorkloadId]; ok {
+		name, isStack = wl.Name(), wl.Kind == types.KindStack
+	}
 	a.mu.Unlock()
 
-	if !ok {
-		// The map is deliberately only a cache: it is lost when the agent
-		// restarts, while the runtime workload survives. Reconcile from the
-		// durable workload identity instead of treating a cache miss as proof
-		// that the workload was removed.
-		if req.IsStack {
-			if req.WorkloadName == "" {
-				return nil, status.Error(codes.InvalidArgument, "workload_name is required for stack removal")
-			}
-			if err := a.nc.ComposeDown(ctx, req.WorkloadName); err != nil {
-				return &gen.RemoveWorkloadResponse{Accepted: false, Reason: err.Error()}, nil
-			}
-			return &gen.RemoveWorkloadResponse{Accepted: true}, nil
-		}
-		if err := a.nc.RemoveContainerByWorkloadID(ctx, req.WorkloadId, req.WorkloadName); err != nil {
-			return &gen.RemoveWorkloadResponse{Accepted: false, Reason: err.Error()}, nil
-		}
-		return &gen.RemoveWorkloadResponse{Accepted: true}, nil
-	}
-
 	var removeErr error
-	switch wl.Kind {
-	case types.KindContainer:
-		if wl.Container != nil {
-			removeErr = a.nc.RemoveContainer(ctx, wl.Container.Name)
+	if isStack {
+		if name == "" {
+			return nil, status.Error(codes.InvalidArgument, "workload_name is required for stack removal")
 		}
-	case types.KindStack:
-		if wl.Stack != nil {
-			removeErr = a.nc.ComposeDown(ctx, wl.Stack.Name)
-		}
+		removeErr = a.nc.ComposeDown(ctx, name)
+	} else {
+		removeErr = a.nc.RemoveContainerByWorkloadID(ctx, req.WorkloadId, name)
 	}
-
 	if removeErr != nil {
 		return &gen.RemoveWorkloadResponse{Accepted: false, Reason: removeErr.Error()}, nil
 	}

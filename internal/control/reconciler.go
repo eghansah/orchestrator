@@ -53,6 +53,12 @@ func (r *Reconciler) reconcile(ctx context.Context) {
 	actual := r.actual.AllStates()
 
 	for _, wl := range state.Workloads {
+		if wl.Phase == types.PhaseRemoving {
+			if err := r.ctrl.removeWorkloads(ctx, removalTargets(state, wl)); err != nil {
+				slog.Warn("reconciler: removal retry failed", "workload", wl.ID, "err", err)
+			}
+			continue
+		}
 		if isReplicaParent(wl) {
 			// A parent is a template with aggregate status; it never runs
 			// itself, so it is neither placed nor checked for existence.
@@ -160,7 +166,7 @@ func (r *Reconciler) reconcileReplicas(ctx context.Context, parent types.Workloa
 		if desired[id] {
 			continue
 		}
-		if err := r.removeChild(ctx, state, c); err != nil {
+		if err := r.ctrl.removeWorkloads(ctx, []types.Workload{c}); err != nil {
 			slog.Warn("reconciler: remove surplus replica failed", "workload", id, "err", err)
 		}
 	}
@@ -179,20 +185,6 @@ func (r *Reconciler) reconcileReplicas(ctx context.Context, parent types.Workloa
 			slog.Warn("reconciler: apply parent phase failed", "workload", parent.ID, "err", err)
 		}
 	}
-}
-
-// removeChild tears down a surplus replica on its node, then drops its record.
-func (r *Reconciler) removeChild(ctx context.Context, state internraft.ClusterState, c types.Workload) error {
-	if c.NodeID != "" {
-		n, ok := state.Nodes[c.NodeID]
-		if !ok {
-			return fmt.Errorf("node %q is unavailable", c.NodeID)
-		}
-		if err := r.ctrl.removeFromNode(ctx, n.Address, n.TLSCert, c); err != nil {
-			return err
-		}
-	}
-	return r.ctrl.peer.RemoveWorkload(c.ID)
 }
 
 // tryPlace places wl, keeping its existing node assignment when that node is
