@@ -653,6 +653,7 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		ConfigRefs    map[string]string `json:"config_refs,omitempty"`
 		SecretRefs    map[string]string `json:"secret_refs,omitempty"`
 		RestartPolicy string            `json:"restart_policy,omitempty"`
+		Relocatable   bool              `json:"relocatable,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -684,6 +685,7 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 			ConfigRefs:    req.ConfigRefs,
 			SecretRefs:    req.SecretRefs,
 			RestartPolicy: req.RestartPolicy,
+			Relocatable:   req.Relocatable,
 		},
 	})
 	if err != nil {
@@ -702,6 +704,7 @@ func (s *Server) handleStack(w http.ResponseWriter, r *http.Request) {
 		ConfigRefs   map[string]string `json:"config_refs,omitempty"`
 		SecretMounts []secretMountJSON `json:"secret_mounts,omitempty"`
 		ConfigMounts []configMountJSON `json:"config_mounts,omitempty"`
+		Relocatable  bool              `json:"relocatable,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -728,6 +731,7 @@ func (s *Server) handleStack(w http.ResponseWriter, r *http.Request) {
 			ConfigRefs:   req.ConfigRefs,
 			SecretMounts: secretMounts,
 			ConfigMounts: configMounts,
+			Relocatable:  req.Relocatable,
 		},
 	})
 	if err != nil {
@@ -2229,8 +2233,9 @@ type templateRequestJSON struct {
 	Namespace        string            `json:"namespace,omitempty"`
 	InsecureRegistry bool              `json:"insecure_registry,omitempty"`
 	RestartPolicy    string            `json:"restart_policy,omitempty"` // containers only: always|on-failure|never
-	SecretRefs       map[string]string `json:"secret_refs,omitempty"`    // env_var_name → secret_name; resolved at placement
-	ConfigRefs       map[string]string `json:"config_refs,omitempty"`    // env_var_name → config_name; resolved at placement
+	Relocatable      bool              `json:"relocatable,omitempty"`
+	SecretRefs       map[string]string `json:"secret_refs,omitempty"` // env_var_name → secret_name; resolved at placement
+	ConfigRefs       map[string]string `json:"config_refs,omitempty"` // env_var_name → config_name; resolved at placement
 	SecretMounts     []secretMountJSON `json:"secret_mounts,omitempty"`
 	ConfigMounts     []configMountJSON `json:"config_mounts,omitempty"`
 }
@@ -2270,6 +2275,7 @@ type templateJSON struct {
 	Image            string            `json:"image,omitempty"`
 	InsecureRegistry bool              `json:"insecure_registry,omitempty"`
 	RestartPolicy    string            `json:"restart_policy,omitempty"`
+	Relocatable      bool              `json:"relocatable,omitempty"`
 	Volumes          []volumeJSON      `json:"volumes,omitempty"`
 	SecretRefs       map[string]string `json:"secret_refs,omitempty"`
 	ConfigRefs       map[string]string `json:"config_refs,omitempty"`
@@ -2289,6 +2295,7 @@ func templateToJSON(t types.WorkloadTemplate) templateJSON {
 	if t.Stack != nil {
 		out.ComposeYAML = t.Stack.ComposeYAML
 		out.InsecureRegistry = t.Stack.InsecureRegistry
+		out.Relocatable = t.Stack.Relocatable
 		out.SecretRefs = t.Stack.SecretRefs
 		out.ConfigRefs = t.Stack.ConfigRefs
 		for _, m := range t.Stack.SecretMounts {
@@ -2307,6 +2314,7 @@ func templateToJSON(t types.WorkloadTemplate) templateJSON {
 		out.Image = t.Container.Image
 		out.InsecureRegistry = t.Container.InsecureRegistry
 		out.RestartPolicy = string(t.Container.RestartPolicy)
+		out.Relocatable = t.Container.Relocatable
 		out.SecretRefs = t.Container.SecretRefs
 		out.ConfigRefs = t.Container.ConfigRefs
 		for _, v := range t.Container.Volumes {
@@ -2333,6 +2341,7 @@ func templateFromRequest(req templateRequestJSON) (types.WorkloadTemplate, error
 		stack := &types.ComposeStackSpec{
 			ComposeYAML:      req.ComposeYAML,
 			InsecureRegistry: req.InsecureRegistry,
+			Relocatable:      req.Relocatable,
 			SecretRefs:       req.SecretRefs,
 			ConfigRefs:       req.ConfigRefs,
 		}
@@ -2358,6 +2367,7 @@ func templateFromRequest(req templateRequestJSON) (types.WorkloadTemplate, error
 			Namespace:        req.Namespace,
 			InsecureRegistry: req.InsecureRegistry,
 			RestartPolicy:    types.RestartPolicy(req.RestartPolicy),
+			Relocatable:      req.Relocatable,
 			SecretRefs:       req.SecretRefs,
 			ConfigRefs:       req.ConfigRefs,
 		}

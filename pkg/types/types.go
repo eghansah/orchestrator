@@ -64,6 +64,7 @@ type ContainerSpec struct {
 	Replicas         int               `yaml:"replicas,omitempty"`          // desired replica count; 0 or 1 = single instance
 	InsecureRegistry bool              `yaml:"insecure_registry,omitempty"` // pass --insecure-registry to nerdctl (plain-HTTP or self-signed registries)
 	RestartPolicy    RestartPolicy     `yaml:"restart_policy,omitempty"`    // what the reconciler does when the container exits; "" = always
+	Relocatable      bool              `yaml:"relocatable,omitempty"`       // may move to another node despite declaring volumes (see Workload.HasVolumes)
 }
 
 // RestartPolicy says what the reconciler does when a container exits. It is
@@ -116,6 +117,7 @@ type ComposeStackSpec struct {
 	ResolvedEnv      []string             `yaml:"-"`                           // runtime only; never exported
 	Replicas         int                  `yaml:"replicas,omitempty"`          // desired replica count; 0 or 1 = single instance
 	InsecureRegistry bool                 `yaml:"insecure_registry,omitempty"` // pass --insecure-registry to nerdctl (plain-HTTP or self-signed registries)
+	Relocatable      bool                 `yaml:"relocatable,omitempty"`       // may move to another node despite declaring volumes (see Workload.HasVolumes)
 }
 
 // ComposeSecretMount declares that Service should get SecretName mounted as a

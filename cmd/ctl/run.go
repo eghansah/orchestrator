@@ -21,6 +21,7 @@ func runContainerCmd(server string, args []string) {
 	name := fs.String("name", "", "container name (required)")
 	replicas := fs.Int("replicas", 1, "number of instances to run across nodes")
 	restart := fs.String("restart", "always", "what to do when the container exits: `always|on-failure|never`")
+	relocatable := fs.Bool("relocatable", false, "allow moving to another node when its node is lost, even with volumes")
 	var ports, envs, volumes, labels, secrets, configs stringList
 	fs.Var(&ports, "p", "container port to expose `PORT[/PROTO]` (repeatable); host port is auto-assigned")
 	fs.Var(&envs, "e", "environment variable `KEY=VALUE` (repeatable)")
@@ -97,6 +98,7 @@ func runContainerCmd(server string, args []string) {
 			ConfigRefs:    parseConfigRefs(configs),
 			Replicas:      int32(*replicas),
 			RestartPolicy: *restart,
+			Relocatable:   *relocatable,
 		},
 	})
 	if err != nil {
@@ -112,6 +114,7 @@ func runStackCmd(server string, args []string) {
 	fs := flag.NewFlagSet("stack", flag.ExitOnError)
 	name := fs.String("name", "", "stack name (required)")
 	file := fs.String("f", "", "path to compose file (required)")
+	relocatable := fs.Bool("relocatable", false, "allow moving to another node when its node is lost, even with volumes")
 	var secrets, secretMounts, configs stringList
 	fs.Var(&secrets, "secret", "inject secret as env var `ENV_VAR=secret_name` (repeatable)")
 	fs.Var(&secretMounts, "secret-mount", "mount secret as a file `SERVICE:secret_name[:target[:mode]]` (repeatable)")
@@ -145,6 +148,7 @@ func runStackCmd(server string, args []string) {
 			SecretRefs:   parseSecretRefs(secrets),
 			SecretMounts: parseSecretMounts(secretMounts),
 			ConfigRefs:   parseConfigRefs(configs),
+			Relocatable:  *relocatable,
 		},
 	})
 	if err != nil {

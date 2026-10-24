@@ -256,6 +256,7 @@ type ContainerSpec struct {
 	InsecureRegistry bool                   `protobuf:"varint,11,opt,name=insecure_registry,json=insecureRegistry,proto3" json:"insecure_registry,omitempty"`                                                        // pass --insecure-registry to nerdctl (plain-HTTP or self-signed registries)
 	ConfigRefs       map[string]string      `protobuf:"bytes,12,rep,name=config_refs,json=configRefs,proto3" json:"config_refs,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // env_var_name → config_name; resolved at placement (plaintext, no OpenBao)
 	RestartPolicy    string                 `protobuf:"bytes,13,opt,name=restart_policy,json=restartPolicy,proto3" json:"restart_policy,omitempty"`                                                                  // always (default when empty) | on-failure | never; enforced by the reconciler
+	Relocatable      bool                   `protobuf:"varint,14,opt,name=relocatable,proto3" json:"relocatable,omitempty"`                                                                                          // may move to another node despite declaring volumes
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -381,6 +382,13 @@ func (x *ContainerSpec) GetRestartPolicy() string {
 	return ""
 }
 
+func (x *ContainerSpec) GetRelocatable() bool {
+	if x != nil {
+		return x.Relocatable
+	}
+	return false
+}
+
 type ComposeStackSpec struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	Name             string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -391,6 +399,7 @@ type ComposeStackSpec struct {
 	SecretMounts     []*ComposeSecretMount  `protobuf:"bytes,6,rep,name=secret_mounts,json=secretMounts,proto3" json:"secret_mounts,omitempty"`                                                                     // per-service file-mounted secrets; resolved at placement
 	ConfigRefs       map[string]string      `protobuf:"bytes,7,rep,name=config_refs,json=configRefs,proto3" json:"config_refs,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // env_var_name → config_name; resolved at placement (plaintext, no OpenBao)
 	ConfigMounts     []*ComposeConfigMount  `protobuf:"bytes,8,rep,name=config_mounts,json=configMounts,proto3" json:"config_mounts,omitempty"`                                                                     // per-service file-mounted configs; resolved at placement
+	Relocatable      bool                   `protobuf:"varint,9,opt,name=relocatable,proto3" json:"relocatable,omitempty"`                                                                                          // may move to another node despite declaring volumes
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -479,6 +488,13 @@ func (x *ComposeStackSpec) GetConfigMounts() []*ComposeConfigMount {
 		return x.ConfigMounts
 	}
 	return nil
+}
+
+func (x *ComposeStackSpec) GetRelocatable() bool {
+	if x != nil {
+		return x.Relocatable
+	}
+	return false
 }
 
 // ComposeSecretMount declares that Service should get SecretName mounted as a
@@ -2339,7 +2355,7 @@ var File_types_proto protoreflect.FileDescriptor
 
 const file_types_proto_rawDesc = "" +
 	"\n" +
-	"\vtypes.proto\x12\forchestrator\"\xef\x05\n" +
+	"\vtypes.proto\x12\forchestrator\"\x91\x06\n" +
 	"\rContainerSpec\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05image\x18\x02 \x01(\tR\x05image\x12\x18\n" +
@@ -2356,7 +2372,8 @@ const file_types_proto_rawDesc = "" +
 	"\x11insecure_registry\x18\v \x01(\bR\x10insecureRegistry\x12L\n" +
 	"\vconfig_refs\x18\f \x03(\v2+.orchestrator.ContainerSpec.ConfigRefsEntryR\n" +
 	"configRefs\x12%\n" +
-	"\x0erestart_policy\x18\r \x01(\tR\rrestartPolicy\x1a9\n" +
+	"\x0erestart_policy\x18\r \x01(\tR\rrestartPolicy\x12 \n" +
+	"\vrelocatable\x18\x0e \x01(\bR\vrelocatable\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a=\n" +
@@ -2365,7 +2382,7 @@ const file_types_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a=\n" +
 	"\x0fConfigRefsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc0\x04\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xe2\x04\n" +
 	"\x10ComposeStackSpec\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12!\n" +
 	"\fcompose_yaml\x18\x02 \x01(\tR\vcomposeYaml\x12O\n" +
@@ -2376,7 +2393,8 @@ const file_types_proto_rawDesc = "" +
 	"\rsecret_mounts\x18\x06 \x03(\v2 .orchestrator.ComposeSecretMountR\fsecretMounts\x12O\n" +
 	"\vconfig_refs\x18\a \x03(\v2..orchestrator.ComposeStackSpec.ConfigRefsEntryR\n" +
 	"configRefs\x12E\n" +
-	"\rconfig_mounts\x18\b \x03(\v2 .orchestrator.ComposeConfigMountR\fconfigMounts\x1a=\n" +
+	"\rconfig_mounts\x18\b \x03(\v2 .orchestrator.ComposeConfigMountR\fconfigMounts\x12 \n" +
+	"\vrelocatable\x18\t \x01(\bR\vrelocatable\x1a=\n" +
 	"\x0fSecretRefsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a=\n" +

@@ -20,6 +20,14 @@ const reconcileInterval = 30 * time.Second
 type Reconciler struct {
 	ctrl   *Server
 	actual ActualStateSource
+
+	// nodeDeadAfter, when positive, lets a node silent for longer than this
+	// count as lost, so its workloads may move (see mayRelocate). Zero, the
+	// default, never infers loss from silence.
+	nodeDeadAfter time.Duration
+	// leaderSince is when this process last became leader. A new leader has
+	// no reports yet, so silence only counts once it has watched that long.
+	leaderSince time.Time
 }
 
 // ActualStateSource supplies the latest per-node actual-state reports
@@ -30,6 +38,12 @@ type ActualStateSource interface {
 
 func NewReconciler(ctrl *Server, actual ActualStateSource) *Reconciler {
 	return &Reconciler{ctrl: ctrl, actual: actual}
+}
+
+// WithNodeDeadAfter sets the --node-dead-after threshold (0 disables it).
+func (r *Reconciler) WithNodeDeadAfter(d time.Duration) *Reconciler {
+	r.nodeDeadAfter = d
+	return r
 }
 
 func (r *Reconciler) Run(ctx context.Context) {
@@ -48,7 +62,11 @@ func (r *Reconciler) Run(ctx context.Context) {
 
 func (r *Reconciler) reconcile(ctx context.Context) {
 	if !r.ctrl.peer.IsLeader() {
+		r.leaderSince = time.Time{}
 		return
+	}
+	if r.leaderSince.IsZero() {
+		r.leaderSince = time.Now()
 	}
 	// Cheap no-op once every alias is name-bound.
 	r.ctrl.MigrateHeadlessTargets()
@@ -67,6 +85,17 @@ func (r *Reconciler) reconcile(ctx context.Context) {
 			// itself, so it is neither placed nor checked for existence.
 			r.reconcileReplicas(ctx, wl, state)
 			continue
+		}
+		if (wl.Phase == types.PhaseRunning || wl.Phase == types.PhaseScheduled) && wl.NodeID != "" {
+			if lost, why := r.nodeGone(state, actual, wl.NodeID); lost {
+				if ok, reason := r.mayRelocate(wl, state, actual); ok {
+					slog.Warn("reconciler: workload's node is lost; moving it", "workload", wl.ID, "node", wl.NodeID, "why", why)
+					r.tryPlace(ctx, wl, siblingNodes(state, wl))
+				} else {
+					slog.Warn("reconciler: workload's node is lost; not moving it", "workload", wl.ID, "node", wl.NodeID, "why", why, "reason", reason)
+				}
+				continue
+			}
 		}
 		switch wl.Phase {
 		case types.PhasePending, types.PhaseFailed:
@@ -196,10 +225,38 @@ func (r *Reconciler) reconcileReplicas(ctx context.Context, parent types.Workloa
 
 // tryPlace places wl, keeping its existing node assignment when that node is
 // healthy and not excluded, otherwise picking a healthy node not in excluded.
+//
+// A workload moves off its assigned node only when mayRelocate allows it
+// (the fencing policy). Otherwise it is retried on that node when the node
+// is usable, and left alone when not.
 func (r *Reconciler) tryPlace(ctx context.Context, wl types.Workload, excluded map[string]bool) {
+	state := r.ctrl.peer.State()
+	actual := r.actual.AllStates()
 	nodeID, addr, certDER, err := r.assignedNode(wl, excluded)
-	if err != nil {
-		nodeID, addr, certDER, err = r.ctrl.pickNodeExcluding(excluded)
+	lost := false
+	if wl.NodeID != "" {
+		lost, _ = r.nodeLost(state, actual, wl.NodeID)
+	}
+	if err != nil || lost {
+		if ok, reason := r.mayRelocate(wl, state, actual); ok {
+			avoid := make(map[string]bool, len(excluded)+1)
+			for id := range excluded {
+				avoid[id] = true
+			}
+			for id := range state.Nodes {
+				if l, _ := r.nodeLost(state, actual, id); l {
+					avoid[id] = true
+				}
+			}
+			if wl.NodeID != "" {
+				avoid[wl.NodeID] = true
+			}
+			nodeID, addr, certDER, err = r.ctrl.pickNodeExcluding(avoid)
+		} else if err != nil {
+			slog.Warn("reconciler: not moving workload off its unusable node",
+				"workload", wl.ID, "node", wl.NodeID, "err", err, "reason", reason)
+			return
+		}
 	}
 	if err != nil {
 		slog.Warn("reconciler: no healthy node", "workload", wl.ID, "err", err)
@@ -268,6 +325,108 @@ func (r *Reconciler) assignedNode(wl types.Workload, excluded map[string]bool) (
 	return n.ID, n.Address, n.TLSCert, nil
 }
 
+// nodeLost reports whether nodeID can be treated as gone for good: removed
+// from the cluster, or (with --node-dead-after) silent for longer than the
+// threshold while this leader has been watching at least that long.
+func (r *Reconciler) nodeLost(state internraft.ClusterState, actual map[string]types.ActualWorkloadState, nodeID string) (bool, string) {
+	if _, ok := state.Nodes[nodeID]; !ok {
+		return true, "removed from the cluster"
+	}
+	if r.nodeDeadAfter > 0 && r.silentFor(actual, nodeID, r.nodeDeadAfter) {
+		return true, fmt.Sprintf("no report for longer than --node-dead-after (%s)", r.nodeDeadAfter)
+	}
+	return false, ""
+}
+
+// staleReportAge is how old a node's last report may be before the
+// reconciler stops trusting it.
+const staleReportAge = 2 * time.Minute
+
+// nodeGone reports whether workloads still running or scheduled on nodeID
+// should be moved off it: the node is lost (nodeLost), or an operator
+// drained it and it has stopped reporting. A drained node that still reports
+// keeps its running workloads; drain alone does not evict them.
+func (r *Reconciler) nodeGone(state internraft.ClusterState, actual map[string]types.ActualWorkloadState, nodeID string) (bool, string) {
+	if lost, why := r.nodeLost(state, actual, nodeID); lost {
+		return true, why
+	}
+	if state.Nodes[nodeID].Status == types.NodeDraining && r.silentFor(actual, nodeID, staleReportAge) {
+		return true, "drained and no longer reporting"
+	}
+	return false, ""
+}
+
+// silentFor reports whether nodeID has sent no report for longer than d
+// while this leader has been watching for at least d.
+func (r *Reconciler) silentFor(actual map[string]types.ActualWorkloadState, nodeID string, d time.Duration) bool {
+	if r.leaderSince.IsZero() || time.Since(r.leaderSince) < d {
+		return false
+	}
+	st, ok := actual[nodeID]
+	return !ok || time.Since(st.ReportedAt) > d
+}
+
+// mayRelocate is the fencing policy: whether wl may be placed on a node
+// other than its assigned one. A workload on an unreachable node is
+// ambiguous — it may still be running there — so it moves only if it was
+// never assigned, is a replica (losing one is what replicas are for), or its
+// node was drained or is lost (nodeLost). Workloads that declare volumes
+// additionally need Relocatable, since moving them abandons their data.
+func (r *Reconciler) mayRelocate(wl types.Workload, state internraft.ClusterState, actual map[string]types.ActualWorkloadState) (bool, string) {
+	switch {
+	case wl.NodeID == "":
+		return true, ""
+	case wl.GroupName != "":
+		return true, ""
+	case hasVolumes(wl) && !relocatable(wl):
+		return false, "it declares volumes; set relocatable to allow moving it"
+	}
+	if n, ok := state.Nodes[wl.NodeID]; ok && n.Status == types.NodeDraining {
+		return true, ""
+	}
+	if lost, _ := r.nodeLost(state, actual, wl.NodeID); lost {
+		return true, ""
+	}
+	return false, "its node may still be running it; drain or remove the node, or set --node-dead-after"
+}
+
+// hasVolumes reports whether wl keeps data on its node: a container volume
+// other than staged secret/config files, or any compose volume. An
+// unparsable compose file counts as having volumes.
+func hasVolumes(wl types.Workload) bool {
+	if wl.Container != nil {
+		for _, v := range wl.Container.Volumes {
+			if t := v.EffectiveType(); t != types.VolumeTypeSecret && t != types.VolumeTypeConfig {
+				return true
+			}
+		}
+	}
+	if wl.Stack != nil {
+		var doc struct {
+			Services map[string]struct {
+				Volumes []any `yaml:"volumes"`
+			} `yaml:"services"`
+			Volumes map[string]any `yaml:"volumes"`
+		}
+		if err := yaml.Unmarshal([]byte(wl.Stack.ComposeYAML), &doc); err != nil {
+			return true
+		}
+		if len(doc.Volumes) > 0 {
+			return true
+		}
+		for _, svc := range doc.Services {
+			if len(svc.Volumes) > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func relocatable(wl types.Workload) bool {
+	return (wl.Container != nil && wl.Container.Relocatable) || (wl.Stack != nil && wl.Stack.Relocatable)
+}
+
 // replicas returns the desired replica count for a workload (minimum 1).
 func replicas(wl types.Workload) int {
 	if wl.Container != nil && wl.Container.Replicas > 1 {
@@ -312,8 +471,8 @@ func replicaChild(parent types.Workload, index int, groupName string) types.Work
 // PlaceWorkload RPC. Once no placement is in flight here and one reconcile
 // interval has passed, a fresh report showing it healthy on its node marks
 // it Running; otherwise it is placed again on the same node, which is
-// idempotent. While that node is not healthy the workload stays put: it may
-// be running there, and moving it is the fencing policy's decision.
+// idempotent. Whether it may instead move while that node is unusable is
+// the fencing policy's decision (see tryPlace).
 func (r *Reconciler) checkScheduled(ctx context.Context, wl types.Workload, state internraft.ClusterState, actual map[string]types.ActualWorkloadState) {
 	if r.ctrl.placementInFlight(wl.ID) || time.Since(wl.ScheduledAt) < reconcileInterval {
 		return
@@ -328,11 +487,6 @@ func (r *Reconciler) checkScheduled(ctx context.Context, wl types.Workload, stat
 		slog.Info("reconciler: scheduled workload found running on its node", "workload", wl.ID, "node", wl.NodeID)
 		return
 	}
-	if n, ok := state.Nodes[wl.NodeID]; !ok || n.Status != types.NodeHealthy {
-		slog.Warn("reconciler: scheduled workload's node is not healthy; leaving it assigned",
-			"workload", wl.ID, "node", wl.NodeID)
-		return
-	}
 	slog.Info("reconciler: re-placing workload stranded in scheduled", "workload", wl.ID, "node", wl.NodeID)
 	r.tryPlace(ctx, wl, siblingNodes(state, wl))
 }
@@ -343,7 +497,7 @@ func (r *Reconciler) checkScheduled(ctx context.Context, wl types.Workload, stat
 // to presence.
 func observedHealthy(wl types.Workload, actual map[string]types.ActualWorkloadState) bool {
 	nodeState, ok := actual[wl.NodeID]
-	if !ok || time.Since(nodeState.ReportedAt) > 2*time.Minute ||
+	if !ok || time.Since(nodeState.ReportedAt) > staleReportAge ||
 		nodeState.ReportedAt.Before(wl.ScheduledAt.Truncate(time.Second)) {
 		return false
 	}
@@ -367,7 +521,7 @@ func (r *Reconciler) checkRunning(ctx context.Context, wl types.Workload, state 
 	if !ok {
 		return // no report from this node yet — assume still running
 	}
-	if time.Since(nodeState.ReportedAt) > 2*time.Minute {
+	if time.Since(nodeState.ReportedAt) > staleReportAge {
 		return // stale report — agent may be restarting; don't flip phase
 	}
 	if nodeState.ReportedAt.Before(wl.PlacedAt.Truncate(time.Second)) {
@@ -444,7 +598,7 @@ func (r *Reconciler) checkStopped(wl types.Workload, actual map[string]types.Act
 		return
 	}
 	nodeState, ok := actual[wl.NodeID]
-	if !ok || time.Since(nodeState.ReportedAt) > 2*time.Minute {
+	if !ok || time.Since(nodeState.ReportedAt) > staleReportAge {
 		return
 	}
 	if c, found := reportedContainer(wl, nodeState); found && c.State == types.StateRunning {
