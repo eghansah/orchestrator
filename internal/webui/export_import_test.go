@@ -50,11 +50,16 @@ func freeAddr(t *testing.T) string {
 func newTestServer(t *testing.T) *Server {
 	t.Helper()
 
+	cert, err := tlsutil.LoadOrCreate(t.TempDir(), "n1")
+	if err != nil {
+		t.Fatalf("load/create TLS cert: %v", err)
+	}
 	peer, err := internraft.NewPeer(internraft.Config{
 		NodeID:    "n1",
 		BindAddr:  freeAddr(t),
 		DataDir:   t.TempDir(),
 		Bootstrap: true,
+		TLSCert:   &cert,
 	})
 	if err != nil {
 		t.Fatalf("new peer: %v", err)
@@ -69,10 +74,6 @@ func newTestServer(t *testing.T) *Server {
 		time.Sleep(20 * time.Millisecond)
 	}
 
-	cert, err := tlsutil.LoadOrCreate(t.TempDir(), "n1")
-	if err != nil {
-		t.Fatalf("load/create TLS cert: %v", err)
-	}
 	certDER := tlsutil.CertDER(cert)
 
 	lis, err := net.Listen("tcp", "127.0.0.1:0")

@@ -92,10 +92,10 @@ The node bootstraps a single-node Raft cluster, generates a self-signed TLS iden
 
 ```
 *** Join token: a3f9c2d1e4b8071f ***
-Joining nodes require: --join-token a3f9c2d1e4b8071f
+  Joining nodes require: --join-token a3f9c2d1e4b8071f@sha256:cb1aa8f6…17c7
 ```
 
-Save this token — it is also written to `<data-dir>/join-token` for recovery.
+Save this join string. It is also written to `<data-dir>/join-string`, and the token alone to `<data-dir>/join-token`. The `@sha256:` part is the pin of this node's certificate, which lets a joining node verify it before sending the token.
 
 Verify the node is up:
 ```bash
@@ -119,7 +119,7 @@ Verify the node is up:
   --dns-addr :5353
 ```
 
-Note the join token from the output (or read it from `/var/lib/orchestrator/join-token`).
+Note the join string from the output (or read it from `/var/lib/orchestrator/join-string`).
 
 ### Adding subsequent nodes
 
@@ -132,7 +132,7 @@ On each additional node, run without `--bootstrap`, pointing `--join` at the fir
   --raft-addr 192.168.1.11:7947 \
   --data-dir /var/lib/orchestrator \
   --join 192.168.1.10:7946 \
-  --join-token a3f9c2d1e4b8071f \
+  --join-token a3f9c2d1e4b8071f@sha256:cb1aa8f6…17c7 \
   --admin-token <admin-token> \
   --ingress-addr 0.0.0.0:8080 \
   --registry-addr "" \
@@ -140,7 +140,7 @@ On each additional node, run without `--bootstrap`, pointing `--join` at the fir
   --dns-addr :5353
 ```
 
-The joining node heartbeats the bootstrap node, which adds it as a Raft voter and registers it in the cluster state. Repeat for every additional node.
+The joining node checks the bootstrap node's certificate against the pin and only then heartbeats it with the token. The bootstrap node registers it in the cluster state and adds it as a Raft voter. Repeat for every additional node.
 
 Verify all nodes appear:
 ```bash
@@ -501,7 +501,11 @@ ctl --token <token> ps
 
 ### mTLS between nodes
 
-Every node generates a self-signed ECDSA P-256 certificate on first start, stored in `<data-dir>/tls.{crt,key}`. All node-to-node gRPC calls use mutual TLS with cert pinning — each node's cert DER is stored in the Raft state after the first heartbeat, and subsequent connections are verified against it.
+Every node generates a self-signed ECDSA P-256 certificate on first start, stored in `<data-dir>/node.{crt,key}`; its pin (`sha256:` + the SHA-256 of the DER certificate) is logged at startup as `TLS identity ready … pin=`. All node-to-node traffic, gRPC and Raft alike, uses mutual TLS with cert pinning. Each node's certificate is stored in the Raft state when it joins, and later connections are verified against it. The certificates are self-signed and carry no hostname, so trust is by exact certificate, never by CA or name.
+
+**Raft** runs over TLS 1.3 with a client certificate required in both directions. A peer is accepted only if its certificate is pinned in cluster state, or is in `<data-dir>/raft/trusted-peers.json`. That file holds every member certificate the node has seen, plus the leader certificate a joining node learned from its verified heartbeat. It exists so a restarted node, which has not replayed its log yet, still accepts members that joined after its last snapshot. Plain-TCP Raft is no longer supported (see Upgrading the binary).
+
+**Joining.** A joining node verifies the node it contacts before sending the join token. It uses the pin from a `TOKEN@sha256:PIN` join string or, on later restarts, the pin it recorded for that address in `<data-dir>/known-seeds.json`, much like SSH's `known_hosts`. With a bare token and no recorded pin, the first contact is trust-on-first-use and the node logs a warning. When a follower redirects it to the leader, the response carries the leader's certificate from cluster state, so the leader is verified too.
 
 Every NodeService RPC (workload placement/removal, state reports, cron execution, HTTP/TCP forwarding, and any method added later) requires the caller's client certificate to be pinned in cluster state. The only exception is `Heartbeat`, the join path, which authenticates itself:
 
@@ -509,9 +513,24 @@ Every NodeService RPC (workload placement/removal, state reports, cron execution
 - a heartbeat for an already-registered node ID must come from that node's pinned certificate;
 - a new node is admitted only with the correct join token.
 
-Because a node's identity is its pinned certificate, deleting `<data-dir>/tls.{crt,key}` locks that node out of the cluster; remove the node record and rejoin it under a new node ID.
+Because a node's identity is its pinned certificate, deleting `<data-dir>/node.{crt,key}` locks that node out of the cluster; rejoin it under a new node ID. Certificate rotation is not supported yet.
 
-The `ctl` client uses TLS without cert verification (it is a local admin tool). For remote `ctl` access, put a TLS-terminating reverse proxy in front of the gRPC port or use SSH tunnelling.
+### Verifying the server from `ctl`
+
+`ctl` verifies the server's certificate pin before it sends the admin token, using the first of:
+
+1. `--server-pin sha256:...`
+2. a pin saved for that `HOST:PORT` with `ctl login`
+3. for an address of the machine ctl runs on (localhost or one of its interface IPs), the local node's certificate in `--data-dir` (default `~/.local/share/orchestrator`)
+
+Any other server is refused. To manage a remote node, read the pin from that node's startup log (or let `ctl login` show it, then compare it with the log), and save it:
+
+```bash
+ctl --server 192.168.1.11:7946 login                       # shows the pin the server presents
+ctl --server 192.168.1.11:7946 login --pin sha256:...      # verifies the server and saves the pin in ~/.config/orchestrator/ctl.json
+```
+
+`--insecure-skip-verify` turns verification off and prints a warning. Use it only when you accept that the token goes to whoever answers.
 
 ### Join token
 
@@ -525,7 +544,7 @@ If the token file is lost: stop all nodes, delete all `<data-dir>/join-token` fi
 
 Only the following ports need to be reachable between cluster nodes:
 - `7946/tcp` — gRPC (mTLS-protected)
-- `7947/tcp` — Raft
+- `7947/tcp` — Raft (mTLS-protected)
 
 The ingress proxy (`8080`) and web console (`7948`) should be behind a load balancer or firewall that restricts access as appropriate for your environment. The DNS port (`5353`) only needs to be reachable from containers on the same host.
 
@@ -737,11 +756,16 @@ Just restart the binary with the same flags (no `--bootstrap`). The node replays
 
 ### Upgrading the binary
 
-Rolling upgrade is safe:
+Rolling upgrade is safe between versions that share a Raft transport:
 1. Rebuild the binary
 2. On each non-leader node: stop orchestrator, replace binary, restart
 3. On the leader: stop orchestrator (triggers leader election), replace binary, restart
 4. Verify with `ctl status`
+
+**Upgrading to Raft over mTLS needs a full-cluster restart.** A plain-TCP Raft node and a TLS one cannot talk to each other, so a rolling upgrade would split the cluster. Stop the orchestrator on every node, replace the binary everywhere, then start every node again. The Raft data and the pinned certificates are kept, so the only cost is one restart's worth of downtime. After the upgrade:
+
+- `ctl` against anything other than the local node needs a saved pin (`ctl login`).
+- New nodes should join with the join string from `<data-dir>/join-string` on any existing node.
 
 The Raft log and BoltDB store are forward-compatible as long as the command types and state schema have not changed.
 

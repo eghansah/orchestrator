@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -54,6 +53,15 @@ func main() {
 		case (args[0] == "--token" || args[0] == "-token") && len(args) >= 2:
 			adminToken = args[1]
 			args = args[2:]
+		case (args[0] == "--server-pin" || args[0] == "-server-pin") && len(args) >= 2:
+			serverPin = args[1]
+			args = args[2:]
+		case (args[0] == "--data-dir" || args[0] == "-data-dir") && len(args) >= 2:
+			dataDir = args[1]
+			args = args[2:]
+		case args[0] == "--insecure-skip-verify" || args[0] == "-insecure-skip-verify":
+			insecureSkipVerify = true
+			args = args[1:]
 		default:
 			goto doneFlags
 		}
@@ -102,6 +110,8 @@ doneFlags:
 		exportCmd(webBase, rest)
 	case "import":
 		importCmd(webBase, rest)
+	case "login":
+		loginCmd(server, rest)
 	case "version":
 		fmt.Println(version)
 	case "help", "--help", "-h":
@@ -135,24 +145,31 @@ Commands:
   network Analyze this node's container networking and test connectivity
   export  Download a portable YAML cluster configuration bundle
   import  Apply a YAML cluster configuration bundle
+  login   Show a server's certificate pin, or save it with --pin
   version Print the ctl version
 
 Flags:
   --server HOST:PORT   orchestrator gRPC address (default: localhost:7946)
   --web URL            web console base URL for export/import (default: http://localhost:7948)
   --token TOKEN        admin token (default: ORCHESTRATOR_TOKEN env or ~/.config/orchestrator/token)
+  --server-pin PIN     expected server certificate pin (sha256:...); see 'ctl login'
+  --data-dir DIR       local node data dir, for verifying localhost (default: ~/.local/share/orchestrator)
+  --insecure-skip-verify  do not verify the server (the admin token goes to whoever answers)
   --version            print the ctl version and exit
 
 Run 'ctl COMMAND --help' for per-command flags.
 `)
 }
 
-// dial returns a gRPC connection and a ready ControlServiceClient.
-// Uses TLS without cert verification — ctl is a local admin tool and the
-// server's cert is self-signed. Node-to-node mTLS uses full cert pinning.
-// The caller is responsible for closing the connection.
+// dial returns a gRPC connection and a ready ControlServiceClient. The
+// server is verified by its certificate pin (see serverTLSConfig) before
+// the admin token is sent. The caller is responsible for closing the
+// connection.
 func dial(server string) (*grpc.ClientConn, gen.ControlServiceClient) {
-	tlsCfg := &tls.Config{InsecureSkipVerify: true} //nolint:gosec
+	tlsCfg, err := serverTLSConfig(server)
+	if err != nil {
+		die("%v", err)
+	}
 	opts := []grpc.DialOption{grpc.WithTransportCredentials(credentials.NewTLS(tlsCfg))}
 	if adminToken != "" {
 		opts = append(opts, grpc.WithPerRPCCredentials(tokenCreds{adminToken}))

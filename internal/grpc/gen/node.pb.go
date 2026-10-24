@@ -381,9 +381,10 @@ func (x *HeartbeatRequest) GetMeshEndpoint() string {
 
 type HeartbeatResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	LeaderId      string                 `protobuf:"bytes,1,opt,name=leader_id,json=leaderId,proto3" json:"leader_id,omitempty"`                // confirmed leader node_id
-	LeaderAddress string                 `protobuf:"bytes,2,opt,name=leader_address,json=leaderAddress,proto3" json:"leader_address,omitempty"` // gRPC address of the leader
-	TlsCert       []byte                 `protobuf:"bytes,3,opt,name=tls_cert,json=tlsCert,proto3" json:"tls_cert,omitempty"`                   // leader's DER cert; joining node pins this for future mTLS
+	LeaderId      string                 `protobuf:"bytes,1,opt,name=leader_id,json=leaderId,proto3" json:"leader_id,omitempty"`                  // confirmed leader node_id
+	LeaderAddress string                 `protobuf:"bytes,2,opt,name=leader_address,json=leaderAddress,proto3" json:"leader_address,omitempty"`   // gRPC address of the leader
+	TlsCert       []byte                 `protobuf:"bytes,3,opt,name=tls_cert,json=tlsCert,proto3" json:"tls_cert,omitempty"`                     // the responding node's DER cert
+	LeaderTlsCert []byte                 `protobuf:"bytes,4,opt,name=leader_tls_cert,json=leaderTlsCert,proto3" json:"leader_tls_cert,omitempty"` // the leader's DER cert (from cluster state); a joining node pins it before following a redirect
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -435,6 +436,13 @@ func (x *HeartbeatResponse) GetLeaderAddress() string {
 func (x *HeartbeatResponse) GetTlsCert() []byte {
 	if x != nil {
 		return x.TlsCert
+	}
+	return nil
+}
+
+func (x *HeartbeatResponse) GetLeaderTlsCert() []byte {
+	if x != nil {
+		return x.LeaderTlsCert
 	}
 	return nil
 }
@@ -1055,11 +1063,12 @@ const file_node_proto_rawDesc = "" +
 	"\fmesh_pub_key\x18\t \x01(\tR\n" +
 	"meshPubKey\x12#\n" +
 	"\rmesh_endpoint\x18\n" +
-	" \x01(\tR\fmeshEndpoint\"r\n" +
+	" \x01(\tR\fmeshEndpoint\"\x9a\x01\n" +
 	"\x11HeartbeatResponse\x12\x1b\n" +
 	"\tleader_id\x18\x01 \x01(\tR\bleaderId\x12%\n" +
 	"\x0eleader_address\x18\x02 \x01(\tR\rleaderAddress\x12\x19\n" +
-	"\btls_cert\x18\x03 \x01(\fR\atlsCert\"M\n" +
+	"\btls_cert\x18\x03 \x01(\fR\atlsCert\x12&\n" +
+	"\x0fleader_tls_cert\x18\x04 \x01(\fR\rleaderTlsCert\"M\n" +
 	"\x12ReportStateRequest\x127\n" +
 	"\x05state\x18\x01 \x01(\v2!.orchestrator.ActualWorkloadStateR\x05state\"\x15\n" +
 	"\x13ReportStateResponse\"J\n" +

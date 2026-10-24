@@ -3,10 +3,13 @@ package tlsutil
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"strings"
 
 	"google.golang.org/grpc"
@@ -171,4 +174,43 @@ func NodeAuthStreamInterceptor(isPinned func(certDER []byte) bool) grpc.StreamSe
 		}
 		return handler(srv, ss)
 	}
+}
+
+// CertPin returns the pin of a DER certificate: "sha256:" followed by the
+// lowercase hex SHA-256 of the DER bytes. Pins identify self-signed node
+// certificates, which carry no hostname to verify.
+func CertPin(der []byte) string {
+	sum := sha256.Sum256(der)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// ValidPin reports whether pin has the CertPin format.
+func ValidPin(pin string) bool {
+	h, ok := strings.CutPrefix(pin, "sha256:")
+	if !ok || len(h) != 2*sha256.Size {
+		return false
+	}
+	_, err := hex.DecodeString(h)
+	return err == nil
+}
+
+// ClientTLSConfigPin is ClientTLSConfig for a server known only by its pin
+// (see CertPin), such as the seed in a join string or a ctl server pin.
+func ClientTLSConfigPin(ownCert *tls.Certificate, pin string) *tls.Config {
+	cfg := &tls.Config{
+		InsecureSkipVerify: true, // verified by pin below
+		VerifyPeerCertificate: func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
+			if len(rawCerts) == 0 {
+				return errors.New("server presented no certificate")
+			}
+			if got := CertPin(rawCerts[0]); !strings.EqualFold(got, pin) {
+				return fmt.Errorf("server certificate %s does not match pin %s", got, pin)
+			}
+			return nil
+		},
+	}
+	if ownCert != nil {
+		cfg.Certificates = []tls.Certificate{*ownCert}
+	}
+	return cfg
 }

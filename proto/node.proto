@@ -81,7 +81,8 @@ message HeartbeatRequest {
 message HeartbeatResponse {
   string leader_id      = 1; // confirmed leader node_id
   string leader_address = 2; // gRPC address of the leader
-  bytes  tls_cert       = 3; // leader's DER cert; joining node pins this for future mTLS
+  bytes  tls_cert       = 3; // the responding node's DER cert
+  bytes  leader_tls_cert = 4; // the leader's DER cert (from cluster state); a joining node pins it before following a redirect
 }
 
 message ReportStateRequest {

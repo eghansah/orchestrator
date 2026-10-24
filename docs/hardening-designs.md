@@ -6,8 +6,7 @@ changes a protocol or a recovery guarantee, so it is written down and reviewed
 before it is implemented. Decisions that need the maintainer are marked
 **Decision**, each with a recommendation.
 
-Status: **decisions made 2026-10-24; implementation in progress** (rollout
-order per section). Decisions, all as recommended:
+Status: **implemented 2026-10-24** (§A, §B, §C; see each section). Decisions, all as recommended:
 
 - §A restart policy: reconciler-enforced `RestartPolicy`, default `always`.
 - §A fencing: operator-only by default; `--node-dead-after` opt-in (off);
@@ -271,6 +270,23 @@ pins are preserved, downtime is one restart, and nothing claims a rolling
 compatibility that hasn't been tested. Before starting, nodes registered
 without `RaftAddress` fill it in from Raft configuration on the first leader
 tick.
+
+**Implemented 2026-10-24**, with these differences from the text above:
+`types.Node` did not gain `RaftAddress`; both ends accept any pinned member
+certificate (members already trust each other), so there is nothing to
+backfill. A local `trusted-peers.json` (every member cert seen, plus the
+leader cert learned at join) covers a restarted node that has not replayed
+its log yet. Joining nodes record verified seed pins in `known-seeds.json`
+(SSH `known_hosts` style), so bare-token restarts are verified too. Each node
+writes `<data-dir>/join-string`. ctl auto-pins any address of the local
+machine, not only localhost, and `ctl login` without `--pin` shows the
+presented pin rather than saving it. The heartbeat response gained
+`leader_tls_cert`, which also fixes a pre-existing bug: a follower redirect
+pinned the follower's certificate for the leader, failing every later
+heartbeat. Live-verified on two local nodes: wrong pin refused before the
+token, join over mTLS Raft, leadership moving both ways, replication after a
+restart, certless clients refused on the Raft port, ctl refusing a
+mismatched server.
 
 **Certificate rotation.** Out of scope for the first cut. Document instead that
 a node with a new cert must be removed and rejoined under a new ID. A

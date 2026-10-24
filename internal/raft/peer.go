@@ -1,10 +1,13 @@
 package raft
 
 import (
+	"bytes"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -22,9 +25,12 @@ const applyTimeout = 5 * time.Second
 // Config holds the parameters needed to start a Raft peer.
 type Config struct {
 	NodeID    string
-	BindAddr  string // host:port for Raft TCP transport (must be ≥1024 in usermode)
-	DataDir   string // persistent storage: raft.db, snapshots/
+	BindAddr  string // host:port for the Raft transport (must be ≥1024 in usermode)
+	DataDir   string // persistent storage: raft.db, snapshots/, trusted-peers.json
 	Bootstrap bool   // set true only for the very first node in a new cluster
+	// TLSCert is this node's identity on the Raft transport, which runs over
+	// mutual TLS (see tlsStreamLayer). Required by NewPeer.
+	TLSCert *tls.Certificate
 }
 
 // Peer wraps a hashicorp/raft instance and exposes the cluster's desired state.
@@ -32,6 +38,8 @@ type Peer struct {
 	raft   *raft.Raft
 	fsm    *fsm
 	config Config
+	trust  *trustStore // nil for in-memory peers
+	stop   chan struct{}
 }
 
 // NewPeer creates and starts a Raft peer. All operations are usermode-safe
@@ -59,16 +67,80 @@ func NewPeer(cfg Config) (*Peer, error) {
 		return nil, fmt.Errorf("open snapshot store: %w", err)
 	}
 
+	if cfg.TLSCert == nil {
+		return nil, errors.New("raft transport requires a TLS certificate")
+	}
 	addr, err := net.ResolveTCPAddr("tcp", cfg.BindAddr)
 	if err != nil {
 		return nil, fmt.Errorf("resolve bind addr: %w", err)
 	}
-	transport, err := raft.NewTCPTransport(cfg.BindAddr, addr, 3, 10*time.Second, os.Stderr)
+	trust, err := openTrustStore(cfg.DataDir)
 	if err != nil {
-		return nil, fmt.Errorf("create TCP transport: %w", err)
+		return nil, fmt.Errorf("open raft trust store: %w", err)
 	}
+	if len(cfg.TLSCert.Certificate) > 0 {
+		if err := trust.add(cfg.TLSCert.Certificate[0]); err != nil {
+			return nil, fmt.Errorf("persist own certificate: %w", err)
+		}
+	}
+	f := newFSM()
+	stream, err := newTLSStreamLayer(cfg.BindAddr, addr, *cfg.TLSCert, func(der []byte) bool {
+		return trust.contains(der) || pinnedIn(f.State(), der)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("listen for raft: %w", err)
+	}
+	transport := raft.NewNetworkTransport(stream, 3, 10*time.Second, os.Stderr)
 
-	return startPeer(cfg, rc, boltStore, boltStore, snapStore, transport)
+	p, err := startPeer(cfg, rc, f, boltStore, boltStore, snapStore, transport)
+	if err != nil {
+		return nil, err
+	}
+	p.trust = trust
+	go p.syncTrustStore()
+	return p, nil
+}
+
+// pinnedIn reports whether der is a node certificate in state.
+func pinnedIn(state ClusterState, der []byte) bool {
+	for _, n := range state.Nodes {
+		if bytes.Equal(n.TLSCert, der) {
+			return true
+		}
+	}
+	return false
+}
+
+// syncTrustStore copies every node certificate in cluster state into the
+// local trust store, so the Raft transport still accepts those members
+// after a restart restores only an older snapshot.
+func (p *Peer) syncTrustStore() {
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	for {
+		var ders [][]byte
+		for _, n := range p.State().Nodes {
+			ders = append(ders, n.TLSCert)
+		}
+		if err := p.trust.add(ders...); err != nil {
+			slog.Warn("raft: persist trusted peer certificates failed", "err", err)
+		}
+		select {
+		case <-p.stop:
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// TrustPeerCert adds der to the certificates the Raft transport accepts.
+// A joining node calls it with the leader certificate it authenticated over
+// gRPC, so it accepts that leader's connection before any log arrives.
+func (p *Peer) TrustPeerCert(der []byte) error {
+	if p.trust == nil {
+		return nil
+	}
+	return p.trust.add(der)
 }
 
 // NewInmemPeer starts a single-voter peer backed by in-memory log, snapshot
@@ -86,7 +158,7 @@ func NewInmemPeer(nodeID string) (*Peer, error) {
 	store := raft.NewInmemStore()
 	addr, transport := raft.NewInmemTransport("")
 	cfg := Config{NodeID: nodeID, BindAddr: string(addr), Bootstrap: true}
-	p, err := startPeer(cfg, rc, store, store, raft.NewInmemSnapshotStore(), transport)
+	p, err := startPeer(cfg, rc, newFSM(), store, store, raft.NewInmemSnapshotStore(), transport)
 	if err != nil {
 		return nil, err
 	}
@@ -101,8 +173,7 @@ func NewInmemPeer(nodeID string) (*Peer, error) {
 	return p, nil
 }
 
-func startPeer(cfg Config, rc *raft.Config, logs raft.LogStore, stable raft.StableStore, snaps raft.SnapshotStore, transport raft.Transport) (*Peer, error) {
-	f := newFSM()
+func startPeer(cfg Config, rc *raft.Config, f *fsm, logs raft.LogStore, stable raft.StableStore, snaps raft.SnapshotStore, transport raft.Transport) (*Peer, error) {
 	r, err := raft.NewRaft(rc, f, logs, stable, snaps, transport)
 	if err != nil {
 		return nil, fmt.Errorf("create raft: %w", err)
@@ -119,7 +190,7 @@ func startPeer(cfg Config, rc *raft.Config, logs raft.LogStore, stable raft.Stab
 		}
 	}
 
-	return &Peer{raft: r, fsm: f, config: cfg}, nil
+	return &Peer{raft: r, fsm: f, config: cfg, stop: make(chan struct{})}, nil
 }
 
 func (p *Peer) IsLeader() bool {
@@ -344,6 +415,11 @@ func (p *Peer) ForceSnapshot() error {
 // Shutdown gracefully stops the Raft instance, closing the TCP transport and
 // the BoltDB store. Must be called before process exit to release the file lock.
 func (p *Peer) Shutdown() error {
+	select {
+	case <-p.stop:
+	default:
+		close(p.stop)
+	}
 	return p.raft.Shutdown().Error()
 }
 
