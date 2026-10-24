@@ -564,7 +564,20 @@ ctl status
 
 # Remove a workload
 ctl rm WORKLOAD_ID [WORKLOAD_ID...]
+
+# Choose what happens when the container exits (default: always)
+ctl run --name job --restart on-failure alpine sh -c 'do-work'
 ```
+
+**Restart policy.** A container's `--restart` policy (`restart_policy` in the API and in templates) is enforced by the reconciler, not by nerdctl, so it behaves the same on every node. The reconciler checks every 30 s, which also spaces out restarts of a container that keeps crashing.
+
+| Policy | Container exits with 0 | Container exits non-zero |
+|---|---|---|
+| `always` (default) | restarted in place | restarted in place |
+| `on-failure` | workload `stopped` | restarted in place |
+| `never` | workload `stopped` | workload `stopped` |
+
+"In place" means the same container on the same node is started again, so its writable layer survives. A `stopped` workload is left alone until it is removed. If its container is started again (for example from the console), it goes back to `running`. Stacks do not use this setting: a service that is missing or exited non-zero is always restarted, and a service that exited 0 counts as finished (see Stack self-heal).
 
 **Placement.** A new workload goes to the healthy node with the fewest assigned workloads (ties broken by node ID). A failed workload is retried on its assigned node while that node is healthy, and moves only when it is not.
 

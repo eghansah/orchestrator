@@ -20,6 +20,7 @@ func runContainerCmd(server string, args []string) {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	name := fs.String("name", "", "container name (required)")
 	replicas := fs.Int("replicas", 1, "number of instances to run across nodes")
+	restart := fs.String("restart", "always", "what to do when the container exits: `always|on-failure|never`")
 	var ports, envs, volumes, labels, secrets, configs stringList
 	fs.Var(&ports, "p", "container port to expose `PORT[/PROTO]` (repeatable); host port is auto-assigned")
 	fs.Var(&envs, "e", "environment variable `KEY=VALUE` (repeatable)")
@@ -85,16 +86,17 @@ func runContainerCmd(server string, args []string) {
 
 	resp, err := client.SubmitContainer(c, &gen.SubmitContainerRequest{
 		Spec: &gen.ContainerSpec{
-			Name:       *name,
-			Image:      image,
-			Command:    command,
-			Env:        []string(envs),
-			Ports:      portMappings,
-			Volumes:    parseVolumes(volumes),
-			Labels:     parseLabels(labels),
-			SecretRefs: parseSecretRefs(secrets),
-			ConfigRefs: parseConfigRefs(configs),
-			Replicas:   int32(*replicas),
+			Name:          *name,
+			Image:         image,
+			Command:       command,
+			Env:           []string(envs),
+			Ports:         portMappings,
+			Volumes:       parseVolumes(volumes),
+			Labels:        parseLabels(labels),
+			SecretRefs:    parseSecretRefs(secrets),
+			ConfigRefs:    parseConfigRefs(configs),
+			Replicas:      int32(*replicas),
+			RestartPolicy: *restart,
 		},
 	})
 	if err != nil {

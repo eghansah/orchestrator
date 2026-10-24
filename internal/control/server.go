@@ -143,6 +143,9 @@ func (s *Server) SubmitContainer(ctx context.Context, req *gen.SubmitContainerRe
 		return nil, err
 	}
 	spec := types.ContainerSpecFromProto(req.Spec)
+	if err := spec.RestartPolicy.Validate(); err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
 	if spec.Namespace == "" {
 		spec.Namespace = "orchestrator"
 	}

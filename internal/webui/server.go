@@ -644,14 +644,15 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Name       string            `json:"name"`
-		Image      string            `json:"image"`
-		Command    []string          `json:"command"`
-		Env        []string          `json:"env"`
-		Ports      []string          `json:"ports"`
-		Volumes    []volumeJSON      `json:"volumes,omitempty"`
-		ConfigRefs map[string]string `json:"config_refs,omitempty"`
-		SecretRefs map[string]string `json:"secret_refs,omitempty"`
+		Name          string            `json:"name"`
+		Image         string            `json:"image"`
+		Command       []string          `json:"command"`
+		Env           []string          `json:"env"`
+		Ports         []string          `json:"ports"`
+		Volumes       []volumeJSON      `json:"volumes,omitempty"`
+		ConfigRefs    map[string]string `json:"config_refs,omitempty"`
+		SecretRefs    map[string]string `json:"secret_refs,omitempty"`
+		RestartPolicy string            `json:"restart_policy,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -674,14 +675,15 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := s.ctrl.SubmitContainer(r.Context(), &gen.SubmitContainerRequest{
 		Spec: &gen.ContainerSpec{
-			Name:       req.Name,
-			Image:      req.Image,
-			Command:    req.Command,
-			Env:        req.Env,
-			Ports:      ports,
-			Volumes:    volumes,
-			ConfigRefs: req.ConfigRefs,
-			SecretRefs: req.SecretRefs,
+			Name:          req.Name,
+			Image:         req.Image,
+			Command:       req.Command,
+			Env:           req.Env,
+			Ports:         ports,
+			Volumes:       volumes,
+			ConfigRefs:    req.ConfigRefs,
+			SecretRefs:    req.SecretRefs,
+			RestartPolicy: req.RestartPolicy,
 		},
 	})
 	if err != nil {
@@ -2226,8 +2228,9 @@ type templateRequestJSON struct {
 	Labels           map[string]string `json:"labels,omitempty"`
 	Namespace        string            `json:"namespace,omitempty"`
 	InsecureRegistry bool              `json:"insecure_registry,omitempty"`
-	SecretRefs       map[string]string `json:"secret_refs,omitempty"` // env_var_name → secret_name; resolved at placement
-	ConfigRefs       map[string]string `json:"config_refs,omitempty"` // env_var_name → config_name; resolved at placement
+	RestartPolicy    string            `json:"restart_policy,omitempty"` // containers only: always|on-failure|never
+	SecretRefs       map[string]string `json:"secret_refs,omitempty"`    // env_var_name → secret_name; resolved at placement
+	ConfigRefs       map[string]string `json:"config_refs,omitempty"`    // env_var_name → config_name; resolved at placement
 	SecretMounts     []secretMountJSON `json:"secret_mounts,omitempty"`
 	ConfigMounts     []configMountJSON `json:"config_mounts,omitempty"`
 }
@@ -2266,6 +2269,7 @@ type templateJSON struct {
 	ComposeYAML      string            `json:"compose_yaml,omitempty"`
 	Image            string            `json:"image,omitempty"`
 	InsecureRegistry bool              `json:"insecure_registry,omitempty"`
+	RestartPolicy    string            `json:"restart_policy,omitempty"`
 	Volumes          []volumeJSON      `json:"volumes,omitempty"`
 	SecretRefs       map[string]string `json:"secret_refs,omitempty"`
 	ConfigRefs       map[string]string `json:"config_refs,omitempty"`
@@ -2302,6 +2306,7 @@ func templateToJSON(t types.WorkloadTemplate) templateJSON {
 	if t.Container != nil {
 		out.Image = t.Container.Image
 		out.InsecureRegistry = t.Container.InsecureRegistry
+		out.RestartPolicy = string(t.Container.RestartPolicy)
 		out.SecretRefs = t.Container.SecretRefs
 		out.ConfigRefs = t.Container.ConfigRefs
 		for _, v := range t.Container.Volumes {
@@ -2352,8 +2357,12 @@ func templateFromRequest(req templateRequestJSON) (types.WorkloadTemplate, error
 			Labels:           req.Labels,
 			Namespace:        req.Namespace,
 			InsecureRegistry: req.InsecureRegistry,
+			RestartPolicy:    types.RestartPolicy(req.RestartPolicy),
 			SecretRefs:       req.SecretRefs,
 			ConfigRefs:       req.ConfigRefs,
+		}
+		if err := spec.RestartPolicy.Validate(); err != nil {
+			return t, err
 		}
 		for _, p := range req.Ports {
 			spec.Ports = append(spec.Ports, types.PortMapping{ContainerPort: p.ContainerPort, Protocol: p.Protocol})

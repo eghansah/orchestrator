@@ -106,6 +106,7 @@ func ContainerSpecToProto(s ContainerSpec) *gen.ContainerSpec {
 		ConfigRefs:       s.ConfigRefs,
 		Replicas:         int32(s.Replicas),
 		InsecureRegistry: s.InsecureRegistry,
+		RestartPolicy:    string(s.RestartPolicy),
 	}
 }
 
@@ -131,6 +132,7 @@ func ContainerSpecFromProto(ps *gen.ContainerSpec) ContainerSpec {
 		ConfigRefs:       ps.ConfigRefs,
 		Replicas:         int(ps.Replicas),
 		InsecureRegistry: ps.InsecureRegistry,
+		RestartPolicy:    RestartPolicy(ps.RestartPolicy),
 	}
 }
 

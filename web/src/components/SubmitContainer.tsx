@@ -5,9 +5,10 @@ import Form from "@cloudscape-design/components/form";
 import FormField from "@cloudscape-design/components/form-field";
 import Input from "@cloudscape-design/components/input";
 import Modal from "@cloudscape-design/components/modal";
+import Select from "@cloudscape-design/components/select";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import Textarea from "@cloudscape-design/components/textarea";
-import { api } from "../api";
+import { api, type RunRequest } from "../api";
 
 interface Props {
   visible: boolean;
@@ -16,7 +17,13 @@ interface Props {
   onError: (msg: string) => void;
 }
 
-const empty = { name: "", image: "", command: "", env: "", ports: "" };
+const empty = { name: "", image: "", command: "", env: "", ports: "", restart: "always" };
+
+const restartOptions = [
+  { value: "always", label: "Always", description: "Restart in place whenever it exits" },
+  { value: "on-failure", label: "On failure", description: "Restart on a non-zero exit; a clean exit stops it" },
+  { value: "never", label: "Never", description: "Any exit stops the workload" },
+];
 
 export default function SubmitContainer({ visible, onDismiss, onSuccess, onError }: Props) {
   const [fields, setFields] = useState(empty);
@@ -43,6 +50,7 @@ export default function SubmitContainer({ visible, onDismiss, onSuccess, onError
         command: fields.command.trim() ? fields.command.trim().split(/\s+/) : [],
         env: fields.env.split("\n").map((s) => s.trim()).filter(Boolean),
         ports: fields.ports.split("\n").map((s) => s.trim()).filter(Boolean),
+        restart_policy: fields.restart as RunRequest["restart_policy"],
       });
       if (!res.accepted) {
         onError(`Rejected: ${res.reason}`);
@@ -109,6 +117,13 @@ export default function SubmitContainer({ visible, onDismiss, onSuccess, onError
               value={fields.ports}
               placeholder={"8080:80\n9000:9000/udp"}
               onChange={(e) => set("ports")(e.detail.value)}
+            />
+          </FormField>
+          <FormField label="Restart policy" constraintText="Enforced by the cluster every 30 s">
+            <Select
+              selectedOption={restartOptions.find((o) => o.value === fields.restart) ?? restartOptions[0]}
+              options={restartOptions}
+              onChange={(e) => set("restart")(e.detail.selectedOption.value ?? "always")}
             />
           </FormField>
         </SpaceBetween>
