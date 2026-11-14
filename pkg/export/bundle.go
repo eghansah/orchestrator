@@ -47,13 +47,14 @@ type DomainEntry struct {
 }
 
 type IngressEntry struct {
-	Name          string `yaml:"name,omitempty"`
-	DomainName    string `yaml:"domain_name"` // resolved to domain ID on import
-	Host          string `yaml:"host,omitempty"`
-	PathPrefix    string `yaml:"path_prefix,omitempty"`
-	StripPrefix   bool   `yaml:"strip_prefix,omitempty"`
-	ContainerFQDN string `yaml:"container_fqdn"`
-	ContainerPort uint32 `yaml:"container_port"`
+	Name                   string `yaml:"name,omitempty"`
+	DomainName             string `yaml:"domain_name"` // resolved to domain ID on import
+	Host                   string `yaml:"host,omitempty"`
+	PathPrefix             string `yaml:"path_prefix,omitempty"`
+	StripPrefix            bool   `yaml:"strip_prefix,omitempty"`
+	ContainerFQDN          string `yaml:"container_fqdn"`
+	ContainerPort          uint32 `yaml:"container_port"`
+	ResponseTimeoutSeconds uint32 `yaml:"response_timeout_seconds,omitempty"`
 }
 
 type ServiceEntry struct {
@@ -146,13 +147,14 @@ func FromState(state internraft.ClusterState) Bundle {
 	}
 	for _, r := range state.IngressRules {
 		b.IngressRules = append(b.IngressRules, IngressEntry{
-			Name:          r.Name,
-			DomainName:    domainNames[r.DomainID],
-			Host:          r.Host,
-			PathPrefix:    r.PathPrefix,
-			StripPrefix:   r.StripPrefix,
-			ContainerFQDN: r.ContainerFQDN,
-			ContainerPort: r.ContainerPort,
+			Name:                   r.Name,
+			DomainName:             domainNames[r.DomainID],
+			Host:                   r.Host,
+			PathPrefix:             r.PathPrefix,
+			StripPrefix:            r.StripPrefix,
+			ContainerFQDN:          r.ContainerFQDN,
+			ContainerPort:          r.ContainerPort,
+			ResponseTimeoutSeconds: r.ResponseTimeoutSeconds,
 		})
 	}
 

@@ -460,29 +460,31 @@ func ServiceFromProto(ps *gen.Service) Service {
 
 func IngressRuleToProto(r IngressRule) *gen.IngressRule {
 	return &gen.IngressRule{
-		Id:            r.ID,
-		Name:          r.Name,
-		Host:          r.Host,
-		PathPrefix:    r.PathPrefix,
-		StripPrefix:   r.StripPrefix,
-		ContainerFqdn: r.ContainerFQDN,
-		ContainerPort: r.ContainerPort,
-		SystemPort:    r.SystemPort,
-		CreatedAt:     r.CreatedAt.Unix(),
+		Id:                     r.ID,
+		Name:                   r.Name,
+		Host:                   r.Host,
+		PathPrefix:             r.PathPrefix,
+		StripPrefix:            r.StripPrefix,
+		ContainerFqdn:          r.ContainerFQDN,
+		ContainerPort:          r.ContainerPort,
+		ResponseTimeoutSeconds: r.ResponseTimeoutSeconds,
+		SystemPort:             r.SystemPort,
+		CreatedAt:              r.CreatedAt.Unix(),
 	}
 }
 
 func IngressRuleFromProto(pr *gen.IngressRule) IngressRule {
 	return IngressRule{
-		ID:            pr.Id,
-		Name:          pr.Name,
-		Host:          pr.Host,
-		PathPrefix:    pr.PathPrefix,
-		StripPrefix:   pr.StripPrefix,
-		ContainerFQDN: pr.ContainerFqdn,
-		ContainerPort: pr.ContainerPort,
-		SystemPort:    pr.SystemPort,
-		CreatedAt:     time.Unix(pr.CreatedAt, 0),
+		ID:                     pr.Id,
+		Name:                   pr.Name,
+		Host:                   pr.Host,
+		PathPrefix:             pr.PathPrefix,
+		StripPrefix:            pr.StripPrefix,
+		ContainerFQDN:          pr.ContainerFqdn,
+		ContainerPort:          pr.ContainerPort,
+		ResponseTimeoutSeconds: pr.ResponseTimeoutSeconds,
+		SystemPort:             pr.SystemPort,
+		CreatedAt:              time.Unix(pr.CreatedAt, 0),
 	}
 }
 

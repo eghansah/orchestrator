@@ -1447,7 +1447,20 @@ func (c *Client) ComposeDown(ctx context.Context, stackName string) error {
 		// complete before removal begins.
 		_, _ = c.run(ctx, "compose", "-f", composeFile, "--project-name", stackName, "stop")
 		if _, err := c.run(ctx, "compose", "-f", composeFile, "--project-name", stackName, "down", "--remove-orphans"); err != nil {
-			return err
+			// A stack can become impossible to bring down through compose when
+			// its saved YAML is invalid (for example, duplicate mapping keys).
+			// The project label still identifies its containers, so force-remove
+			// those and finish cleanup. Keep the original compose error for other
+			// failures so a transient runtime problem remains retryable.
+			msg := strings.ToLower(err.Error())
+			if !strings.Contains(msg, "yaml:") && !strings.Contains(msg, "failed to parse") {
+				return err
+			}
+			slog.Warn("nerdctl: compose down could not parse saved stack file; removing project containers by label",
+				"stack", stackName, "err", err)
+			if cleanupErr := c.removeComposeLeftovers(ctx, stackName); cleanupErr != nil {
+				return errors.Join(err, fmt.Errorf("remove compose leftovers for stack %q: %w", stackName, cleanupErr))
+			}
 		}
 	}
 	if err := os.RemoveAll(dir); err != nil {

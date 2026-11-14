@@ -453,6 +453,8 @@ to the console and recorded in orchestrator logs.
 
 ingressd is the container entrypoint (PID 1). It starts HAProxy as a child process (no daemon mode). On config change:
 
+Each ingress rule can set a response timeout in seconds in the web console, or with `ctl ingress create --response-timeout SECONDS`. This controls HAProxy's `timeout server` for that rule: how long it waits without a response from the backend. Omit it to use the existing 30-second default. Values up to 86400 seconds are accepted; the 5-second backend connection timeout is unchanged. If a host HAProxy forwards public traffic to ingressd, set its client and server idle timeouts above the largest rule timeout; the [deployment example](deploy.md#configure-the-host-haproxy) uses 86405 seconds.
+
 1. Cert files are written to `--certs-dir` (one `.pem` per domain: cert + key concatenated).
 2. A new `haproxy.cfg` is generated and written atomically.
 3. If the config is unchanged (SHA-256 match), the reload is skipped.

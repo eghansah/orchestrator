@@ -39,6 +39,7 @@ export default function IngressDetail({ ruleId, onNavigate }: Props) {
     path_prefix: "/",
     container_fqdn: "",
     container_port: "",
+    response_timeout_seconds: "",
   });
 
   function addFlash(type: FlashbarProps.Type, msg: string) {
@@ -71,6 +72,7 @@ export default function IngressDetail({ ruleId, onNavigate }: Props) {
       path_prefix: rule.path_prefix || "/",
       container_fqdn: rule.container_fqdn,
       container_port: String(rule.container_port),
+      response_timeout_seconds: rule.response_timeout_seconds ? String(rule.response_timeout_seconds) : "",
     });
     setMode("edit");
   }
@@ -78,8 +80,13 @@ export default function IngressDetail({ ruleId, onNavigate }: Props) {
   async function handleUpdate() {
     if (!rule) return;
     const port = parseInt(editForm.container_port, 10);
+    const timeout = editForm.response_timeout_seconds.trim() === "" ? 0 : Number(editForm.response_timeout_seconds);
     if (!editForm.domain_id || !editForm.container_fqdn || isNaN(port) || port <= 0) {
       addFlash("error", "Domain, container FQDN, and a valid container port are required");
+      return;
+    }
+    if (!Number.isInteger(timeout) || timeout < 0 || timeout > 86400) {
+      addFlash("error", "Response timeout must be a whole number from 0 to 86400 seconds; 0 or blank uses the 30-second default");
       return;
     }
     try {
@@ -89,6 +96,7 @@ export default function IngressDetail({ ruleId, onNavigate }: Props) {
         path_prefix: editForm.path_prefix || "/",
         container_fqdn: editForm.container_fqdn,
         container_port: port,
+        response_timeout_seconds: timeout,
       });
       addFlash("success", "Ingress rule updated");
       setMode(null);
@@ -187,6 +195,10 @@ export default function IngressDetail({ ruleId, onNavigate }: Props) {
               <Box>{rule.system_port}</Box>
             </div>
             <div>
+              <Box variant="awsui-key-label">Response timeout</Box>
+              <Box>{rule.response_timeout_seconds ? `${rule.response_timeout_seconds}s` : "30s (default)"}</Box>
+            </div>
+            <div>
               <Box variant="awsui-key-label">Age</Box>
               <Box>{formatAge(rule.created_at)}</Box>
             </div>
@@ -253,6 +265,14 @@ export default function IngressDetail({ ruleId, onNavigate }: Props) {
                 value={editForm.container_port}
                 onChange={(e) => setEditForm((f) => ({ ...f, container_port: e.detail.value }))}
                 placeholder="8080"
+              />
+            </FormField>
+            <FormField label="Response timeout (seconds)" description="How long to wait for a backend response. Leave blank for 30 seconds.">
+              <Input
+                type="number"
+                value={editForm.response_timeout_seconds}
+                onChange={(e) => setEditForm((f) => ({ ...f, response_timeout_seconds: e.detail.value }))}
+                placeholder="30"
               />
             </FormField>
           </SpaceBetween>

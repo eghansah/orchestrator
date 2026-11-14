@@ -43,7 +43,7 @@ func ingressListCmd(server string, args []string) {
 	}
 
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(tw, "ID\tNAME\tHOST\tPATH\tSTRIP\tCONTAINER FQDN\tPORT\tSYSTEM PORT\tAGE")
+	fmt.Fprintln(tw, "ID\tNAME\tHOST\tPATH\tSTRIP\tCONTAINER FQDN\tPORT\tSYSTEM PORT\tRESPONSE TIMEOUT\tAGE")
 	sortByName(resp.Rules, func(r *gen.IngressRule) string { return r.Host + " " + r.PathPrefix })
 	for _, r := range resp.Rules {
 		name := fmtOrDash(r.Name)
@@ -56,8 +56,12 @@ func ingressListCmd(server string, args []string) {
 		if r.StripPrefix {
 			strip = "yes"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%d\t%s\n",
-			r.Id, name, host, path, strip, r.ContainerFqdn, r.ContainerPort, r.SystemPort, fmtAge(r.CreatedAt),
+		timeout := "30s (default)"
+		if r.ResponseTimeoutSeconds > 0 {
+			timeout = fmt.Sprintf("%ds", r.ResponseTimeoutSeconds)
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%d\t%s\t%s\n",
+			r.Id, name, host, path, strip, r.ContainerFqdn, r.ContainerPort, r.SystemPort, timeout, fmtAge(r.CreatedAt),
 		)
 	}
 	_ = tw.Flush()
@@ -71,8 +75,9 @@ func ingressCreateCmd(server string, args []string) {
 	stripPrefix := fs.Bool("strip-prefix", false, "strip path prefix before forwarding to backend")
 	fqdn := fs.String("fqdn", "", "container FQDN: \"workload\" or \"service.workload\"")
 	port := fs.Uint("port", 0, "container port to route to")
+	responseTimeout := fs.Uint("response-timeout", 0, "backend response timeout in seconds (default 30; maximum 86400)")
 	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: ctl ingress create --fqdn FQDN --port PORT [--name NAME] [--host HOST] [--path PREFIX] [--strip-prefix]")
+		fmt.Fprintln(os.Stderr, "Usage: ctl ingress create --fqdn FQDN --port PORT [--name NAME] [--host HOST] [--path PREFIX] [--strip-prefix] [--response-timeout SECONDS]")
 		fs.PrintDefaults()
 	}
 	_ = fs.Parse(args)
@@ -87,6 +92,9 @@ func ingressCreateCmd(server string, args []string) {
 		fs.Usage()
 		os.Exit(1)
 	}
+	if *responseTimeout > 86400 {
+		die("--response-timeout must be at most 86400 seconds")
+	}
 
 	conn, client := dial(server)
 	defer conn.Close()
@@ -94,12 +102,13 @@ func ingressCreateCmd(server string, args []string) {
 	defer cancel()
 
 	resp, err := client.CreateIngress(c, &gen.CreateIngressRequest{
-		Name:          *name,
-		Host:          *host,
-		PathPrefix:    *path,
-		StripPrefix:   *stripPrefix,
-		ContainerFqdn: *fqdn,
-		ContainerPort: uint32(*port),
+		Name:                   *name,
+		Host:                   *host,
+		PathPrefix:             *path,
+		StripPrefix:            *stripPrefix,
+		ContainerFqdn:          *fqdn,
+		ContainerPort:          uint32(*port),
+		ResponseTimeoutSeconds: uint32(*responseTimeout),
 	})
 	if err != nil {
 		die("create ingress: %v", err)

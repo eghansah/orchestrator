@@ -52,6 +52,18 @@ func writeAndLoad(t *testing.T, state internraft.ClusterState, meshEntries []mes
 	return cfg
 }
 
+func TestWriteCarriesResponseTimeout(t *testing.T) {
+	state := minimalIngressState()
+	rule := state.IngressRules["rule-1"]
+	rule.ResponseTimeoutSeconds = 120
+	state.IngressRules["rule-1"] = rule
+
+	cfg := writeAndLoad(t, state, nil)
+	if len(cfg.Backends) != 1 || cfg.Backends[0].ResponseTimeoutSeconds != 120 {
+		t.Fatalf("response timeout lost in ingress config: %+v", cfg.Backends)
+	}
+}
+
 // TestWriteMeshIPsPopulatedOnMatch confirms that when meshEntries contains an
 // entry whose Name matches the workload's mesh-index name (GroupName, or
 // Name() for non-replicated workloads), the resulting Backend carries the
