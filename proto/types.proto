@@ -229,6 +229,7 @@ message IngressRule {
   int64  created_at     = 7; // unix seconds
   bool   strip_prefix   = 8; // strip path_prefix before forwarding to backend
   string name           = 9; // optional short DNS label, e.g. "api" — resolves at <name>.svc.local
+  uint32 response_timeout_seconds = 10; // 0 uses the default 30s backend response timeout
 }
 
 // ── Service discovery ─────────────────────────────────────────────────────────

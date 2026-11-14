@@ -376,6 +376,9 @@ func (d *daemon) generateHAProxyCfg(cfg ingresscfg.Config) string {
 	for _, b := range cfg.Backends {
 		id := safeID(b.ID)
 		fmt.Fprintf(&sb, "backend be_%s\n", id)
+		if b.ResponseTimeoutSeconds > 0 {
+			fmt.Fprintf(&sb, "    timeout server %ds\n", b.ResponseTimeoutSeconds)
+		}
 		prefix := b.PathPrefix
 		if prefix == "" {
 			prefix = "/"

@@ -82,3 +82,16 @@ func TestIngressUnnamedRulesDoNotCollide(t *testing.T) {
 		t.Fatalf("expected two unnamed ingress rules to coexist, got: %v", res)
 	}
 }
+
+func TestIngressRejectsExcessiveResponseTimeout(t *testing.T) {
+	f := newFSM()
+	res := applyCmd(t, f, cmdApplyIngress, types.IngressRule{
+		ID: "slow", ContainerFQDN: "app", ContainerPort: 80, ResponseTimeoutSeconds: 86401,
+	})
+	if res == nil {
+		t.Fatal("expected excessive response timeout to be rejected")
+	}
+	if len(f.state.IngressRules) != 0 {
+		t.Fatal("invalid ingress rule was committed")
+	}
+}

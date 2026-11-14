@@ -415,8 +415,8 @@ global
 defaults
     mode tcp
     timeout connect 5s
-    timeout client  60s
-    timeout server  60s
+    timeout client  86405s
+    timeout server  86405s
     log global
 
 # Forward plain HTTP to the ingressd container
@@ -435,6 +435,8 @@ backend be_ingressd_http
 backend be_ingressd_https
     server ingressd 127.0.0.1:8443 send-proxy
 ```
+
+The host proxy forwards TCP without knowing which ingress rule will handle a request. Its idle timeouts must exceed the maximum per-rule response timeout (86400 seconds); ingressd enforces each rule's actual timeout. Update an existing host HAProxy configuration and reload it if you use response timeouts above its current limit.
 
 > Remove `send-proxy` from both backend lines if you start `ingressd` **without** `--proxy-protocol`. The `send-proxy` / `accept-proxy` pair is optional but recommended — it preserves the real client IP for logging and X-Forwarded-For.
 

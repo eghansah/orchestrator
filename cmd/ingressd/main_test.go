@@ -61,6 +61,20 @@ backend be_default
 	}
 }
 
+func TestGenerateHAProxyCfgPerRuleResponseTimeout(t *testing.T) {
+	d := newTestDaemon()
+	got := d.generateHAProxyCfg(ingresscfg.Config{Backends: []ingresscfg.Backend{
+		{ID: "slow", Host: "slow.example.com", NodeDataIP: "10.0.0.5", SystemPort: 43000, ResponseTimeoutSeconds: 120},
+		{ID: "normal", Host: "normal.example.com", NodeDataIP: "10.0.0.6", SystemPort: 43001},
+	}})
+	if !strings.Contains(backendBlock(t, got, "be_slow"), "timeout server 120s") {
+		t.Fatalf("slow backend is missing its response timeout:\n%s", got)
+	}
+	if strings.Contains(backendBlock(t, got, "be_normal"), "timeout server") {
+		t.Fatalf("default backend should inherit the 30s timeout:\n%s", got)
+	}
+}
+
 // TestGenerateHAProxyCfgSingleMeshIP checks that a backend with exactly one
 // known mesh IP dials the mesh address directly (no "balance roundrobin"
 // needed for a single candidate) instead of the NodeDataIP/SystemPort fallback.

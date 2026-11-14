@@ -1727,18 +1727,19 @@ func (x *Node) GetMeshAddr() string {
 }
 
 type IngressRule struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Host          string                 `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`                                         // Host header to match; empty = match all
-	PathPrefix    string                 `protobuf:"bytes,3,opt,name=path_prefix,json=pathPrefix,proto3" json:"path_prefix,omitempty"`           // URL path prefix to match; empty = "/"
-	ContainerFqdn string                 `protobuf:"bytes,4,opt,name=container_fqdn,json=containerFqdn,proto3" json:"container_fqdn,omitempty"`  // target container: "workload" or "service.workload"
-	ContainerPort uint32                 `protobuf:"varint,5,opt,name=container_port,json=containerPort,proto3" json:"container_port,omitempty"` // port the container listens on
-	SystemPort    uint32                 `protobuf:"varint,6,opt,name=system_port,json=systemPort,proto3" json:"system_port,omitempty"`          // auto-assigned from ingress pool (43000–45767)
-	CreatedAt     int64                  `protobuf:"varint,7,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`             // unix seconds
-	StripPrefix   bool                   `protobuf:"varint,8,opt,name=strip_prefix,json=stripPrefix,proto3" json:"strip_prefix,omitempty"`       // strip path_prefix before forwarding to backend
-	Name          string                 `protobuf:"bytes,9,opt,name=name,proto3" json:"name,omitempty"`                                         // optional short DNS label, e.g. "api" — resolves at <name>.svc.local
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state                  protoimpl.MessageState `protogen:"open.v1"`
+	Id                     string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Host                   string                 `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`                                                                       // Host header to match; empty = match all
+	PathPrefix             string                 `protobuf:"bytes,3,opt,name=path_prefix,json=pathPrefix,proto3" json:"path_prefix,omitempty"`                                         // URL path prefix to match; empty = "/"
+	ContainerFqdn          string                 `protobuf:"bytes,4,opt,name=container_fqdn,json=containerFqdn,proto3" json:"container_fqdn,omitempty"`                                // target container: "workload" or "service.workload"
+	ContainerPort          uint32                 `protobuf:"varint,5,opt,name=container_port,json=containerPort,proto3" json:"container_port,omitempty"`                               // port the container listens on
+	SystemPort             uint32                 `protobuf:"varint,6,opt,name=system_port,json=systemPort,proto3" json:"system_port,omitempty"`                                        // auto-assigned from ingress pool (43000–45767)
+	CreatedAt              int64                  `protobuf:"varint,7,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`                                           // unix seconds
+	StripPrefix            bool                   `protobuf:"varint,8,opt,name=strip_prefix,json=stripPrefix,proto3" json:"strip_prefix,omitempty"`                                     // strip path_prefix before forwarding to backend
+	Name                   string                 `protobuf:"bytes,9,opt,name=name,proto3" json:"name,omitempty"`                                                                       // optional short DNS label, e.g. "api" — resolves at <name>.svc.local
+	ResponseTimeoutSeconds uint32                 `protobuf:"varint,10,opt,name=response_timeout_seconds,json=responseTimeoutSeconds,proto3" json:"response_timeout_seconds,omitempty"` // 0 uses the default 30s backend response timeout
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *IngressRule) Reset() {
@@ -1832,6 +1833,13 @@ func (x *IngressRule) GetName() string {
 		return x.Name
 	}
 	return ""
+}
+
+func (x *IngressRule) GetResponseTimeoutSeconds() uint32 {
+	if x != nil {
+		return x.ResponseTimeoutSeconds
+	}
+	return 0
 }
 
 // Service exposes a named TCP endpoint for a container. The system auto-assigns
@@ -2526,7 +2534,7 @@ const file_types_proto_rawDesc = "" +
 	"\vmesh_subnet\x18\n" +
 	" \x01(\tR\n" +
 	"meshSubnet\x12\x1b\n" +
-	"\tmesh_addr\x18\v \x01(\tR\bmeshAddr\"\x97\x02\n" +
+	"\tmesh_addr\x18\v \x01(\tR\bmeshAddr\"\xd1\x02\n" +
 	"\vIngressRule\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04host\x18\x02 \x01(\tR\x04host\x12\x1f\n" +
@@ -2539,7 +2547,9 @@ const file_types_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\a \x01(\x03R\tcreatedAt\x12!\n" +
 	"\fstrip_prefix\x18\b \x01(\bR\vstripPrefix\x12\x12\n" +
-	"\x04name\x18\t \x01(\tR\x04name\"\xbb\x01\n" +
+	"\x04name\x18\t \x01(\tR\x04name\x128\n" +
+	"\x18response_timeout_seconds\x18\n" +
+	" \x01(\rR\x16responseTimeoutSeconds\"\xbb\x01\n" +
 	"\aService\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12%\n" +

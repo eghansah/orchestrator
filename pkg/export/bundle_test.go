@@ -3,6 +3,8 @@ package export
 import (
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	internraft "github.com/eghansah/orchestrator/internal/raft"
 	"github.com/eghansah/orchestrator/pkg/types"
 )
@@ -19,6 +21,27 @@ func TestFromStateOmitsReplicaChildren(t *testing.T) {
 	}
 	if bundle.Workloads[0].Container == nil || bundle.Workloads[0].Container.Name != "web" {
 		t.Fatalf("exported workload = %#v, want parent workload", bundle.Workloads[0])
+	}
+}
+
+func TestIngressResponseTimeoutExportRoundTrip(t *testing.T) {
+	state := internraft.ClusterState{IngressRules: map[string]types.IngressRule{
+		"slow": {ID: "slow", ResponseTimeoutSeconds: 120},
+	}}
+	bundle := FromState(state)
+	if len(bundle.IngressRules) != 1 || bundle.IngressRules[0].ResponseTimeoutSeconds != 120 {
+		t.Fatalf("exported ingress timeout = %+v", bundle.IngressRules)
+	}
+	data, err := yaml.Marshal(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := Unmarshal(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decoded.IngressRules[0].ResponseTimeoutSeconds != 120 {
+		t.Fatalf("imported ingress timeout = %d, want 120", decoded.IngressRules[0].ResponseTimeoutSeconds)
 	}
 }
 

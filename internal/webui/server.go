@@ -824,16 +824,17 @@ func (s *Server) handleDrain(w http.ResponseWriter, r *http.Request) {
 // ── Ingress API handlers ──────────────────────────────────────────────────────
 
 type ingressRuleJSON struct {
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	DomainID      string `json:"domain_id"`
-	Host          string `json:"host"`
-	PathPrefix    string `json:"path_prefix"`
-	StripPrefix   bool   `json:"strip_prefix"`
-	ContainerFQDN string `json:"container_fqdn"`
-	ContainerPort uint32 `json:"container_port"`
-	SystemPort    uint32 `json:"system_port"`
-	CreatedAt     int64  `json:"created_at"`
+	ID                     string `json:"id"`
+	Name                   string `json:"name"`
+	DomainID               string `json:"domain_id"`
+	Host                   string `json:"host"`
+	PathPrefix             string `json:"path_prefix"`
+	StripPrefix            bool   `json:"strip_prefix"`
+	ContainerFQDN          string `json:"container_fqdn"`
+	ContainerPort          uint32 `json:"container_port"`
+	ResponseTimeoutSeconds uint32 `json:"response_timeout_seconds"`
+	SystemPort             uint32 `json:"system_port"`
+	CreatedAt              int64  `json:"created_at"`
 }
 
 func (s *Server) handleListIngress(w http.ResponseWriter, _ *http.Request) {
@@ -841,16 +842,17 @@ func (s *Server) handleListIngress(w http.ResponseWriter, _ *http.Request) {
 	rules := make([]ingressRuleJSON, 0, len(state.IngressRules))
 	for _, r := range state.IngressRules {
 		rules = append(rules, ingressRuleJSON{
-			ID:            r.ID,
-			Name:          r.Name,
-			DomainID:      r.DomainID,
-			Host:          r.Host,
-			PathPrefix:    r.PathPrefix,
-			StripPrefix:   r.StripPrefix,
-			ContainerFQDN: r.ContainerFQDN,
-			ContainerPort: r.ContainerPort,
-			SystemPort:    r.SystemPort,
-			CreatedAt:     r.CreatedAt.Unix(),
+			ID:                     r.ID,
+			Name:                   r.Name,
+			DomainID:               r.DomainID,
+			Host:                   r.Host,
+			PathPrefix:             r.PathPrefix,
+			StripPrefix:            r.StripPrefix,
+			ContainerFQDN:          r.ContainerFQDN,
+			ContainerPort:          r.ContainerPort,
+			ResponseTimeoutSeconds: r.ResponseTimeoutSeconds,
+			SystemPort:             r.SystemPort,
+			CreatedAt:              r.CreatedAt.Unix(),
 		})
 	}
 	sort.Slice(rules, func(i, j int) bool {
@@ -867,12 +869,13 @@ func (s *Server) handleListIngress(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handleCreateIngress(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Name          string `json:"name"`
-		DomainID      string `json:"domain_id"`
-		PathPrefix    string `json:"path_prefix"`
-		StripPrefix   bool   `json:"strip_prefix"`
-		ContainerFQDN string `json:"container_fqdn"`
-		ContainerPort uint32 `json:"container_port"`
+		Name                   string `json:"name"`
+		DomainID               string `json:"domain_id"`
+		PathPrefix             string `json:"path_prefix"`
+		StripPrefix            bool   `json:"strip_prefix"`
+		ContainerFQDN          string `json:"container_fqdn"`
+		ContainerPort          uint32 `json:"container_port"`
+		ResponseTimeoutSeconds uint32 `json:"response_timeout_seconds"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -890,6 +893,10 @@ func (s *Server) handleCreateIngress(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "container_port is required")
 		return
 	}
+	if req.ResponseTimeoutSeconds > 86400 {
+		writeError(w, http.StatusBadRequest, "response_timeout_seconds must be at most 86400")
+		return
+	}
 	if msg := s.checkContainerPort(req.ContainerFQDN, req.ContainerPort); msg != "" {
 		writeError(w, http.StatusBadRequest, msg)
 		return
@@ -905,15 +912,16 @@ func (s *Server) handleCreateIngress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rule := types.IngressRule{
-		ID:            newIngressID(),
-		Name:          req.Name,
-		DomainID:      domain.ID,
-		Host:          domain.Name,
-		PathPrefix:    req.PathPrefix,
-		StripPrefix:   req.StripPrefix,
-		ContainerFQDN: req.ContainerFQDN,
-		ContainerPort: req.ContainerPort,
-		CreatedAt:     time.Now(),
+		ID:                     newIngressID(),
+		Name:                   req.Name,
+		DomainID:               domain.ID,
+		Host:                   domain.Name,
+		PathPrefix:             req.PathPrefix,
+		StripPrefix:            req.StripPrefix,
+		ContainerFQDN:          req.ContainerFQDN,
+		ContainerPort:          req.ContainerPort,
+		ResponseTimeoutSeconds: req.ResponseTimeoutSeconds,
+		CreatedAt:              time.Now(),
 	}
 	if err := s.peer.ApplyIngress(rule); err != nil {
 		writeError(w, raftHTTPStatus(err), "apply ingress: "+err.Error())
@@ -943,12 +951,13 @@ func (s *Server) handleDeleteIngress(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleUpdateIngress(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var req struct {
-		Name          string `json:"name"`
-		DomainID      string `json:"domain_id"`
-		PathPrefix    string `json:"path_prefix"`
-		StripPrefix   bool   `json:"strip_prefix"`
-		ContainerFQDN string `json:"container_fqdn"`
-		ContainerPort uint32 `json:"container_port"`
+		Name                   string `json:"name"`
+		DomainID               string `json:"domain_id"`
+		PathPrefix             string `json:"path_prefix"`
+		StripPrefix            bool   `json:"strip_prefix"`
+		ContainerFQDN          string `json:"container_fqdn"`
+		ContainerPort          uint32 `json:"container_port"`
+		ResponseTimeoutSeconds uint32 `json:"response_timeout_seconds"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -956,6 +965,10 @@ func (s *Server) handleUpdateIngress(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.DomainID == "" || req.ContainerFQDN == "" || req.ContainerPort == 0 {
 		writeError(w, http.StatusBadRequest, "domain_id, container_fqdn, and container_port are required")
+		return
+	}
+	if req.ResponseTimeoutSeconds > 86400 {
+		writeError(w, http.StatusBadRequest, "response_timeout_seconds must be at most 86400")
 		return
 	}
 	if !s.peer.IsLeader() {
@@ -978,32 +991,34 @@ func (s *Server) handleUpdateIngress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	updated := types.IngressRule{
-		ID:            existing.ID,
-		Name:          req.Name,
-		DomainID:      domain.ID,
-		Host:          domain.Name,
-		PathPrefix:    req.PathPrefix,
-		StripPrefix:   req.StripPrefix,
-		ContainerFQDN: req.ContainerFQDN,
-		ContainerPort: req.ContainerPort,
-		SystemPort:    existing.SystemPort,
-		CreatedAt:     existing.CreatedAt,
+		ID:                     existing.ID,
+		Name:                   req.Name,
+		DomainID:               domain.ID,
+		Host:                   domain.Name,
+		PathPrefix:             req.PathPrefix,
+		StripPrefix:            req.StripPrefix,
+		ContainerFQDN:          req.ContainerFQDN,
+		ContainerPort:          req.ContainerPort,
+		ResponseTimeoutSeconds: req.ResponseTimeoutSeconds,
+		SystemPort:             existing.SystemPort,
+		CreatedAt:              existing.CreatedAt,
 	}
 	if err := s.peer.ApplyIngress(updated); err != nil {
 		writeError(w, raftHTTPStatus(err), "apply ingress: "+err.Error())
 		return
 	}
 	writeJSON(w, map[string]any{
-		"id":             updated.ID,
-		"name":           updated.Name,
-		"domain_id":      updated.DomainID,
-		"host":           updated.Host,
-		"path_prefix":    updated.PathPrefix,
-		"strip_prefix":   updated.StripPrefix,
-		"container_fqdn": updated.ContainerFQDN,
-		"container_port": updated.ContainerPort,
-		"system_port":    updated.SystemPort,
-		"created_at":     updated.CreatedAt.Unix(),
+		"id":                       updated.ID,
+		"name":                     updated.Name,
+		"domain_id":                updated.DomainID,
+		"host":                     updated.Host,
+		"path_prefix":              updated.PathPrefix,
+		"strip_prefix":             updated.StripPrefix,
+		"container_fqdn":           updated.ContainerFQDN,
+		"container_port":           updated.ContainerPort,
+		"response_timeout_seconds": updated.ResponseTimeoutSeconds,
+		"system_port":              updated.SystemPort,
+		"created_at":               updated.CreatedAt.Unix(),
 	})
 }
 
@@ -3910,15 +3925,16 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 			host = ie.DomainName
 		}
 		rule := types.IngressRule{
-			ID:            newIngressID(),
-			Name:          ie.Name,
-			DomainID:      domainID,
-			Host:          host,
-			PathPrefix:    ie.PathPrefix,
-			StripPrefix:   ie.StripPrefix,
-			ContainerFQDN: ie.ContainerFQDN,
-			ContainerPort: ie.ContainerPort,
-			CreatedAt:     time.Now(),
+			ID:                     newIngressID(),
+			Name:                   ie.Name,
+			DomainID:               domainID,
+			Host:                   host,
+			PathPrefix:             ie.PathPrefix,
+			StripPrefix:            ie.StripPrefix,
+			ContainerFQDN:          ie.ContainerFQDN,
+			ContainerPort:          ie.ContainerPort,
+			ResponseTimeoutSeconds: ie.ResponseTimeoutSeconds,
+			CreatedAt:              time.Now(),
 		}
 		if overwrite && ie.Name != "" {
 			for _, existing := range state.IngressRules {

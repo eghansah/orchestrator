@@ -295,16 +295,17 @@ type Node struct {
 // port it listens on. SystemPort is auto-assigned from the ingress pool (43000–45767)
 // and used by proxyd and ingressd to route traffic — no TCP Service required.
 type IngressRule struct {
-	ID            string
-	Name          string // optional short DNS label, e.g. "api" — resolves at <name>.svc.local; shares the svc.local namespace with Service.Name
-	DomainID      string // required; host is derived from the linked Domain
-	Host          string // matched against Host header; empty = match all
-	PathPrefix    string // matched against URL path prefix; empty = "/"
-	StripPrefix   bool   // strip PathPrefix before forwarding to the backend
-	ContainerFQDN string // target container: "workload" or "service.workload"
-	ContainerPort uint32 // port the container listens on
-	SystemPort    uint32 // auto-assigned from ingress port pool (43000–45767)
-	CreatedAt     time.Time
+	ID                     string
+	Name                   string // optional short DNS label, e.g. "api" — resolves at <name>.svc.local; shares the svc.local namespace with Service.Name
+	DomainID               string // required; host is derived from the linked Domain
+	Host                   string // matched against Host header; empty = match all
+	PathPrefix             string // matched against URL path prefix; empty = "/"
+	StripPrefix            bool   // strip PathPrefix before forwarding to the backend
+	ContainerFQDN          string // target container: "workload" or "service.workload"
+	ContainerPort          uint32 // port the container listens on
+	ResponseTimeoutSeconds uint32 // backend response inactivity timeout; 0 uses the 30s default
+	SystemPort             uint32 // auto-assigned from ingress port pool (43000–45767)
+	CreatedAt              time.Time
 }
 
 // Service is a named TCP endpoint. ContainerFQDN identifies the target container

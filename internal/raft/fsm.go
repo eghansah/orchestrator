@@ -367,6 +367,9 @@ func (f *fsm) Apply(l *raft.Log) any {
 		if err := json.Unmarshal(cmd.Data, &rule); err != nil {
 			return err
 		}
+		if rule.ResponseTimeoutSeconds > 86400 {
+			return fmt.Errorf("response timeout must be at most 86400 seconds")
+		}
 		if f.state.IngressRules == nil {
 			f.state.IngressRules = make(map[string]types.IngressRule)
 		}

@@ -178,6 +178,7 @@ export interface IngressRule {
   path_prefix: string;
   container_fqdn: string;
   container_port: number;
+  response_timeout_seconds: number; // 0 uses the default 30 seconds
   system_port: number;
   created_at: number; // unix seconds
 }
@@ -188,6 +189,7 @@ export interface CreateIngressRequest {
   path_prefix: string;
   container_fqdn: string;
   container_port: number;
+  response_timeout_seconds?: number;
 }
 
 export interface CronJob {

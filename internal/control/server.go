@@ -714,18 +714,22 @@ func (s *Server) CreateIngress(_ context.Context, req *gen.CreateIngressRequest)
 	if req.ContainerPort == 0 {
 		return nil, status.Error(codes.InvalidArgument, "container_port is required")
 	}
+	if req.ResponseTimeoutSeconds > 86400 {
+		return nil, status.Error(codes.InvalidArgument, "response_timeout_seconds must be at most 86400")
+	}
 	if err := s.requireLeader(); err != nil {
 		return nil, err
 	}
 	rule := types.IngressRule{
-		ID:            newID(),
-		Name:          req.Name,
-		Host:          req.Host,
-		PathPrefix:    req.PathPrefix,
-		StripPrefix:   req.StripPrefix,
-		ContainerFQDN: req.ContainerFqdn,
-		ContainerPort: req.ContainerPort,
-		CreatedAt:     time.Now(),
+		ID:                     newID(),
+		Name:                   req.Name,
+		Host:                   req.Host,
+		PathPrefix:             req.PathPrefix,
+		StripPrefix:            req.StripPrefix,
+		ContainerFQDN:          req.ContainerFqdn,
+		ContainerPort:          req.ContainerPort,
+		ResponseTimeoutSeconds: req.ResponseTimeoutSeconds,
+		CreatedAt:              time.Now(),
 	}
 	if err := s.peer.ApplyIngress(rule); err != nil {
 		return nil, raftStatus(err, "apply ingress: %v", err)

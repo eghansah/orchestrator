@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -1924,9 +1925,31 @@ func ingresscfgWriteLoop(ctx context.Context, peer *internraft.Peer, ag *agent.A
 // ingressStateHash returns a cheap summary of the parts of ClusterState that affect the ingress config.
 func ingressStateHash(state internraft.ClusterState) uint64 {
 	var h uint64
-	for _, rule := range state.IngressRules {
-		h ^= fnvStr(rule.ID) ^ fnvStr(rule.Host) ^ fnvStr(rule.PathPrefix) ^ fnvStr(rule.ContainerFQDN) ^ fnvStr(rule.DomainID) ^ uint64(rule.ContainerPort)*2246822519
+	// Hash rules in a stable order. XORing their fields lets matching changes to
+	// two rules cancel out, leaving ingressd with a stale config.
+	ids := make([]string, 0, len(state.IngressRules))
+	for id := range state.IngressRules {
+		ids = append(ids, id)
 	}
+	sort.Strings(ids)
+	const prime uint64 = 1099511628211
+	var rulesHash uint64 = 14695981039346656037
+	for _, id := range ids {
+		rule := state.IngressRules[id]
+		for _, part := range [...]uint64{
+			fnvStr(id), fnvStr(rule.ID), fnvStr(rule.Host), fnvStr(rule.PathPrefix),
+			fnvStr(rule.ContainerFQDN), fnvStr(rule.DomainID), uint64(rule.ContainerPort),
+			uint64(rule.ResponseTimeoutSeconds), uint64(rule.SystemPort),
+		} {
+			rulesHash = (rulesHash ^ part) * prime
+		}
+		if rule.StripPrefix {
+			rulesHash = (rulesHash ^ 1) * prime
+		} else {
+			rulesHash *= prime
+		}
+	}
+	h ^= rulesHash
 	for _, svc := range state.Services {
 		h ^= fnvStr(svc.Name) ^ uint64(svc.SystemPort)*2654435761
 	}

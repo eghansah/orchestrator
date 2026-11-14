@@ -4,7 +4,38 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	internraft "github.com/eghansah/orchestrator/internal/raft"
+	"github.com/eghansah/orchestrator/pkg/types"
 )
+
+func TestIngressStateHashChangesWithResponseTimeout(t *testing.T) {
+	state := internraft.ClusterState{IngressRules: map[string]types.IngressRule{
+		"slow": {ID: "slow", Host: "slow.example.com", ResponseTimeoutSeconds: 0},
+	}}
+	before := ingressStateHash(state)
+	rule := state.IngressRules["slow"]
+	rule.ResponseTimeoutSeconds = 120
+	state.IngressRules["slow"] = rule
+	if got := ingressStateHash(state); got == before {
+		t.Fatal("response timeout change did not trigger an ingress config rewrite")
+	}
+}
+
+func TestIngressStateHashChangesWhenTwoRulesGetSameTimeout(t *testing.T) {
+	state := internraft.ClusterState{IngressRules: map[string]types.IngressRule{
+		"first":  {ID: "first", Host: "first.example.com"},
+		"second": {ID: "second", Host: "second.example.com"},
+	}}
+	before := ingressStateHash(state)
+	for id, rule := range state.IngressRules {
+		rule.ResponseTimeoutSeconds = 120
+		state.IngressRules[id] = rule
+	}
+	if got := ingressStateHash(state); got == before {
+		t.Fatal("matching timeout updates to two rules did not trigger an ingress config rewrite")
+	}
+}
 
 func TestResolveJoinTokenPersistsExplicitTokenOnJoiningNode(t *testing.T) {
 	dataDir := t.TempDir()

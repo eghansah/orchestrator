@@ -34,6 +34,7 @@ export default function Ingress({ onNavigate }: Props) {
     path_prefix: "/",
     container_fqdn: "",
     container_port: "",
+    response_timeout_seconds: "",
   });
   const [selected, setSelected] = useState<IngressRule[]>([]);
 
@@ -68,6 +69,7 @@ export default function Ingress({ onNavigate }: Props) {
 
   async function handleCreate() {
     const port = parseInt(createForm.container_port, 10);
+    const timeout = createForm.response_timeout_seconds.trim() === "" ? 0 : Number(createForm.response_timeout_seconds);
     if (!createForm.domain_id) {
       addFlash("error", "A domain is required");
       return;
@@ -80,6 +82,10 @@ export default function Ingress({ onNavigate }: Props) {
       addFlash("error", "A valid container port is required");
       return;
     }
+    if (!Number.isInteger(timeout) || timeout < 0 || timeout > 86400) {
+      addFlash("error", "Response timeout must be a whole number from 0 to 86400 seconds; 0 or blank uses the 30-second default");
+      return;
+    }
     try {
       const resp = await api.createIngress({
         name: createForm.name,
@@ -87,13 +93,14 @@ export default function Ingress({ onNavigate }: Props) {
         path_prefix: createForm.path_prefix || "/",
         container_fqdn: createForm.container_fqdn,
         container_port: port,
+        response_timeout_seconds: timeout,
       });
       if (!resp.accepted) {
         addFlash("error", "rejected");
       } else {
         addFlash("success", `Ingress rule ${resp.rule_id} created (system port ${resp.system_port})`);
         setCreating(false);
-        setCreateForm({ name: "", domain_id: "", path_prefix: "/", container_fqdn: "", container_port: "" });
+        setCreateForm({ name: "", domain_id: "", path_prefix: "/", container_fqdn: "", container_port: "", response_timeout_seconds: "" });
         load();
       }
     } catch (e) {
@@ -178,6 +185,7 @@ export default function Ingress({ onNavigate }: Props) {
           { id: "container_fqdn", header: "Container FQDN", cell: (r) => r.container_fqdn },
           { id: "container_port", header: "Container port", cell: (r) => r.container_port },
           { id: "system_port", header: "System port", cell: (r) => r.system_port },
+          { id: "response_timeout", header: "Response timeout", cell: (r) => `${r.response_timeout_seconds || 30}s` },
           { id: "dns", header: "DNS", cell: (r) => (r.name ? `${r.name}.svc.local` : "—") },
           { id: "age", header: "Age", cell: (r) => formatAge(r.created_at) },
         ]}
@@ -257,6 +265,14 @@ export default function Ingress({ onNavigate }: Props) {
                 value={createForm.container_port}
                 onChange={(e) => setCreateForm((f) => ({ ...f, container_port: e.detail.value }))}
                 placeholder="8080"
+              />
+            </FormField>
+            <FormField label="Response timeout (seconds)" description="How long to wait for a backend response. Leave blank for 30 seconds.">
+              <Input
+                type="number"
+                value={createForm.response_timeout_seconds}
+                onChange={(e) => setCreateForm((f) => ({ ...f, response_timeout_seconds: e.detail.value }))}
+                placeholder="30"
               />
             </FormField>
           </SpaceBetween>
