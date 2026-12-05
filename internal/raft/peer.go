@@ -185,8 +185,9 @@ func startPeer(cfg Config, rc *raft.Config, f *fsm, logs raft.LogStore, stable r
 				{ID: raft.ServerID(cfg.NodeID), Address: raft.ServerAddress(cfg.BindAddr)},
 			},
 		}
-		if fut := r.BootstrapCluster(configuration); fut.Error() != nil {
-			return nil, fmt.Errorf("bootstrap cluster: %w", fut.Error())
+		// ErrCantBootstrap means this node already has state: a normal restart.
+		if err := r.BootstrapCluster(configuration).Error(); err != nil && !errors.Is(err, raft.ErrCantBootstrap) {
+			return nil, fmt.Errorf("bootstrap cluster: %w", err)
 		}
 	}
 
