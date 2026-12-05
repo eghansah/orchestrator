@@ -249,7 +249,7 @@ check_lingering
 
 VENDOR_DIR="$DATA_DIR/vendor/nerdctl-full"
 NERDCTL_PATH=""
-CONTAINERD_ADDR="%t/containerd-rootless/containerd.sock"
+CONTAINERD_ADDR="%t/containerd/containerd.sock"
 RUNTIME_PATH_PREFIX=""
 
 if $SKIP_RUNTIME_SETUP; then
