@@ -55,6 +55,10 @@ service ControlService {
   // DeleteSecret removes a secret from OpenBao and from Raft.
   rpc DeleteSecret(DeleteSecretRequest) returns (DeleteSecretResponse);
 
+  // SetWorkloadSecret creates or replaces one of a service's own secrets. The
+  // value goes to OpenBao and is not stored by the orchestrator.
+  rpc SetWorkloadSecret(SetWorkloadSecretRequest) returns (SetWorkloadSecretResponse);
+
   // ListSecrets returns all secret metadata (never plaintext values).
   rpc ListSecrets(ListSecretsRequest) returns (ListSecretsResponse);
 
@@ -295,6 +299,15 @@ message DeleteSecretResponse {
   bool   accepted = 1;
   string reason   = 2;
 }
+
+message SetWorkloadSecretRequest {
+  string workload = 1; // container or stack name
+  string service  = 2; // compose service; empty for a container
+  string name     = 3;
+  string value    = 4;
+}
+
+message SetWorkloadSecretResponse {}
 
 message ListSecretsRequest {}
 

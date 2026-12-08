@@ -156,7 +156,13 @@ unreadable to a non-root app; confirmed 2026-12-08.
       `BAO_BIN=/path/to/bao go test ./internal/baoclient`. Submitting declared
       secrets is refused until slice 3. The connection check exists but is not
       yet shown anywhere.
-   3. Containers end to end, including re-fetch after reboot, fetcher image, ctl.
+   3. **Done 2026-12-08.** Containers end to end. Checked on a single rootless
+      node with a real OpenBao: a UID 1000 app read its files, a reboot was
+      simulated by stopping it and wiping them, and no value or token appeared in
+      `inspect` or the orchestrator log. Not tested: a real reboot, a second
+      node, replicas on a live cluster. Until slice 5, removing a workload leaves
+      its secrets and role in OpenBao, and a global secret that is no longer
+      declared is still delivered from its old copy.
    4. Compose stacks.
    5. Lifetime: Deleted items and the 30-day purge, rename block, stale global
       copies, replicas.
@@ -173,8 +179,8 @@ unreadable to a non-root app; confirmed 2026-12-08.
 
 ## Open items for step 3
 
-- A credential lasts 300s from minting. The agent must pull images before the
-  leader mints, or a slow pull expires it (slice 3).
+- A credential lasts 300s from minting, so the agent pulls images first
+  (`PrepareWorkload`).
 - The connection test must also check the `orch-control` permissions and say
   when the setup script has not been run.
 - Renaming a definition that has workload secrets: block it, since the values
@@ -183,3 +189,16 @@ unreadable to a non-root app; confirmed 2026-12-08.
 - With the control-plane/worker split, the assignment cache must not persist
   the wrapped `secret_id`.
 - Audit alerting: a service login with no matching placement.
+
+## Using it (containers)
+
+```
+scripts/openbao-workload-setup.sh        # once, as an OpenBao admin
+ctl secret set --workload web --name DB_PASS --value-file -
+ctl secret create --name shared-key --value-file key.txt     # a global secret
+ctl run --name web --workload-secret DB_PASS --global-secret shared-key IMAGE
+```
+
+Then add the `orch-control` policy to the orchestrator's OpenBao identity. The
+connection must be `https` on a non-loopback address, with its CA under Trusted
+CAs. Upgrade every node before using this.

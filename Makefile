@@ -9,6 +9,7 @@ INGRESSD_SRCS        := $(shell find cmd/ingressd internal pkg -name '*.go') go.
 PROXYD_SRCS          := $(shell find cmd/proxyd internal pkg -name '*.go') go.mod go.sum
 MESHROUTERD_SRCS     := $(shell find cmd/meshrouterd internal pkg -name '*.go') go.mod go.sum
 NETTEST_SRCS         := $(shell find cmd/nettest internal pkg -name '*.go') go.mod go.sum
+FETCHER_SRCS         := $(shell find cmd/secret-fetcher -name '*.go') go.mod
 # Embedded system images, one directory per architecture (see
 # internal/localregistry/images/README.md). images_for,<arch> lists the tars
 # a binary for <arch> embeds; each architecture's tars and intermediate
@@ -17,9 +18,9 @@ NETTEST_SRCS         := $(shell find cmd/nettest internal pkg -name '*.go') go.m
 RELEASE_ARCHES := amd64 arm64
 HOST_ARCH      := $(shell go env GOARCH)
 IMAGES_DIR     := internal/localregistry/images
-IMAGE_NAMES    := ingressd meshrouterd nettest
+IMAGE_NAMES    := ingressd meshrouterd nettest secret-fetcher
 images_for      = $(foreach n,$(IMAGE_NAMES),$(IMAGES_DIR)/$(1)/$(n).tar)
-EMBED_TAGS     := with_ingressd_image,with_meshrouterd_image,with_nettest_image
+EMBED_TAGS     := with_ingressd_image,with_meshrouterd_image,with_nettest_image,with_fetcher_image
 # The tars are committed and rebuilt only when cutting a release: under
 # `make release`/`offline-release` (or REBUILD_IMAGES=1) they track their
 # sources; otherwise an existing tar is used as committed and only a missing
@@ -55,7 +56,7 @@ OPENBAO_RELEASE_URL := https://github.com/openbao/openbao/releases/download/v$(O
 OPENBAO_AMD64       := openbao_$(OPENBAO_VERSION)_linux_amd64.tar.gz
 include mk/openbao-checksums.mk
 
-.PHONY: all build web images registry-image meshrouterd-image nettest-image release check-image-platforms vendor-nerdctl offline-release installer clean
+.PHONY: all build web images registry-image meshrouterd-image nettest-image secret-fetcher-image release check-image-platforms vendor-nerdctl offline-release installer clean
 
 # ── Local build ───────────────────────────────────────────────────────────────
 
@@ -137,11 +138,26 @@ $(IMAGES_DIR)/%/nettest.tar: $(call image_deps,$(NETTEST_SRCS))
 	  --platform linux/$* --output $@.tmp
 	mv $@.tmp $@
 
+# secret-fetcher image: scratch base, run once before a service with declared
+# secrets starts. It trusts only the CA it is given, so no CA bundle is added.
+$(IMAGES_DIR)/%/secret-fetcher.tar: $(call image_deps,$(FETCHER_SRCS))
+	@mkdir -p $(@D) $(DIST)/build/$*
+	CGO_ENABLED=0 GOOS=linux GOARCH=$* go build -ldflags "$(LDFLAGS)" \
+	  -o $(DIST)/build/$*/secret-fetcher ./cmd/secret-fetcher
+	go run ./cmd/build-image \
+	  --binary $(DIST)/build/$*/secret-fetcher --base scratch \
+	  --binary-dest /secret-fetcher --entrypoint /secret-fetcher \
+	  --dirs run/fetcher,run/secrets --files etc/passwd,etc/group \
+	  --tag secret-fetcher:$(VERSION) \
+	  --platform linux/$* --output $@.tmp
+	mv $@.tmp $@
+
 # Host-architecture convenience targets.
 images: $(call images_for,$(HOST_ARCH))
 registry-image: $(IMAGES_DIR)/$(HOST_ARCH)/ingressd.tar
 meshrouterd-image: $(IMAGES_DIR)/$(HOST_ARCH)/meshrouterd.tar
 nettest-image: $(IMAGES_DIR)/$(HOST_ARCH)/nettest.tar
+secret-fetcher-image: $(IMAGES_DIR)/$(HOST_ARCH)/secret-fetcher.tar
 
 # Fails if a tar declares a platform other than its directory's, or an
 # architecture's set is incomplete. ARCH=<arch> limits the check to one

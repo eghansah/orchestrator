@@ -234,6 +234,10 @@ type Workload struct {
 	// SpecHash is SpecHash(w) of the committed workload, set by the leader
 	// on the placement payload only; never Raft-persisted.
 	SpecHash string `json:"-"`
+
+	// SecretFetch holds one-time logins for declared secrets, set on the
+	// placement payload only.
+	SecretFetch *SecretFetch `json:"-"`
 }
 
 // ReplicaCount is the desired number of instances: Replicas when above one,

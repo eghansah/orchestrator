@@ -17,6 +17,11 @@ service NodeService {
   // ReportState is called by an agent to push its observed container state.
   rpc ReportState(ReportStateRequest) returns (ReportStateResponse);
 
+  // PrepareWorkload does the slow work before one-time credentials are minted:
+  // pulling images and checking the node can deliver the declared secrets. An
+  // agent without it cannot deliver them.
+  rpc PrepareWorkload(PrepareWorkloadRequest) returns (PrepareWorkloadResponse);
+
   // PlaceWorkload instructs the agent to start a workload.
   rpc PlaceWorkload(PlaceWorkloadRequest) returns (PlaceWorkloadResponse);
 
@@ -90,6 +95,15 @@ message ReportStateRequest {
 }
 
 message ReportStateResponse {}
+
+message PrepareWorkloadRequest {
+  Workload workload = 1; // no credentials
+}
+
+message PrepareWorkloadResponse {
+  bool   accepted = 1;
+  string reason   = 2; // non-empty on rejection
+}
 
 message PlaceWorkloadRequest {
   Workload workload = 1;

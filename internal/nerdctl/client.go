@@ -96,6 +96,7 @@ type Client struct {
 	meshNetwork  string // when set, managed containers attach to this nerdctl network for a mesh IP
 	meshDNSIP    string // mesh gateway serves standard DNS port 53 inside the rootless netns
 	meshRequired bool   // placements must wait until mesh attachment and DNS are configured
+	fetcherImage string // runs secret-fetcher; empty if this node has none
 }
 
 // SetMeshNetwork enables (or, with "", disables) attaching managed containers to
@@ -634,6 +635,12 @@ func (c *Client) materializeRegistryCA(hosts []string, pemBundle string) (string
 // and anything else under the name is replaced. An empty specHash (an older
 // leader) always replaces.
 func (c *Client) RunContainer(ctx context.Context, workloadID, specHash string, spec types.ContainerSpec, portAllocations []types.PortAllocation, registryCABundle string, resolvedSecretFiles []types.ResolvedSecretFile) error {
+	return c.RunContainerWithSecrets(ctx, workloadID, specHash, spec, portAllocations, registryCABundle, resolvedSecretFiles, nil)
+}
+
+// RunContainerWithSecrets is RunContainer for a placement that may carry a
+// one-time login. A spec declaring secrets is refused without one.
+func (c *Client) RunContainerWithSecrets(ctx context.Context, workloadID, specHash string, spec types.ContainerSpec, portAllocations []types.PortAllocation, registryCABundle string, resolvedSecretFiles []types.ResolvedSecretFile, fetch *types.SecretFetch) error {
 	c.opMu.RLock()
 	defer c.opMu.RUnlock()
 	if err := validateName(spec.Name); err != nil {
@@ -644,7 +651,7 @@ func (c *Client) RunContainer(ctx context.Context, workloadID, specHash string, 
 		return err
 	}
 
-	if reused, err := c.reuseContainer(ctx, workloadID, specHash, spec.Name, resolvedSecretFiles); reused || err != nil {
+	if reused, err := c.reuseContainer(ctx, workloadID, specHash, spec, resolvedSecretFiles, fetch); reused || err != nil {
 		return err
 	}
 
@@ -663,6 +670,14 @@ func (c *Client) RunContainer(ctx context.Context, workloadID, specHash string, 
 		for _, f := range resolvedSecretFiles {
 			secretMounts = append(secretMounts, fmt.Sprintf("%s:%s:ro", filepath.Join(root, f.Name), f.Target))
 		}
+	}
+
+	if len(spec.Secrets) > 0 {
+		dir, err := c.fetchSecrets(ctx, workloadID, spec, fetch)
+		if err != nil {
+			return err
+		}
+		secretMounts = append(secretMounts, dir+":/run/secrets:ro")
 	}
 
 	args := buildRunArgs(workloadID, spec, portAllocations, dnsIP, dnsPort, meshNet, secretMounts)
@@ -703,6 +718,9 @@ func (c *Client) RunContainer(ctx context.Context, workloadID, specHash string, 
 	labelArgs := []string{"--label", fmt.Sprintf("%s=%s", lastCommandLabel, cmdLabel)}
 	if specHash != "" {
 		labelArgs = append(labelArgs, "--label", specHashLabel+"="+specHash)
+	}
+	if len(spec.Secrets) > 0 {
+		labelArgs = append(labelArgs, "--label", secretsLabel+"="+secretNames(spec.Secrets))
 	}
 	args = append(args[:imageIdx:imageIdx], append(labelArgs, args[imageIdx:]...)...)
 
@@ -796,10 +814,12 @@ func (c *Client) StopContainer(ctx context.Context, name string) error {
 
 // reuseContainer reports whether name already holds workloadID's container
 // created with specHash, starting it if it is stopped. Staged secret files
-// are rewritten before a start, since tmpfs may have been cleared by a
-// reboot, but never under a running container whose bind mounts use them.
+// are rewritten (and declared secrets fetched again) before a start, since
+// tmpfs may have been cleared by a reboot, but never under a running container
+// whose bind mounts use them.
 // Any inspect failure (including "not found") means not reusable.
-func (c *Client) reuseContainer(ctx context.Context, workloadID, specHash, name string, resolvedSecretFiles []types.ResolvedSecretFile) (bool, error) {
+func (c *Client) reuseContainer(ctx context.Context, workloadID, specHash string, spec types.ContainerSpec, resolvedSecretFiles []types.ResolvedSecretFile, fetch *types.SecretFetch) (bool, error) {
+	name := spec.Name
 	if specHash == "" {
 		return false, nil
 	}
@@ -818,6 +838,11 @@ func (c *Client) reuseContainer(ctx context.Context, workloadID, specHash, name 
 	if err := stageSecretFiles(root, resolvedSecretFiles, func(types.ResolvedSecretFile) string { return "" }); err != nil {
 		return true, fmt.Errorf("stage secret files: %w", err)
 	}
+	if len(spec.Secrets) > 0 {
+		if _, err := c.fetchSecrets(ctx, workloadID, spec, fetch); err != nil {
+			return true, err
+		}
+	}
 	slog.Info("nerdctl: starting existing container with unchanged spec", "name", name)
 	_, err = c.run(ctx, "start", "--", name)
 	return true, err
@@ -825,6 +850,9 @@ func (c *Client) reuseContainer(ctx context.Context, workloadID, specHash, name 
 
 func (c *Client) StartContainer(ctx context.Context, name string) error {
 	if err := validateName(name); err != nil {
+		return err
+	}
+	if err := c.checkFetchedSecrets(ctx, name); err != nil {
 		return err
 	}
 	_, err := c.run(ctx, "start", "--", name)
@@ -848,6 +876,9 @@ func (c *Client) removeContainer(ctx context.Context, name string) error {
 	_, err := c.run(ctx, "rm", "--", name)
 	if rmErr := os.RemoveAll(filepath.Join(secretsRuntimeRoot(), name)); rmErr != nil {
 		slog.Warn("nerdctl: failed to remove secret staging dir", "container", name, "err", rmErr)
+	}
+	if rmErr := os.RemoveAll(fetchedRoot(name)); rmErr != nil {
+		slog.Warn("nerdctl: failed to remove fetched secrets", "container", name, "err", rmErr)
 	}
 	return err
 }
@@ -1642,6 +1673,9 @@ func (c *Client) InspectContainer(ctx context.Context, name string) (*ContainerI
 // RestartContainer restarts the named container.
 func (c *Client) RestartContainer(ctx context.Context, name string) error {
 	if err := validateName(name); err != nil {
+		return err
+	}
+	if err := c.checkFetchedSecrets(ctx, name); err != nil {
 		return err
 	}
 	_, err := c.run(ctx, "restart", "--", name)

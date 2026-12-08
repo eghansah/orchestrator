@@ -199,11 +199,30 @@ func (c OpenBaoConfig) WorkloadSecretsReady(caBundle string) error {
 		return errors.New("workload secrets need a verified https:// OpenBao address")
 	}
 	host := u.Hostname()
-	if ip := net.ParseIP(host); host == "localhost" || (ip != nil && (ip.IsLoopback() || ip.IsUnspecified())) {
+	name := strings.ToLower(strings.TrimSuffix(host, "."))
+	if ip := net.ParseIP(host); name == "localhost" || strings.HasSuffix(name, ".localhost") || (ip != nil && (ip.IsLoopback() || ip.IsUnspecified())) {
 		return fmt.Errorf("workload secrets cannot use %q: containers cannot reach the host's loopback address", host)
 	}
 	if !x509.NewCertPool().AppendCertsFromPEM([]byte(caBundle)) {
 		return errors.New("workload secrets need OpenBao's CA certificate under Trusted CAs, marked for OpenBao")
 	}
 	return nil
+}
+
+// SecretFetch tells an agent how to run secret-fetcher before a start. It
+// holds credentials: never log it or write it to Raft.
+type SecretFetch struct {
+	Address  string
+	CABundle string
+	KVMount  string
+	Logins   []SecretLogin
+}
+
+// SecretLogin is one service's one-time credential.
+type SecretLogin struct {
+	Service   string // empty for a single container
+	Identity  string
+	RoleID    string
+	WrapToken string   // response-wrapped secret_id
+	Require   []string // declared secret names
 }
