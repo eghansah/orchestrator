@@ -2773,6 +2773,7 @@ func (s *Server) handleDeployTemplate(w http.ResponseWriter, r *http.Request) {
 			}
 			if rolling {
 				updated.Phase = types.PhasePending
+				updated.Rollout++ // replace every replica, changed or not
 				if err := s.peer.ApplyWorkload(updated); err != nil {
 					writeError(w, raftHTTPStatus(err), "start rolling redeploy: "+err.Error())
 					return

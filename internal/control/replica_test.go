@@ -420,6 +420,47 @@ func TestReplicaUpdateRollsOneChildAtATime(t *testing.T) {
 	t.Fatal("replicas did not finish rolling to the new image")
 }
 
+func TestRedeployReplacesUnchangedReplicasOneAtATime(t *testing.T) {
+	c := newCluster(t)
+	for i := range 3 {
+		c.addNode(fmt.Sprintf("n%d", i))
+	}
+	c.submitReplicated("p", "web", 3)
+	c.converge()
+	c.rec.actual = &reportedReplicas{peer: c.peer}
+	removals := func() (n int) {
+		for _, node := range c.nodes {
+			n += len(node.removed)
+		}
+		return n
+	}
+
+	parent := c.peer.State().Clone().Workloads["p"]
+	parent.Rollout++
+	parent.Phase = types.PhasePending
+	if err := c.peer.ApplyWorkload(parent); err != nil {
+		t.Fatal(err)
+	}
+	for cycle := range 20 {
+		before := removals()
+		c.rec.reconcile(context.Background())
+		if removals()-before > 1 {
+			t.Fatalf("cycle %d removed %d replicas at once", cycle, removals()-before)
+		}
+	}
+	if got := removals(); got != 3 {
+		t.Fatalf("removed %d replicas, want each of the 3 exactly once", got)
+	}
+	for id, child := range c.children("p") {
+		if child.Rollout != 1 || child.Phase != types.PhaseRunning {
+			t.Errorf("%s: rollout %d, phase %v", id, child.Rollout, child.Phase)
+		}
+	}
+	if phase := c.peer.State().Workloads["p"].Phase; phase != types.PhaseRunning {
+		t.Errorf("parent phase %v", phase)
+	}
+}
+
 func TestStackReplicaUpdateConverges(t *testing.T) {
 	c := newCluster(t)
 	c.addNode("n0")

@@ -33,4 +33,13 @@ func TestTemplateDeployUpdatesReplicatedParentInPlace(t *testing.T) {
 	if len(state.Workloads) != 1 || state.Workloads[old.ID].Container.Image != "nginx:v2" || state.Workloads[old.ID].Phase != types.PhasePending {
 		t.Fatalf("rolling deploy changed workload identity or spec: %+v", state.Workloads)
 	}
+
+	// Redeploying an unchanged definition must still roll the replicas.
+	before := state.Workloads[old.ID].Rollout
+	if res := call(t, s, "POST", "/api/templates/"+template.ID+"/deploy", ""); res.Code != 200 {
+		t.Fatalf("redeploy: %d %s", res.Code, res.Body)
+	}
+	if got := s.peer.State().Workloads[old.ID].Rollout; got != before+1 {
+		t.Errorf("rollout = %d, want %d", got, before+1)
+	}
 }
