@@ -177,6 +177,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/workloads/run", a(s.handleRun))
 	mux.Handle("POST /api/workloads/stack", a(s.handleStack))
 	mux.Handle("POST /api/workloads/{id}/remove", a(s.handleRemove))
+	mux.Handle("POST /api/workloads/{id}/save-definition", a(s.handleSaveDefinition))
 	mux.Handle("POST /api/nodes/{id}/drain", a(s.handleDrain))
 	mux.Handle("GET /api/ingress", a(s.handleListIngress))
 	mux.Handle("POST /api/ingress", a(s.handleCreateIngress))
@@ -800,7 +801,6 @@ func (s *Server) handleGetWorkload(w http.ResponseWriter, r *http.Request) {
 		Labels      map[string]string `json:"labels,omitempty"`
 		Namespace   string            `json:"namespace,omitempty"`
 		ComposeYAML string            `json:"compose_yaml,omitempty"`
-		secretDeclJSON
 	}
 
 	out := workloadSpecJSON{
@@ -815,7 +815,6 @@ func (s *Server) handleGetWorkload(w http.ResponseWriter, r *http.Request) {
 		out.Env = c.Env
 		out.Labels = c.Labels
 		out.Namespace = c.Namespace
-		out.secretDeclJSON = secretDecls(c.Secrets, c.SecretOwners)
 		for _, p := range c.Ports {
 			out.Ports = append(out.Ports, portSpecJSON{ContainerPort: p.ContainerPort, Protocol: p.Protocol})
 		}
@@ -825,7 +824,6 @@ func (s *Server) handleGetWorkload(w http.ResponseWriter, r *http.Request) {
 	}
 	if wl.Stack != nil {
 		out.ComposeYAML = wl.Stack.ComposeYAML
-		out.secretDeclJSON = secretDecls(wl.Stack.Secrets, wl.Stack.SecretOwners)
 	}
 	writeJSON(w, out)
 }
@@ -2702,7 +2700,9 @@ func (s *Server) handleUpdateTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req templateRequestJSON
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	var sent map[string]json.RawMessage // which settings the client mentioned
+	body, err := io.ReadAll(r.Body)
+	if err != nil || json.Unmarshal(body, &req) != nil || json.Unmarshal(body, &sent) != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
@@ -2711,6 +2711,7 @@ func (s *Server) handleUpdateTemplate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	keepUnsentSettings(&t, state.Templates[id], sent)
 	t.ID = id
 	t.CreatedAt = state.Templates[id].CreatedAt
 	if err := s.peer.ApplyTemplate(t); err != nil {
