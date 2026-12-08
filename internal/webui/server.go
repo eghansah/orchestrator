@@ -212,6 +212,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/registries", a(s.handleCreateRegistry))
 	mux.Handle("POST /api/registries/{id}/update", a(s.handleUpdateRegistry))
 	mux.Handle("POST /api/registries/{id}/delete", a(s.handleDeleteRegistry))
+	mux.Handle("GET /api/deleted", a(s.handleListDeleted))
+	mux.Handle("POST /api/deleted/{name}/restore", a(s.handleRestoreDeleted))
+	mux.Handle("POST /api/deleted/{name}/delete", a(s.handleDeleteDeleted))
 	mux.Handle("GET /api/templates", a(s.handleListTemplates))
 	mux.Handle("POST /api/templates", a(s.handleCreateTemplate))
 	mux.Handle("POST /api/templates/{id}/update", a(s.handleUpdateTemplate))
@@ -2699,7 +2702,8 @@ func (s *Server) handleUpdateTemplate(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDeleteTemplate(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if err := s.peer.RemoveTemplate(id); err != nil {
+	// Moves to Deleted items; see handleDeleteDeleted for removing it for good.
+	if err := s.peer.DeleteTemplate(id, time.Now()); err != nil {
 		writeError(w, raftHTTPStatus(err), err.Error())
 		return
 	}

@@ -179,7 +179,7 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
     try {
       await api.deleteTemplate(deleteTarget.id);
       setTemplates((ts) => ts.filter((t) => t.id !== deleteTarget.id));
-      addFlash("success", `Definition "${deleteTarget.name}" deleted`);
+      addFlash("success", `Definition "${deleteTarget.name}" moved to Deleted items`);
       setDeleteTarget(null);
     } catch (e) {
       addFlash("error", String(e));
@@ -546,7 +546,10 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
         }
       >
         {deleteTarget && (
-          <Box>Delete definition <strong>{deleteTarget.name}</strong>? This cannot be undone.</Box>
+          <Box>
+            Move definition <strong>{deleteTarget.name}</strong> to Deleted items? Its name stays reserved. To
+            restore it, run <code>ctl deleted restore {deleteTarget.name}</code>.
+          </Box>
         )}
       </Modal>
     </ContentLayout>

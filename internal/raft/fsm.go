@@ -49,6 +49,14 @@ const (
 	cmdApplyHeadlessService                 // add or update a headless service (mesh DNS alias)
 	cmdRemoveHeadlessService                // remove a headless service
 	cmdSetIngressTLSPolicy                  // update the HTTPS ingress policy
+	cmdDeleteTemplate                       // move a definition to Deleted items
+	cmdAddDeletedItem                       // keep a removed workload's secrets in Deleted items
+	cmdSchedulePurge                        // delete an item from Deleted items, after the retention period
+	cmdRestoreDeletedItem                   // take an item back out of Deleted items
+	cmdPurgeDeletedItem                     // forget an item and its secret record
+	cmdRecordSecrets                        // note secret names written to OpenBao for a service
+	cmdForgetSecrets                        // note secret names removed from OpenBao
+	cmdRemoveSecretRecord                   // forget a workload's secret record
 )
 
 // cmdType values are persisted in the Raft log and in snapshots — new consts
@@ -114,6 +122,8 @@ type ClusterState struct {
 	NextServicePort  uint32                           `json:"next_service_port"` // service port pool
 	MeshCIDR         string                           `json:"mesh_cidr"`         // cluster mesh range; leader carves a /24 per node
 	IngressTLSPolicy *types.IngressTLSPolicy          `json:"ingress_tls_policy,omitempty"`
+	DeletedItems     map[string]types.DeletedItem     `json:"deleted_items,omitempty"`  // by name
+	SecretRecords    map[string]types.SecretRecord    `json:"secret_records,omitempty"` // by workload name
 }
 
 func newClusterState() ClusterState {
@@ -520,7 +530,20 @@ func (f *fsm) Apply(l *raft.Log) any {
 				return fmt.Errorf("template name %q already exists", t.Name)
 			}
 		}
+		// A new definition must not inherit a deleted one's secrets.
+		if _, held := f.state.DeletedItems[t.Name]; held {
+			return fmt.Errorf("name %q is held by an item in Deleted items; restore it, or choose another name", t.Name)
+		}
+		// Workload secrets cannot be read back, so they cannot follow a rename.
+		if old, ok := f.state.Templates[t.ID]; ok && old.Name != t.Name &&
+			(f.state.SecretRecords[old.Name].HasOwnSecrets() || declaresOwnSecrets(old)) {
+			return fmt.Errorf("cannot rename %q: it has workload secrets, which cannot be moved to a new name", old.Name)
+		}
 		f.state.Templates[t.ID] = t
+
+	case cmdDeleteTemplate, cmdAddDeletedItem, cmdSchedulePurge, cmdRestoreDeletedItem, cmdPurgeDeletedItem,
+		cmdRecordSecrets, cmdForgetSecrets, cmdRemoveSecretRecord:
+		return f.applyLifetime(cmd)
 
 	case cmdRemoveTemplate:
 		var id string

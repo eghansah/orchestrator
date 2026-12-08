@@ -16,7 +16,8 @@ small init binary, so values no longer pass through the leader.
 
 - **Design:** [`workload-secrets-design.md`](workload-secrets-design.md)
 - **Status:** in progress; works for containers and compose stacks through
-  `ctl`. Cleanup on delete, the web console and installer setup are not built.
+  `ctl`, including Deleted items. The web console and installer setup are not
+  built.
 
 ## 🟢 Control-plane and worker roles in one binary
 

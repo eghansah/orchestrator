@@ -2,6 +2,16 @@
 
 Workload definitions can reference two kinds of externally-stored values instead of baking them into the definition as literal text: **Secrets** (sensitive, OpenBao-backed) and **Config** (plaintext, shared, stored directly in cluster state). Both are resolved fresh into environment variables every time a definition is deployed — rotating a secret or updating a config value takes effect on the next deploy without editing the definition.
 
+## Deleting a definition
+
+Deleting a definition moves it to **Deleted items**, where its name stays reserved. The console has no page for Deleted items yet; use `ctl`:
+
+```bash
+ctl deleted list
+ctl deleted restore NAME
+ctl deleted delete NAME     # permanently deleted 30 days later
+```
+
 ## When to use which
 
 | | Secrets | Config |

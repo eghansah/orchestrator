@@ -322,6 +322,50 @@ func (p *Peer) ApplyTemplate(t types.WorkloadTemplate) error {
 	return p.apply(cmdApplyTemplate, t)
 }
 
+// DeleteTemplate moves a definition to Deleted items.
+func (p *Peer) DeleteTemplate(id string, at time.Time) error {
+	return p.apply(cmdDeleteTemplate, deleteTemplate{ID: id, At: at})
+}
+
+// AddDeletedItem puts item in Deleted items, unless its name is already there
+// or belongs to a definition.
+func (p *Peer) AddDeletedItem(item types.DeletedItem) error {
+	return p.apply(cmdAddDeletedItem, item)
+}
+
+// SchedulePurge sets when an item is purged, if not already set.
+func (p *Peer) SchedulePurge(name string, at time.Time) error {
+	return p.apply(cmdSchedulePurge, types.DeletedItem{Name: name, PurgeAt: at})
+}
+
+// RestoreDeletedItem takes an item out of Deleted items, bringing back its
+// definition if it has one.
+func (p *Peer) RestoreDeletedItem(name string) error {
+	return p.apply(cmdRestoreDeletedItem, name)
+}
+
+// PurgeDeletedItem forgets an item and its secret record. The secrets in
+// OpenBao must already be gone.
+func (p *Peer) PurgeDeletedItem(name string) error {
+	return p.apply(cmdPurgeDeletedItem, name)
+}
+
+// RecordSecrets notes names written for a service of a workload. An empty map
+// records only that the service has an identity.
+func (p *Peer) RecordSecrets(workload, service string, secrets map[string]types.SecretScope) error {
+	return p.apply(cmdRecordSecrets, secretsChange{Name: workload, Service: service, Secrets: secrets})
+}
+
+// ForgetSecrets notes names removed from a service's path.
+func (p *Peer) ForgetSecrets(workload, service string, names []string) error {
+	return p.apply(cmdForgetSecrets, secretsChange{Name: workload, Service: service, Forget: names})
+}
+
+// RemoveSecretRecord forgets everything recorded for a workload.
+func (p *Peer) RemoveSecretRecord(workload string) error {
+	return p.apply(cmdRemoveSecretRecord, workload)
+}
+
 // RemoveTemplate removes a workload template from the Raft log.
 func (p *Peer) RemoveTemplate(id string) error {
 	return p.apply(cmdRemoveTemplate, id)

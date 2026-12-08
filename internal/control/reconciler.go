@@ -69,6 +69,7 @@ func (r *Reconciler) reconcile(ctx context.Context) {
 	if r.leaderSince.IsZero() {
 		r.leaderSince = time.Now()
 	}
+	r.ctrl.purgeDueItems(ctx, time.Now())
 	// Cheap no-op once every alias is name-bound.
 	r.ctrl.MigrateHeadlessTargets()
 	state := r.ctrl.peer.State()

@@ -64,6 +64,10 @@ type Server struct {
 	// secretsReady replaces OpenBaoConfig.WorkloadSecretsReady in tests,
 	// whose OpenBao stand-in listens on loopback.
 	secretsReady func(types.OpenBaoConfig, string) error
+
+	// lifetimeMu keeps purging, restoring and writing secrets apart.
+	lifetimeMu    sync.Mutex
+	purgeWarnedAt time.Time
 }
 
 // SetCronScheduler wires up the running CronScheduler so RunCronJobNow can
@@ -549,6 +553,12 @@ func (s *Server) removeWorkloads(ctx context.Context, targets []types.Workload) 
 		}
 		if i == 0 && firstErr != nil {
 			break // keep the parent while any child remains
+		}
+		if err := s.keepRemovedSecrets(ctx, t); err != nil {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("keep secrets of %s: %w", t.ID, err)
+			}
+			continue // the record stays, so this is retried
 		}
 		if err := s.peer.RemoveWorkload(t.ID); err != nil && firstErr == nil {
 			firstErr = fmt.Errorf("remove %s from raft: %w", t.ID, err)

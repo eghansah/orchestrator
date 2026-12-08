@@ -59,6 +59,16 @@ service ControlService {
   // value goes to OpenBao and is not stored by the orchestrator.
   rpc SetWorkloadSecret(SetWorkloadSecretRequest) returns (SetWorkloadSecretResponse);
 
+  // ListDeletedItems returns deleted definitions and the secrets kept from
+  // removed workloads.
+  rpc ListDeletedItems(ListDeletedItemsRequest) returns (ListDeletedItemsResponse);
+
+  // RestoreDeletedItem takes an item back out of Deleted items.
+  rpc RestoreDeletedItem(RestoreDeletedItemRequest) returns (RestoreDeletedItemResponse);
+
+  // DeleteDeletedItem schedules an item to be purged after 30 days.
+  rpc DeleteDeletedItem(DeleteDeletedItemRequest) returns (DeleteDeletedItemResponse);
+
   // ListSecrets returns all secret metadata (never plaintext values).
   rpc ListSecrets(ListSecretsRequest) returns (ListSecretsResponse);
 
@@ -308,6 +318,28 @@ message SetWorkloadSecretRequest {
 }
 
 message SetWorkloadSecretResponse {}
+
+message DeletedItem {
+  string name       = 1;
+  bool   definition = 2; // false: secrets kept from a removed workload
+  int64  deleted_at = 3; // unix seconds
+  int64  purge_at   = 4; // unix seconds; 0 until deleted from Deleted items
+  repeated string secrets = 5; // "NAME" or "service:NAME" of its own secrets
+}
+
+message ListDeletedItemsRequest {}
+
+message ListDeletedItemsResponse {
+  repeated DeletedItem items = 1;
+}
+
+message RestoreDeletedItemRequest { string name = 1; }
+
+message RestoreDeletedItemResponse {}
+
+message DeleteDeletedItemRequest { string name = 1; }
+
+message DeleteDeletedItemResponse { int64 purge_at = 1; }
 
 message ListSecretsRequest {}
 

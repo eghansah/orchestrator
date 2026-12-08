@@ -46,6 +46,9 @@ func (s *Server) checkSubmittedSecrets(wl types.Workload) error {
 	if !hasServiceSecrets(wl) {
 		return nil
 	}
+	if _, held := s.peer.State().DeletedItems[wl.SecretOwnerName()]; held {
+		return status.Error(codes.FailedPrecondition, heldName(wl.SecretOwnerName()))
+	}
 	if err := s.workloadSecretsReady(); err != nil {
 		return status.Error(codes.FailedPrecondition, err.Error())
 	}
@@ -97,7 +100,22 @@ func (s *Server) prepareSecrets(ctx context.Context, node gen.NodeServiceClient,
 		if err != nil {
 			return nil, err
 		}
+		// Recorded before OpenBao is touched, so nothing can be left there
+		// that a purge does not know about.
+		owner := wl.SecretOwnerName()
+		globalsDeclared := map[string]types.SecretScope{}
+		for _, sec := range byService[service] {
+			if sec.EffectiveScope() == types.SecretScopeGlobal {
+				globalsDeclared[sec.Name] = types.SecretScopeGlobal
+			}
+		}
+		if err := s.recordSecrets(owner, service, globalsDeclared); err != nil {
+			return nil, err
+		}
 		if err := bao.EnsureWorkloadRole(ctx, identity); err != nil {
+			return nil, err
+		}
+		if err := s.dropStaleCopies(ctx, bao, owner, service, identity, globalsDeclared); err != nil {
 			return nil, err
 		}
 		login := types.SecretLogin{Service: service, Identity: identity}
@@ -151,9 +169,20 @@ func (s *Server) SetWorkloadSecret(ctx context.Context, req *gen.SetWorkloadSecr
 	if err := s.workloadSecretsReady(); err != nil {
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
 	}
+	s.lifetimeMu.Lock()
+	defer s.lifetimeMu.Unlock()
+	// A deployed workload keeps its secrets writable even if its definition
+	// has been deleted; otherwise a held name takes no new values.
+	state := s.peer.State()
+	if _, held := state.DeletedItems[req.Workload]; held && !deployed(state, req.Workload) {
+		return nil, status.Error(codes.FailedPrecondition, heldName(req.Workload))
+	}
 	bao, err := s.baoClient(ctx)
 	if err != nil {
 		return nil, status.Errorf(codes.Unavailable, "openbao: %v", err)
+	}
+	if err := s.recordSecrets(req.Workload, req.Service, map[string]types.SecretScope{req.Name: types.SecretScopeWorkload}); err != nil {
+		return nil, raftStatus(err, "record secret: %v", err)
 	}
 	if err := bao.PutWorkloadSecret(ctx, identity, req.Name, req.Value); err != nil {
 		return nil, status.Errorf(codes.Internal, "write secret: %v", err)
