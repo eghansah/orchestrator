@@ -2,6 +2,35 @@
 
 Workload definitions can reference two kinds of externally-stored values instead of baking them into the definition as literal text: **Secrets** (sensitive, OpenBao-backed) and **Config** (plaintext, shared, stored directly in cluster state). Both are resolved fresh into environment variables every time a definition is deployed — rotating a secret or updating a config value takes effect on the next deploy without editing the definition.
 
+## Workload secrets
+
+A **workload secret** is delivered as a read-only file, `/run/secrets/<NAME>` (mode 0400), by an OpenBao login that can read only that one service's secrets. Prefer this to secret refs: the value never appears in environment variables. It needs the one-time setup in [OpenBao setup](openbao-setup.md); the **Secrets** page says whether it is done.
+
+There are two kinds, and one service can use both:
+
+- **This workload's own** — you type the value in the definition or submit form. It is stored in OpenBao under the workload's name and cannot be read back.
+- **Global secret** — one made on the **Secrets** page and shared. Each service that lists it gets a copy.
+
+In the console, use **Secrets** in a definition or in either submit form. For a compose stack, name the service on each row. With `ctl`:
+
+```bash
+ctl secret set --workload web --name DB_PASS --value-file -
+ctl run --name web --workload-secret DB_PASS --global-secret shared-key IMAGE
+
+ctl secret set --workload shop --service db --name PASS --value-file -
+ctl stack --name shop -f compose.yml --workload-secret db:PASS --secret-owner db=999
+```
+
+Things to know:
+
+- **Names.** The workload (and compose service) name must be lowercase letters, digits, `_` or `-`.
+- **File owner.** Files belong to the user set by the image or compose file. If that is a name rather than a number, or the app switches user itself, give a numeric `uid[:gid]`.
+- **New values** reach a service when it next starts. **Redeploy** the definition. With more than one replica, Redeploy replaces replicas only if the definition changed, so to pick up a new value alone, remove the workload and deploy it again.
+- **Removing a secret** from a definition does not delete its value, and the value is still delivered while the service has other secrets. Use **Delete stored value** (or `ctl secret unset --workload web --name DB_PASS`). This is immediate and permanent.
+- **Without a definition,** removing a workload that has its own secrets moves them to Deleted items. Run `ctl deleted restore NAME` before submitting it again.
+- **Renaming** a definition that has its own secrets is not allowed.
+- **Export and import** carry secret names, never values. The import report lists the values you still need to set.
+
 ## Deleting a definition
 
 Deleting a definition moves it to **Deleted items**, where its name stays reserved. Restore or remove it from **Workloads → Deleted items**, or with `ctl`:

@@ -2884,6 +2884,10 @@ func (s *Server) handleImportTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	t := templateFromEntry(bundle.Template, id, createdAt)
+	if err := checkTemplateSecrets(t); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if err := s.peer.ApplyTemplate(t); err != nil {
 		writeError(w, raftHTTPStatus(err), err.Error())
 		return
@@ -4001,6 +4005,7 @@ type importReport struct {
 	Imported map[string]int `json:"imported"`
 	Skipped  []string       `json:"skipped,omitempty"`
 	Errors   []string       `json:"errors,omitempty"`
+	Notes    []string       `json:"notes,omitempty"` // what is left for the user to do
 }
 
 func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
@@ -4165,6 +4170,7 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 			report.Skipped = append(report.Skipped, "workload "+name+" already exists")
 			continue
 		}
+		_, wasHeld := s.peer.State().DeletedItems[name]
 		if overwrite {
 			failed := false
 			for _, id := range existingIDs {
@@ -4183,6 +4189,14 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 			}
 			if failed {
 				continue
+			}
+			// Removing a workload with no definition moves its secrets to
+			// Deleted items. This is a replacement, so they stay with it.
+			if _, held := s.peer.State().DeletedItems[name]; held && !wasHeld {
+				if _, err := s.ctrl.RestoreDeletedItem(ctx, &gen.RestoreDeletedItemRequest{Name: name}); err != nil {
+					report.Errors = append(report.Errors, "workload "+name+": its secrets are in Deleted items: "+err.Error())
+					continue
+				}
 			}
 		}
 		var resp *gen.SubmitResponse
@@ -4347,6 +4361,10 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 			id, createdAt = existing.ID, existing.CreatedAt
 		}
 		t := templateFromEntry(te, id, createdAt)
+		if err := checkTemplateSecrets(t); err != nil {
+			report.Errors = append(report.Errors, "template "+te.Name+": "+err.Error())
+			continue
+		}
 		if err := s.peer.ApplyTemplate(t); err != nil {
 			report.Errors = append(report.Errors, "template "+te.Name+": "+err.Error())
 			continue
@@ -4354,6 +4372,7 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 		report.Imported["templates"]++
 	}
 
+	report.Notes = s.missingSecretValues(b)
 	return report
 }
 

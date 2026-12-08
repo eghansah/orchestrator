@@ -729,6 +729,15 @@ A node also refuses to start a firing that its copy of the cluster state already
 
 **Guarantees.** The orchestrator starts each attempt of a firing at most once. External effects happen exactly once only for at-most-once jobs whose result was recovered. An at-least-once job's effects can happen up to 3 times, once per attempt, so make such jobs idempotent. Losing a node's data directory loses its journal; the leader then cannot tell "never started" from "ran", so treat that as at-least-once.
 
+## Workload secrets
+
+Each service gets its own OpenBao identity and reads its secrets from `/run/secrets`. Usage is in [templates-secrets-config.md](templates-secrets-config.md), the OpenBao setup in [openbao-setup.md](openbao-setup.md), and the design and its limits in [workload-secrets-design.md](workload-secrets-design.md). Upgrade every node before using them: the leader will not place such a workload on an older agent.
+
+```bash
+ctl secret set|unset --workload NAME [--service SERVICE] --name SECRET
+ctl deleted list|restore|delete
+```
+
 ## Web console
 
 The web console is available at `http://<node>:7948`. It provides:

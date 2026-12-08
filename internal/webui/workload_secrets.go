@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	gen "github.com/eghansah/orchestrator/internal/grpc/gen"
+	"github.com/eghansah/orchestrator/pkg/export"
 	"github.com/eghansah/orchestrator/pkg/types"
 )
 
@@ -63,6 +64,42 @@ func checkTemplateSecrets(t types.WorkloadTemplate) error {
 		wl.Stack = &spec
 	}
 	return types.ValidateWorkloadSecrets(wl)
+}
+
+// missingSecretValues lists the workload secrets a bundle declares that have no
+// value here. Exports carry names only.
+func (s *Server) missingSecretValues(b *export.Bundle) []string {
+	records := s.peer.State().SecretRecords
+	missing := map[string]bool{}
+	check := func(workload string, secrets []types.ServiceSecret) {
+		for _, sec := range secrets {
+			if sec.EffectiveScope() != types.SecretScopeWorkload || records[workload].Services[sec.Service][sec.Name] != "" {
+				continue
+			}
+			cmd := "ctl secret set --workload " + workload
+			if sec.Service != "" {
+				cmd += " --service " + sec.Service
+			}
+			missing[workload+" needs a value for "+sec.Name+": "+cmd+" --name "+sec.Name+" --value-file -"] = true
+		}
+	}
+	for _, e := range b.Workloads {
+		if e.Container != nil {
+			check(e.Container.Name, e.Container.Secrets)
+		}
+		if e.Stack != nil {
+			check(e.Stack.Name, e.Stack.Secrets)
+		}
+	}
+	for _, e := range b.Templates {
+		if e.Container != nil {
+			check(e.Name, e.Container.Secrets)
+		}
+		if e.Stack != nil {
+			check(e.Name, e.Stack.Secrets)
+		}
+	}
+	return slices.Sorted(maps.Keys(missing))
 }
 
 type workloadSecretJSON struct {

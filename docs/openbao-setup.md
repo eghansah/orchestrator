@@ -47,6 +47,27 @@ Whichever auth method you use, the identity must be able to:
 
 "Save & test" on the connection form checks exactly these capabilities before the config is persisted, so a missing policy grant fails immediately here rather than silently later when a secret is created or placed.
 
+## Per-service workload secrets
+
+[Workload secrets](templates-secrets-config.md) give each service its own OpenBao login. The installer zip sets this up on a new install. To add it to an install it made earlier, run the new `install.sh` on the node that runs OpenBao with `BAO_TOKEN=<root token>` set and OpenBao unsealed, then `systemctl --user restart orchestrator`.
+
+For your own OpenBao:
+
+1. The connection must be `https` on an address containers can reach (not localhost), with certificate verification on and its CA under **Trusted CAs**, marked for OpenBao.
+2. As an OpenBao admin, run `openbao-workload-setup.sh` (in the release download) once, with `BAO_ADDR` and `BAO_TOKEN` set. Pass `--kv-mount` if your KV mount is not `secret`. It creates the `approle-workloads` auth method and the `orch-workload` and `orch-control` policies.
+3. Give the orchestrator `orch-control` as well as its own policy. List every policy it should keep:
+
+   ```
+   bao write auth/approle/role/orchestrator token_policies="orchestrator,orch-control"
+   ```
+
+   With a static token, mint a new one with both policies instead.
+4. Restart the orchestrator so it logs in again (otherwise the change can take up to the token's maximum lifetime).
+
+The **Secrets** page then shows "Workload secrets can be delivered", or says what is missing. Upgrade every node before using them.
+
+`orch-control` lets the orchestrator create, update and delete workload secrets and roles, but not read or list those secrets.
+
 ## Individual secrets
 
 Nothing about individual secret values needs manual setup in OpenBao — once the mount and auth are in place, use "Create secret" on this page (or `ctl secret create`) to write values.
