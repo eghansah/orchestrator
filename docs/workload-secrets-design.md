@@ -118,6 +118,20 @@ that does, the agent passes the declared names as `-require A,B`: the fetcher
 still writes everything on the path, and fails naming any declared secret that
 is not stored. With nothing declared and nothing stored it succeeds.
 
+### Compose stacks
+
+- Each declaring service gets its own identity, login and directory. Services
+  that declare nothing are untouched.
+- All fetches must succeed before anything is started or replaced.
+- A service's directory path stays the same between placements. `compose up`
+  therefore leaves healthy services alone: healing a stack fetches only for
+  services that are not running. A changed stack spec replaces every declaring
+  service (a label carries the spec hash).
+- The file owner is the definition's value, else the compose `user:`, else the
+  image's user. With `${VAR}` or `build:`, the definition must give it.
+- A declaring service may not mount anything else under `/run/secrets`,
+  including compose's own `secrets:`.
+
 ### Rootless ownership
 
 The output directory stays owned by container root (the orchestrator's host
@@ -163,7 +177,10 @@ unreadable to a non-root app; confirmed 2026-12-08.
       node, replicas on a live cluster. Until slice 5, removing a workload leaves
       its secrets and role in OpenBao, and a global secret that is no longer
       declared is still delivered from its old copy.
-   4. Compose stacks.
+   4. **Done 2026-12-08.** Compose stacks. Checked live: each service read only
+      its own files, healing one service left the others running, and a simulated
+      reboot fetched again. Redeploying a stack was checked only in unit tests
+      and a bare `compose` run: the console cannot declare stack secrets yet.
    5. Lifetime: Deleted items and the 30-day purge, rename block, stale global
       copies, replicas.
    6. API and web console.
@@ -190,13 +207,21 @@ unreadable to a non-root app; confirmed 2026-12-08.
   the wrapped `secret_id`.
 - Audit alerting: a service login with no matching placement.
 
-## Using it (containers)
+## Using it
 
 ```
 scripts/openbao-workload-setup.sh        # once, as an OpenBao admin
 ctl secret set --workload web --name DB_PASS --value-file -
 ctl secret create --name shared-key --value-file key.txt     # a global secret
 ctl run --name web --workload-secret DB_PASS --global-secret shared-key IMAGE
+```
+
+For a stack, name the service in each flag:
+
+```
+ctl secret set --workload shop --service db --name PASS --value-file -
+ctl stack --name shop -f compose.yml --workload-secret db:PASS \
+  --global-secret db:shared-key --secret-owner db=999
 ```
 
 Then add the `orch-control` policy to the orchestrator's OpenBao identity. The

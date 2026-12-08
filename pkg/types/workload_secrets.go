@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net"
 	"net/url"
-	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -133,6 +132,11 @@ func ValidateWorkloadSecrets(w Workload) error {
 			return err
 		}
 	}
+	if w.Stack != nil && len(declared) > 0 {
+		if err := checkComposeSecretServices(w.Stack.ComposeYAML, services); err != nil {
+			return err
+		}
+	}
 	return checkLegacySecretMounts(w, services)
 }
 
@@ -140,8 +144,7 @@ func ValidateWorkloadSecrets(w Workload) error {
 // on a service whose whole /run/secrets directory is about to be mounted.
 func checkLegacySecretMounts(w Workload, services map[string]bool) error {
 	clash := func(service, target string) error {
-		clean := path.Clean(target)
-		if services[service] && (clean == "/run/secrets" || strings.HasPrefix(clean, "/run/secrets/")) {
+		if services[service] && underRunSecrets(target) {
 			return fmt.Errorf("mount %s clashes with the service's declared secrets; declare it as a global secret instead", target)
 		}
 		return nil

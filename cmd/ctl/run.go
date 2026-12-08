@@ -121,7 +121,10 @@ func runStackCmd(server string, args []string) {
 	file := fs.String("f", "", "path to compose file (required)")
 	replicas := fs.Int("replicas", 1, "number of stack instances to run across nodes")
 	relocatable := fs.Bool("relocatable", false, "allow moving to another node when its node is lost, even with volumes")
-	var secrets, secretMounts, configs stringList
+	var secrets, secretMounts, configs, workloadSecrets, globalSecrets, owners stringList
+	fs.Var(&workloadSecrets, "workload-secret", "mount a service's own secret at /run/secrets/NAME, as `SERVICE:NAME` (repeatable); set it with \"ctl secret set\"")
+	fs.Var(&globalSecrets, "global-secret", "mount a global secret into a service, as `SERVICE:NAME` (repeatable)")
+	fs.Var(&owners, "secret-owner", "numeric owner of a service's secret files, as `SERVICE=UID[:GID]` (repeatable)")
 	fs.Var(&secrets, "secret", "inject secret as env var `ENV_VAR=secret_name` (repeatable)")
 	fs.Var(&secretMounts, "secret-mount", "mount secret as a file `SERVICE:secret_name[:target[:mode]]` (repeatable)")
 	fs.Var(&configs, "config", "inject config value as env var `ENV_VAR=config_name` (repeatable)")
@@ -145,6 +148,15 @@ func runStackCmd(server string, args []string) {
 		die("read %s: %v", *file, err)
 	}
 
+	declared, err := stackSecrets(workloadSecrets, globalSecrets)
+	if err != nil {
+		die("%v", err)
+	}
+	secretOwnersByService, err := stackSecretOwners(owners)
+	if err != nil {
+		die("%v", err)
+	}
+
 	conn, client := dial(server)
 	defer conn.Close()
 	c, cancel := reqCtx()
@@ -159,6 +171,8 @@ func runStackCmd(server string, args []string) {
 			SecretMounts: parseSecretMounts(secretMounts),
 			ConfigRefs:   parseConfigRefs(configs),
 			Relocatable:  *relocatable,
+			Secrets:      declared,
+			SecretOwners: secretOwnersByService,
 		},
 	})
 	if err != nil {
@@ -326,4 +340,38 @@ func secretOwners(owner string) map[string]string {
 		return nil
 	}
 	return map[string]string{"": owner}
+}
+
+// stackSecrets builds a stack's declarations from SERVICE:NAME entries.
+func stackSecrets(workload, global []string) ([]*gen.ServiceSecret, error) {
+	var out []*gen.ServiceSecret
+	for scope, entries := range [][]string{workload, global} {
+		for _, entry := range entries {
+			service, name, ok := strings.Cut(entry, ":")
+			if !ok || service == "" || name == "" {
+				return nil, fmt.Errorf("invalid secret %q: expected SERVICE:NAME", entry)
+			}
+			s := &gen.ServiceSecret{Service: service, Name: name}
+			if scope == 1 {
+				s.Scope = "global"
+			}
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+func stackSecretOwners(entries []string) (map[string]string, error) {
+	var out map[string]string
+	for _, entry := range entries {
+		service, owner, ok := strings.Cut(entry, "=")
+		if !ok || service == "" || owner == "" {
+			return nil, fmt.Errorf("invalid --secret-owner %q: expected SERVICE=UID[:GID]", entry)
+		}
+		if out == nil {
+			out = map[string]string{}
+		}
+		out[service] = owner
+	}
+	return out, nil
 }

@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -44,22 +46,16 @@ func (s *Server) checkSubmittedSecrets(wl types.Workload) error {
 	if !hasServiceSecrets(wl) {
 		return nil
 	}
-	if wl.Stack != nil {
-		return status.Error(codes.Unimplemented, "per-service workload secrets are not available for stacks yet")
-	}
 	if err := s.workloadSecretsReady(); err != nil {
 		return status.Error(codes.FailedPrecondition, err.Error())
 	}
 	return nil
 }
 
-// prepareSecrets has the node pull its images, then readies the service in
-// OpenBao and mints its one-time login. Pulling first keeps a slow pull from
-// outlasting the login.
+// prepareSecrets has the node pull its images, then readies each declaring
+// service in OpenBao and mints its one-time login. Pulling first keeps a slow
+// pull from outlasting the logins.
 func (s *Server) prepareSecrets(ctx context.Context, node gen.NodeServiceClient, wl types.Workload) (*types.SecretFetch, error) {
-	if wl.Container == nil {
-		return nil, errors.New("only available for containers")
-	}
 	if err := s.workloadSecretsReady(); err != nil {
 		return nil, err
 	}
@@ -74,10 +70,18 @@ func (s *Server) prepareSecrets(ctx context.Context, node gen.NodeServiceClient,
 		return nil, fmt.Errorf("node cannot deliver them: %s", resp.Reason)
 	}
 
-	identity, err := wl.SecretIdentity("")
-	if err != nil {
-		return nil, err
+	var declared []types.ServiceSecret
+	switch {
+	case wl.Container != nil:
+		declared = wl.Container.Secrets
+	case wl.Stack != nil:
+		declared = wl.Stack.Secrets
 	}
+	byService := map[string][]types.ServiceSecret{} // "" for a container
+	for _, sec := range declared {
+		byService[sec.Service] = append(byService[sec.Service], sec)
+	}
+
 	state := s.peer.State()
 	globals := map[string]string{} // name → OpenBao path
 	for _, sec := range state.Secrets {
@@ -87,26 +91,37 @@ func (s *Server) prepareSecrets(ctx context.Context, node gen.NodeServiceClient,
 	if err != nil {
 		return nil, err
 	}
-	if err := bao.EnsureWorkloadRole(ctx, identity); err != nil {
-		return nil, err
+	var logins []types.SecretLogin
+	for _, service := range slices.Sorted(maps.Keys(byService)) {
+		identity, err := wl.SecretIdentity(service)
+		if err != nil {
+			return nil, err
+		}
+		if err := bao.EnsureWorkloadRole(ctx, identity); err != nil {
+			return nil, err
+		}
+		login := types.SecretLogin{Service: service, Identity: identity}
+		for _, sec := range byService[service] {
+			login.Require = append(login.Require, sec.Name)
+			if sec.EffectiveScope() != types.SecretScopeGlobal {
+				continue
+			}
+			path, ok := globals[sec.Name]
+			if !ok {
+				return nil, fmt.Errorf("global secret %q not found", sec.Name)
+			}
+			if err := bao.CopyGlobalSecret(ctx, path, identity, sec.Name); err != nil {
+				return nil, fmt.Errorf("copy global secret %q: %w", sec.Name, err)
+			}
+		}
+		logins = append(logins, login)
 	}
-	var require []string
-	for _, declared := range wl.Container.Secrets {
-		require = append(require, declared.Name)
-		if declared.EffectiveScope() != types.SecretScopeGlobal {
-			continue
+	// Minted last, so the copies above do not eat into their lifetime.
+	for i := range logins {
+		logins[i].RoleID, logins[i].WrapToken, err = bao.WorkloadCredential(ctx, logins[i].Identity)
+		if err != nil {
+			return nil, err
 		}
-		path, ok := globals[declared.Name]
-		if !ok {
-			return nil, fmt.Errorf("global secret %q not found", declared.Name)
-		}
-		if err := bao.CopyGlobalSecret(ctx, path, identity, declared.Name); err != nil {
-			return nil, fmt.Errorf("copy global secret %q: %w", declared.Name, err)
-		}
-	}
-	roleID, wrapToken, err := bao.WorkloadCredential(ctx, identity)
-	if err != nil {
-		return nil, err
 	}
 	mount := state.OpenBaoConfig.Mount
 	if mount == "" {
@@ -116,7 +131,7 @@ func (s *Server) prepareSecrets(ctx context.Context, node gen.NodeServiceClient,
 		Address:  state.OpenBaoConfig.Address,
 		CABundle: types.OpenBaoTrustBundle(state.TrustedCAs),
 		KVMount:  mount,
-		Logins:   []types.SecretLogin{{Identity: identity, RoleID: roleID, WrapToken: wrapToken, Require: require}},
+		Logins:   logins,
 	}, nil
 }
 

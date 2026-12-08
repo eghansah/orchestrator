@@ -720,7 +720,8 @@ func (c *Client) RunContainerWithSecrets(ctx context.Context, workloadID, specHa
 		labelArgs = append(labelArgs, "--label", specHashLabel+"="+specHash)
 	}
 	if len(spec.Secrets) > 0 {
-		labelArgs = append(labelArgs, "--label", secretsLabel+"="+secretNames(spec.Secrets))
+		labelArgs = append(labelArgs, "--label", secretsLabel+"="+secretNames(spec.Secrets),
+			"--label", secretsDirLabel+"="+filepath.Join(fetchedRoot(spec.Name), "out"))
 	}
 	args = append(args[:imageIdx:imageIdx], append(labelArgs, args[imageIdx:]...)...)
 
@@ -1329,6 +1330,12 @@ func (c *Client) composeDir(stackName string) (string, error) {
 // .env file is written alongside the compose file so nerdctl compose picks
 // them up automatically.
 func (c *Client) ComposeUp(ctx context.Context, workloadID string, spec types.ComposeStackSpec, portAllocations []types.PortAllocation, registryCABundle string, resolvedSecretFiles []types.ResolvedSecretFile) error {
+	return c.ComposeUpWithSecrets(ctx, workloadID, "", spec, portAllocations, registryCABundle, resolvedSecretFiles, nil)
+}
+
+// ComposeUpWithSecrets is ComposeUp for a stack that may declare per-service
+// secrets, which fetch carries the logins for.
+func (c *Client) ComposeUpWithSecrets(ctx context.Context, workloadID, specHash string, spec types.ComposeStackSpec, portAllocations []types.PortAllocation, registryCABundle string, resolvedSecretFiles []types.ResolvedSecretFile, fetch *types.SecretFetch) error {
 	c.opMu.RLock()
 	defer c.opMu.RUnlock()
 	if err := validateName(spec.Name); err != nil {
@@ -1365,6 +1372,12 @@ func (c *Client) ComposeUp(ctx context.Context, workloadID string, spec types.Co
 			return fmt.Errorf("stage secret files: %w", err)
 		}
 		composeYAML = injectSecretVolumes(composeYAML, stagingRoot, resolvedSecretFiles)
+	}
+	// Fetched before anything is started: a service that cannot get its secrets
+	// fails the whole stack.
+	composeYAML, err = c.mountStackSecrets(ctx, workloadID, specHash, spec, composeYAML, registryCABundle, fetch)
+	if err != nil {
+		return err
 	}
 	composeFile := filepath.Join(dir, "docker-compose.yml")
 	// Passed explicitly to nerdctl below via --env-file: unlike Docker Compose,
@@ -1423,6 +1436,7 @@ func (c *Client) ComposeUp(ctx context.Context, workloadID string, spec types.Co
 	if _, err = c.exec(ctx, spec.InsecureRegistry, hostsDir, composeArgs...); err != nil {
 		return err
 	}
+	pruneStackSecrets(spec)
 	// A fresh placement restores the project, superseding any recovery a
 	// mesh migration left pending for it.
 	c.pendingMu.Lock()
@@ -1506,6 +1520,9 @@ func (c *Client) ComposeDown(ctx context.Context, stackName string) error {
 	}
 	if err := os.RemoveAll(filepath.Join(secretsRuntimeRoot(), stackName)); err != nil {
 		return fmt.Errorf("remove secret staging dir for stack %q: %w", stackName, err)
+	}
+	if err := os.RemoveAll(fetchedStackRoot(stackName)); err != nil {
+		return fmt.Errorf("remove fetched secrets for stack %q: %w", stackName, err)
 	}
 	return nil
 }
