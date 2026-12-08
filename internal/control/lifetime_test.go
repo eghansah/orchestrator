@@ -218,3 +218,33 @@ func TestRemovingAReplicaKeepsSharedSecrets(t *testing.T) {
 		t.Errorf("items = %v events = %v", c.peer.State().DeletedItems, ev.all())
 	}
 }
+
+func TestDeleteOneWorkloadSecret(t *testing.T) {
+	c, ev := lifetimeCluster(t)
+	id := deployWeb(c)
+	unset := func(name string) error {
+		_, err := c.ctrl.DeleteWorkloadSecret(context.Background(), &gen.DeleteWorkloadSecretRequest{Workload: "web", Name: name})
+		return err
+	}
+	deleted := func() bool { return slices.Contains(ev.all(), deleteOwn) }
+
+	if err := unset("own"); status.Code(err) != codes.FailedPrecondition {
+		t.Errorf("deleted a secret a deployed workload declares: %v", err)
+	}
+	if err := unset("shared"); status.Code(err) != codes.NotFound {
+		t.Errorf("a copy of a global secret is not the workload's own: %v", err)
+	}
+	remove(c, id) // now in Deleted items, which keeps everything
+	if err := unset("own"); status.Code(err) != codes.FailedPrecondition || deleted() {
+		t.Errorf("deleted from a held name: %v", err)
+	}
+	if _, err := c.ctrl.RestoreDeletedItem(context.Background(), &gen.RestoreDeletedItemRequest{Name: "web"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := unset("own"); err != nil || !deleted() {
+		t.Fatalf("unset: %v %v", err, ev.all())
+	}
+	if c.peer.State().SecretRecords["web"].HasOwnSecrets() {
+		t.Error("still recorded")
+	}
+}

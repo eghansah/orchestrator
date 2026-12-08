@@ -4,7 +4,7 @@ Workload definitions can reference two kinds of externally-stored values instead
 
 ## Deleting a definition
 
-Deleting a definition moves it to **Deleted items**, where its name stays reserved. The console has no page for Deleted items yet; use `ctl`:
+Deleting a definition moves it to **Deleted items**, where its name stays reserved. Restore or remove it from **Workloads → Deleted items**, or with `ctl`:
 
 ```bash
 ctl deleted list

@@ -8,6 +8,7 @@ import Input from "@cloudscape-design/components/input";
 import Modal from "@cloudscape-design/components/modal";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import Textarea from "@cloudscape-design/components/textarea";
+import WorkloadSecrets, { emptySecretForm, missingValue, saveSecretValues, toDeclarations } from "./WorkloadSecrets";
 import { api } from "../api";
 import { ConfigMountEntry, MountEntry, RefEntry, configMountsToEntries, entriesToConfigMounts, entriesToMounts, entriesToRefs, validateConfigMountEntries, validateMountEntries } from "../workloadRefs";
 
@@ -35,7 +36,6 @@ interface Props {
   visible: boolean;
   onDismiss: () => void;
   onSuccess: (workloadId: string) => void;
-  onError: (msg: string) => void;
 }
 
 const PLACEHOLDER_YAML = `services:
@@ -47,20 +47,25 @@ const PLACEHOLDER_YAML = `services:
 
 const empty = { name: "", compose_yaml: "" };
 
-export default function SubmitStack({ visible, onDismiss, onSuccess, onError }: Props) {
+export default function SubmitStack({ visible, onDismiss, onSuccess }: Props) {
+  // Errors must show inside the open form, not on the page behind it.
+  const [error, setError] = useState<string | null>(null);
   const [fields, setFields] = useState(empty);
   const [secretRefRows, setSecretRefRows] = useState<RefEntry[]>([]);
   const [configRefRows, setConfigRefRows] = useState<RefEntry[]>([]);
   const [secretMountRows, setSecretMountRows] = useState<MountEntry[]>([]);
   const [configMountRows, setConfigMountRows] = useState<ConfigMountEntry[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [secrets, setSecrets] = useState(emptySecretForm());
 
   function set(key: keyof typeof empty) {
     return (value: string) => setFields((f) => ({ ...f, [key]: value }));
   }
 
   function reset() {
+    setError(null);
     setFields(empty);
+    setSecrets(emptySecretForm());
     setSecretRefRows([]);
     setConfigRefRows([]);
     setSecretMountRows([]);
@@ -69,15 +74,20 @@ export default function SubmitStack({ visible, onDismiss, onSuccess, onError }: 
 
   async function handleSubmit() {
     if (!fields.name || !fields.compose_yaml.trim()) {
-      onError("Name and Compose YAML are required");
+      setError("Name and Compose YAML are required");
       return;
     }
     const mountErr = validateMountEntries(secretMountRows);
-    if (mountErr) { onError(mountErr); return; }
+    if (mountErr) { setError(mountErr); return; }
     const configMountErr = validateConfigMountEntries(configMountRows);
-    if (configMountErr) { onError(configMountErr); return; }
+    if (configMountErr) { setError(configMountErr); return; }
     setSubmitting(true);
+    setError(null);
     try {
+      // Values must be in place before the workload is placed.
+      const missing = await missingValue(fields.name.trim(), secrets, true);
+      if (missing) { setError(`Secret "${missing}" needs a value`); return; }
+      await saveSecretValues(fields.name.trim(), secrets, true);
       const res = await api.submitStack({
         name: fields.name.trim(),
         compose_yaml: fields.compose_yaml,
@@ -85,15 +95,16 @@ export default function SubmitStack({ visible, onDismiss, onSuccess, onError }: 
         config_refs: entriesToRefs(configRefRows),
         secret_mounts: entriesToMounts(secretMountRows),
         config_mounts: entriesToConfigMounts(configMountRows),
+        ...toDeclarations(secrets, true),
       });
       if (!res.accepted) {
-        onError(`Rejected: ${res.reason}`);
+        setError(`Rejected: ${res.reason}`);
       } else {
         reset();
         onSuccess(res.workload_id ?? "");
       }
     } catch (e) {
-      onError(String(e));
+      setError(String(e));
     } finally {
       setSubmitting(false);
     }
@@ -230,6 +241,7 @@ export default function SubmitStack({ visible, onDismiss, onSuccess, onError }: 
               <Button iconName="add-plus" onClick={() => setConfigMountRows((rows) => [...rows, { service: "", configName: "", target: "", mode: "" }])}>Add config file mount</Button>
             </SpaceBetween>
           </FormField>
+          <WorkloadSecrets workload={fields.name.trim()} isStack form={secrets} onChange={setSecrets} />
           {hasDirectHostBinding(fields.compose_yaml) && (
             <Alert type="warning" header="Direct host binding detected">
               One or more containers bind ports to all network interfaces (e.g.{" "}
@@ -239,6 +251,7 @@ export default function SubmitStack({ visible, onDismiss, onSuccess, onError }: 
               external access is intentional.
             </Alert>
           )}
+          {error && <Alert type="error">{error}</Alert>}
         </SpaceBetween>
       </Form>
     </Modal>

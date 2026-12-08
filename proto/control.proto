@@ -59,6 +59,10 @@ service ControlService {
   // value goes to OpenBao and is not stored by the orchestrator.
   rpc SetWorkloadSecret(SetWorkloadSecretRequest) returns (SetWorkloadSecretResponse);
 
+  // DeleteWorkloadSecret permanently removes one of a service's own secrets.
+  // It is refused while a deployed workload declares it.
+  rpc DeleteWorkloadSecret(DeleteWorkloadSecretRequest) returns (DeleteWorkloadSecretResponse);
+
   // ListDeletedItems returns deleted definitions and the secrets kept from
   // removed workloads.
   rpc ListDeletedItems(ListDeletedItemsRequest) returns (ListDeletedItemsResponse);
@@ -318,6 +322,14 @@ message SetWorkloadSecretRequest {
 }
 
 message SetWorkloadSecretResponse {}
+
+message DeleteWorkloadSecretRequest {
+  string workload = 1; // container or stack name
+  string service  = 2; // compose service; empty for a container
+  string name     = 3;
+}
+
+message DeleteWorkloadSecretResponse {}
 
 message DeletedItem {
   string name       = 1;

@@ -212,6 +212,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/registries", a(s.handleCreateRegistry))
 	mux.Handle("POST /api/registries/{id}/update", a(s.handleUpdateRegistry))
 	mux.Handle("POST /api/registries/{id}/delete", a(s.handleDeleteRegistry))
+	mux.Handle("GET /api/workload-secrets/{workload}", a(s.handleListWorkloadSecrets))
+	mux.Handle("POST /api/workload-secrets/set", a(s.handleSetWorkloadSecret))
+	mux.Handle("POST /api/workload-secrets/delete", a(s.handleDeleteWorkloadSecret))
 	mux.Handle("GET /api/deleted", a(s.handleListDeleted))
 	mux.Handle("POST /api/deleted/{name}/restore", a(s.handleRestoreDeleted))
 	mux.Handle("POST /api/deleted/{name}/delete", a(s.handleDeleteDeleted))
@@ -662,6 +665,7 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		SecretRefs    map[string]string `json:"secret_refs,omitempty"`
 		RestartPolicy string            `json:"restart_policy,omitempty"`
 		Relocatable   bool              `json:"relocatable,omitempty"`
+		secretDeclJSON
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -694,6 +698,8 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 			SecretRefs:    req.SecretRefs,
 			RestartPolicy: req.RestartPolicy,
 			Relocatable:   req.Relocatable,
+			Secrets:       req.protoSecrets(),
+			SecretOwners:  req.SecretOwners,
 		},
 	})
 	if err != nil {
@@ -713,6 +719,7 @@ func (s *Server) handleStack(w http.ResponseWriter, r *http.Request) {
 		SecretMounts []secretMountJSON `json:"secret_mounts,omitempty"`
 		ConfigMounts []configMountJSON `json:"config_mounts,omitempty"`
 		Relocatable  bool              `json:"relocatable,omitempty"`
+		secretDeclJSON
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -740,6 +747,8 @@ func (s *Server) handleStack(w http.ResponseWriter, r *http.Request) {
 			SecretMounts: secretMounts,
 			ConfigMounts: configMounts,
 			Relocatable:  req.Relocatable,
+			Secrets:      req.protoSecrets(),
+			SecretOwners: req.SecretOwners,
 		},
 	})
 	if err != nil {
@@ -791,6 +800,7 @@ func (s *Server) handleGetWorkload(w http.ResponseWriter, r *http.Request) {
 		Labels      map[string]string `json:"labels,omitempty"`
 		Namespace   string            `json:"namespace,omitempty"`
 		ComposeYAML string            `json:"compose_yaml,omitempty"`
+		secretDeclJSON
 	}
 
 	out := workloadSpecJSON{
@@ -805,6 +815,7 @@ func (s *Server) handleGetWorkload(w http.ResponseWriter, r *http.Request) {
 		out.Env = c.Env
 		out.Labels = c.Labels
 		out.Namespace = c.Namespace
+		out.secretDeclJSON = secretDecls(c.Secrets, c.SecretOwners)
 		for _, p := range c.Ports {
 			out.Ports = append(out.Ports, portSpecJSON{ContainerPort: p.ContainerPort, Protocol: p.Protocol})
 		}
@@ -814,6 +825,7 @@ func (s *Server) handleGetWorkload(w http.ResponseWriter, r *http.Request) {
 	}
 	if wl.Stack != nil {
 		out.ComposeYAML = wl.Stack.ComposeYAML
+		out.secretDeclJSON = secretDecls(wl.Stack.Secrets, wl.Stack.SecretOwners)
 	}
 	writeJSON(w, out)
 }
@@ -2469,6 +2481,7 @@ type templateRequestJSON struct {
 	ConfigRefs       map[string]string `json:"config_refs,omitempty"` // env_var_name → config_name; resolved at placement
 	SecretMounts     []secretMountJSON `json:"secret_mounts,omitempty"`
 	ConfigMounts     []configMountJSON `json:"config_mounts,omitempty"`
+	secretDeclJSON
 }
 
 // volumeJSON mirrors types.VolumeMount. Type "secret" mounts a secret as a
@@ -2514,6 +2527,7 @@ type templateJSON struct {
 	SecretMounts     []secretMountJSON `json:"secret_mounts,omitempty"`
 	ConfigMounts     []configMountJSON `json:"config_mounts,omitempty"`
 	CreatedAt        int64             `json:"created_at"`
+	secretDeclJSON
 }
 
 func templateToJSON(t types.WorkloadTemplate) templateJSON {
@@ -2531,6 +2545,7 @@ func templateToJSON(t types.WorkloadTemplate) templateJSON {
 		out.Relocatable = t.Stack.Relocatable
 		out.SecretRefs = t.Stack.SecretRefs
 		out.ConfigRefs = t.Stack.ConfigRefs
+		out.secretDeclJSON = secretDecls(t.Stack.Secrets, t.Stack.SecretOwners)
 		for _, m := range t.Stack.SecretMounts {
 			out.SecretMounts = append(out.SecretMounts, secretMountJSON{
 				Service:    m.Service,
@@ -2551,6 +2566,7 @@ func templateToJSON(t types.WorkloadTemplate) templateJSON {
 		out.Relocatable = t.Container.Relocatable
 		out.SecretRefs = t.Container.SecretRefs
 		out.ConfigRefs = t.Container.ConfigRefs
+		out.secretDeclJSON = secretDecls(t.Container.Secrets, t.Container.SecretOwners)
 		for _, v := range t.Container.Volumes {
 			out.Volumes = append(out.Volumes, volumeJSON{
 				Source:   v.Source,
@@ -2585,6 +2601,8 @@ func templateFromRequest(req templateRequestJSON) (types.WorkloadTemplate, error
 			Relocatable:      req.Relocatable,
 			SecretRefs:       req.SecretRefs,
 			ConfigRefs:       req.ConfigRefs,
+			Secrets:          req.secrets(),
+			SecretOwners:     req.SecretOwners,
 		}
 		for _, m := range req.SecretMounts {
 			stack.SecretMounts = append(stack.SecretMounts, types.ComposeSecretMount{
@@ -2612,6 +2630,8 @@ func templateFromRequest(req templateRequestJSON) (types.WorkloadTemplate, error
 			Relocatable:      req.Relocatable,
 			SecretRefs:       req.SecretRefs,
 			ConfigRefs:       req.ConfigRefs,
+			Secrets:          req.secrets(),
+			SecretOwners:     req.SecretOwners,
 		}
 		if err := spec.RestartPolicy.Validate(); err != nil {
 			return t, err
@@ -2632,7 +2652,7 @@ func templateFromRequest(req templateRequestJSON) (types.WorkloadTemplate, error
 	default:
 		return t, fmt.Errorf("kind must be \"container\" or \"stack\"")
 	}
-	return t, nil
+	return t, checkTemplateSecrets(t)
 }
 
 func (s *Server) handleListTemplates(w http.ResponseWriter, _ *http.Request) {
@@ -3518,6 +3538,9 @@ type openBaoStatusJSON struct {
 	AuthMount          string `json:"authMount,omitempty"`
 	Connected          bool   `json:"connected"`
 	Error              string `json:"error,omitempty"`
+
+	WorkloadSecretsReady bool   `json:"workloadSecretsReady"`
+	WorkloadSecretsError string `json:"workloadSecretsError,omitempty"`
 }
 
 func (s *Server) handleOpenBaoStatus(w http.ResponseWriter, r *http.Request) {
@@ -3544,6 +3567,11 @@ func (s *Server) handleOpenBaoStatus(w http.ResponseWriter, r *http.Request) {
 		out.Error = err.Error()
 	} else {
 		out.Connected = true
+		if err := s.ctrl.CheckWorkloadSecrets(r.Context()); err != nil {
+			out.WorkloadSecretsError = err.Error()
+		} else {
+			out.WorkloadSecretsReady = true
+		}
 	}
 	writeJSON(w, out)
 }

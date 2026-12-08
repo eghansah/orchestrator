@@ -151,7 +151,6 @@ export default function Workloads({ state, loading, refetch, onNavigate }: Props
           notify("success", `Container workload ${id} submitted`);
           refetch();
         }}
-        onError={(msg) => notify("error", msg)}
       />
 
       <SubmitStack
@@ -162,7 +161,6 @@ export default function Workloads({ state, loading, refetch, onNavigate }: Props
           notify("success", `Stack workload ${id} submitted`);
           refetch();
         }}
-        onError={(msg) => notify("error", msg)}
       />
     </ContentLayout>
   );

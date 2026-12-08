@@ -35,6 +35,7 @@ const (
 	ControlService_CreateSecret_FullMethodName           = "/orchestrator.ControlService/CreateSecret"
 	ControlService_DeleteSecret_FullMethodName           = "/orchestrator.ControlService/DeleteSecret"
 	ControlService_SetWorkloadSecret_FullMethodName      = "/orchestrator.ControlService/SetWorkloadSecret"
+	ControlService_DeleteWorkloadSecret_FullMethodName   = "/orchestrator.ControlService/DeleteWorkloadSecret"
 	ControlService_ListDeletedItems_FullMethodName       = "/orchestrator.ControlService/ListDeletedItems"
 	ControlService_RestoreDeletedItem_FullMethodName     = "/orchestrator.ControlService/RestoreDeletedItem"
 	ControlService_DeleteDeletedItem_FullMethodName      = "/orchestrator.ControlService/DeleteDeletedItem"
@@ -97,6 +98,9 @@ type ControlServiceClient interface {
 	// SetWorkloadSecret creates or replaces one of a service's own secrets. The
 	// value goes to OpenBao and is not stored by the orchestrator.
 	SetWorkloadSecret(ctx context.Context, in *SetWorkloadSecretRequest, opts ...grpc.CallOption) (*SetWorkloadSecretResponse, error)
+	// DeleteWorkloadSecret permanently removes one of a service's own secrets.
+	// It is refused while a deployed workload declares it.
+	DeleteWorkloadSecret(ctx context.Context, in *DeleteWorkloadSecretRequest, opts ...grpc.CallOption) (*DeleteWorkloadSecretResponse, error)
 	// ListDeletedItems returns deleted definitions and the secrets kept from
 	// removed workloads.
 	ListDeletedItems(ctx context.Context, in *ListDeletedItemsRequest, opts ...grpc.CallOption) (*ListDeletedItemsResponse, error)
@@ -308,6 +312,16 @@ func (c *controlServiceClient) SetWorkloadSecret(ctx context.Context, in *SetWor
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SetWorkloadSecretResponse)
 	err := c.cc.Invoke(ctx, ControlService_SetWorkloadSecret_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) DeleteWorkloadSecret(ctx context.Context, in *DeleteWorkloadSecretRequest, opts ...grpc.CallOption) (*DeleteWorkloadSecretResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteWorkloadSecretResponse)
+	err := c.cc.Invoke(ctx, ControlService_DeleteWorkloadSecret_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -545,6 +559,9 @@ type ControlServiceServer interface {
 	// SetWorkloadSecret creates or replaces one of a service's own secrets. The
 	// value goes to OpenBao and is not stored by the orchestrator.
 	SetWorkloadSecret(context.Context, *SetWorkloadSecretRequest) (*SetWorkloadSecretResponse, error)
+	// DeleteWorkloadSecret permanently removes one of a service's own secrets.
+	// It is refused while a deployed workload declares it.
+	DeleteWorkloadSecret(context.Context, *DeleteWorkloadSecretRequest) (*DeleteWorkloadSecretResponse, error)
 	// ListDeletedItems returns deleted definitions and the secrets kept from
 	// removed workloads.
 	ListDeletedItems(context.Context, *ListDeletedItemsRequest) (*ListDeletedItemsResponse, error)
@@ -649,6 +666,9 @@ func (UnimplementedControlServiceServer) DeleteSecret(context.Context, *DeleteSe
 }
 func (UnimplementedControlServiceServer) SetWorkloadSecret(context.Context, *SetWorkloadSecretRequest) (*SetWorkloadSecretResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SetWorkloadSecret not implemented")
+}
+func (UnimplementedControlServiceServer) DeleteWorkloadSecret(context.Context, *DeleteWorkloadSecretRequest) (*DeleteWorkloadSecretResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteWorkloadSecret not implemented")
 }
 func (UnimplementedControlServiceServer) ListDeletedItems(context.Context, *ListDeletedItemsRequest) (*ListDeletedItemsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListDeletedItems not implemented")
@@ -1012,6 +1032,24 @@ func _ControlService_SetWorkloadSecret_Handler(srv interface{}, ctx context.Cont
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ControlServiceServer).SetWorkloadSecret(ctx, req.(*SetWorkloadSecretRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_DeleteWorkloadSecret_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteWorkloadSecretRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).DeleteWorkloadSecret(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_DeleteWorkloadSecret_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).DeleteWorkloadSecret(ctx, req.(*DeleteWorkloadSecretRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1428,6 +1466,10 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SetWorkloadSecret",
 			Handler:    _ControlService_SetWorkloadSecret_Handler,
+		},
+		{
+			MethodName: "DeleteWorkloadSecret",
+			Handler:    _ControlService_DeleteWorkloadSecret_Handler,
 		},
 		{
 			MethodName: "ListDeletedItems",
