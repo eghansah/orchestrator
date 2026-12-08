@@ -21,6 +21,8 @@ message ContainerSpec {
   map<string, string> config_refs = 12; // env_var_name → config_name; resolved at placement (plaintext, no OpenBao)
   string restart_policy = 13; // always (default when empty) | on-failure | never; enforced by the reconciler
   bool   relocatable    = 14; // may move to another node despite declaring volumes
+  repeated ServiceSecret secrets = 15; // per-service secret files
+  map<string, string> secret_owners = 16; // service ("" for a container) → "uid[:gid]"
 }
 
 message ComposeStackSpec {
@@ -33,6 +35,16 @@ message ComposeStackSpec {
   map<string, string> config_refs = 7; // env_var_name → config_name; resolved at placement (plaintext, no OpenBao)
   repeated ComposeConfigMount config_mounts = 8; // per-service file-mounted configs; resolved at placement
   bool relocatable = 9; // may move to another node despite declaring volumes
+  repeated ServiceSecret secrets = 10; // per-service secret files
+  map<string, string> secret_owners = 11; // service → "uid[:gid]"
+}
+
+// ServiceSecret declares that a service gets /run/secrets/<name>. The value
+// lives in OpenBao and is never part of this message.
+message ServiceSecret {
+  string service = 1; // compose service; empty for a single container
+  string name    = 2;
+  string scope   = 3; // "" or "workload" | "global"
 }
 
 // ComposeSecretMount declares that Service should get SecretName mounted as a

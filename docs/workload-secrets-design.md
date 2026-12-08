@@ -44,8 +44,16 @@ must be visible in OpenBao's audit log.
 
 - Removing a running workload that has a definition **keeps** its secrets, so it
   can be deployed again.
-- Deleting the definition, or removing a workload that has none, deletes its
-  secrets and role. The confirmation lists them.
+- Deleting a definition moves it to **Deleted items**. Its secrets and role are
+  untouched and it can be restored.
+- It stays there until it is deleted again from Deleted items. That schedules the
+  purge **30 days** later; it can still be restored until then. The purge removes
+  the definition, its secrets and its role.
+- While a definition is in Deleted items its name stays reserved, so a new one
+  cannot inherit its secrets. A purge waits while a workload of that name is
+  still deployed.
+- A workload with no definition is treated the same way: removing it moves its
+  secrets and role to Deleted items.
 - A global secret that a service no longer declares has its copy deleted before
   the next start, because the fetcher writes everything on the path.
 
@@ -117,7 +125,8 @@ user) with mode 0755; only the files are chowned to the app user. A directory
 owned by a subordinate UID could not be cleaned up from the host. The host-side
 parent directory stays 0700.
 
-The app UID/GID must be numeric and known before start (image config or spec).
+The app UID/GID must be numeric and known before start (image config or a
+definition field); an image that only names its user is refused.
 
 The current delivery (files owned by the orchestrator user, mode 0400) is
 unreadable to a non-root app; confirmed 2026-12-08.
@@ -137,11 +146,26 @@ unreadable to a non-root app; confirmed 2026-12-08.
 2. **Done.** `cmd/secret-fetcher` and `scripts/openbao-workload-setup.sh`,
    checked end to end against OpenBao 2.7.3 over TLS. The ownership model was
    checked with rootless nerdctl. Not yet run: the fetcher inside a container.
-3. **Orchestrator integration.** Identity validation, workload secrets in
-   definitions (API, ctl, web UI), global copies, `baoclient` role and wrap
-   calls, placement fields, agent init step, fetcher image, cleanup. Workload
-   secrets are protected as soon as this ships. Existing secrets become global
-   secrets, so no values need migrating; custom mount targets must be changed.
+3. **Orchestrator integration**, in slices:
+   1. **Done 2026-12-08.** The fetcher in a rootless bridge-network container
+      reached OpenBao on the node's own IP over TLS, and a UID 1000 app read the
+      file. A loopback address is unreachable from the container, so workload
+      secrets must refuse one. Not tested: reaching OpenBao from a second node.
+   2. **Done 2026-12-08.** Declaration fields (`Secrets`, `SecretOwners`),
+      validation, `internal/baoclient/workload.go`. Run its real-server test with
+      `BAO_BIN=/path/to/bao go test ./internal/baoclient`. Submitting declared
+      secrets is refused until slice 3. The connection check exists but is not
+      yet shown anywhere.
+   3. Containers end to end, including re-fetch after reboot, fetcher image, ctl.
+   4. Compose stacks.
+   5. Lifetime: Deleted items and the 30-day purge, rename block, stale global
+      copies, replicas.
+   6. API and web console.
+   7. Installer runs the setup script, export/import, user docs.
+
+   Only workloads using the new declaration use the fetcher; existing mounts and
+   env refs are unchanged. The leader refuses to place on an agent that does not
+   support it. The fetcher image is embedded and committed when first added.
 4. **Retire** `--secret ENV=name` and plaintext placement, after services that
    use them have moved to files.
 5. **Later.** Node CIDR binding; control-plane/worker split so workers hold no
@@ -149,6 +173,8 @@ unreadable to a non-root app; confirmed 2026-12-08.
 
 ## Open items for step 3
 
+- A credential lasts 300s from minting. The agent must pull images before the
+  leader mints, or a slow pull expires it (slice 3).
 - The connection test must also check the `orch-control` permissions and say
   when the setup script has not been run.
 - Renaming a definition that has workload secrets: block it, since the values

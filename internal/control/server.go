@@ -179,6 +179,11 @@ func (s *Server) SubmitStack(ctx context.Context, req *gen.SubmitStackRequest) (
 
 // scheduleAndPlace picks a node, commits to Raft, then calls PlaceWorkload on the agent.
 func (s *Server) scheduleAndPlace(ctx context.Context, wl types.Workload) (*gen.SubmitResponse, error) {
+	// Nothing delivers declared secrets yet, so accepting one would start the
+	// workload without it.
+	if hasServiceSecrets(wl) {
+		return nil, status.Error(codes.Unimplemented, "per-service workload secrets are not available yet")
+	}
 	s.submitMu.Lock()
 	if err := meshidx.NameConflict(s.peer.State(), wl); err != nil {
 		s.submitMu.Unlock()
@@ -247,6 +252,11 @@ func (s *Server) scheduleAndPlace(ctx context.Context, wl types.Workload) (*gen.
 	wl.PlacedAt = time.Now()
 	_ = s.peer.ApplyWorkload(wl)
 	return &gen.SubmitResponse{WorkloadId: wl.ID, Accepted: true}, nil
+}
+
+func hasServiceSecrets(wl types.Workload) bool {
+	return (wl.Container != nil && len(wl.Container.Secrets) > 0) ||
+		(wl.Stack != nil && len(wl.Stack.Secrets) > 0)
 }
 
 // resolveConfigRefs returns a shallow copy of wl with ConfigRefs resolved into
