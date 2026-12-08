@@ -155,7 +155,7 @@ export interface DeletedItem {
   secrets?: string[];
 }
 
-export interface WorkloadSpec extends SecretDeclarations {
+export interface WorkloadSpec {
   id: string;
   kind: "container" | "stack";
   name: string;
@@ -851,6 +851,8 @@ export const api = {
     request<Registry>("POST", `/api/registries/${id}/update`, req),
   deleteRegistry: (id: string) =>
     request<{ accepted: boolean }>("POST", `/api/registries/${id}/delete`),
+  saveAsDefinition: (workloadId: string, req: { name: string; description: string }) =>
+    request<WorkloadTemplate>("POST", `/api/workloads/${workloadId}/save-definition`, req),
   listWorkloadSecrets: (workload: string) =>
     request<StoredSecret[]>("GET", `/api/workload-secrets/${encodeURIComponent(workload)}`),
   setWorkloadSecret: (req: StoredSecret & { workload: string; value: string }) =>

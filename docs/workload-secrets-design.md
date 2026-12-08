@@ -201,7 +201,8 @@ unreadable to a non-root app; confirmed 2026-12-08.
       both submit forms, deleting a value, the Deleted items page, and OpenBao
       readiness on the Secrets page. Checked in headless Chrome against a real
       OpenBao: a container and a stack submitted from the forms read their files.
-      Not checked in the browser: Redeploy, Save as definition.
+      Save as definition, edit and Redeploy were checked afterwards, with the fix
+      that stops them dropping settings the form does not show.
    7. Installer runs the setup script, export/import, user docs.
 
    Only workloads using the new declaration use the fetcher; existing mounts and
