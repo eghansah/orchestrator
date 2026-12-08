@@ -50,7 +50,12 @@ NERDCTL_FULL_ARM64  := nerdctl-full-$(NERDCTL_VERSION)-linux-arm64.tar.gz
 VENDOR_DIR          := $(DIST)/vendor
 include mk/nerdctl-checksums.mk
 
-.PHONY: all build web images registry-image meshrouterd-image nettest-image release check-image-platforms vendor-nerdctl offline-release clean
+OPENBAO_VERSION     := 2.7.3
+OPENBAO_RELEASE_URL := https://github.com/openbao/openbao/releases/download/v$(OPENBAO_VERSION)
+OPENBAO_AMD64       := openbao_$(OPENBAO_VERSION)_linux_amd64.tar.gz
+include mk/openbao-checksums.mk
+
+.PHONY: all build web images registry-image meshrouterd-image nettest-image release check-image-platforms vendor-nerdctl offline-release installer clean
 
 # ── Local build ───────────────────────────────────────────────────────────────
 
@@ -235,6 +240,36 @@ $(DIST)/orchestrator-offline-$(VERSION)-linux-arm64.tar.gz: \
 	cp docs/install.md $(DIST)/tmp/orchestrator-offline-$(VERSION)-linux-arm64/
 	tar -czf $@ -C $(DIST)/tmp orchestrator-offline-$(VERSION)-linux-arm64
 	rm -rf $(DIST)/tmp/orchestrator-offline-$(VERSION)-linux-arm64
+
+# ── Installer zip ───────────────────────────────────────────────────────────
+# dist/orchestrator-installer-<version>-linux-amd64.zip: the release contents
+# plus nerdctl-full, OpenBao, prepare-host.sh and install-openbao.sh. Unlike
+# offline-release it uses the committed image tars (no Docker needed).
+
+$(VENDOR_DIR)/$(OPENBAO_AMD64):
+	@mkdir -p $(VENDOR_DIR)
+	curl -fL --retry 3 -o $@.tmp $(OPENBAO_RELEASE_URL)/$(OPENBAO_AMD64)
+	echo "$(OPENBAO_SHA256_AMD64)  $@.tmp" | sha256sum -c -
+	mv $@.tmp $@
+
+INSTALLER_NAME := orchestrator-installer-$(VERSION)-linux-amd64
+
+installer: $(DIST)/$(INSTALLER_NAME).zip
+
+$(DIST)/$(INSTALLER_NAME).zip: \
+    $(DIST)/orchestrator-$(VERSION)-linux-amd64.tar.gz \
+    $(VENDOR_DIR)/$(NERDCTL_FULL_AMD64) $(VENDOR_DIR)/$(OPENBAO_AMD64) \
+    scripts/prepare-host.sh scripts/install-openbao.sh docs/install.md docs/openbao-setup.md
+	@rm -rf $(DIST)/tmp/$(INSTALLER_NAME) $@
+	@mkdir -p $(DIST)/tmp/$(INSTALLER_NAME)
+	tar -xzf $< -C $(DIST)/tmp/$(INSTALLER_NAME) --strip-components=1
+	cp $(VENDOR_DIR)/$(NERDCTL_FULL_AMD64) $(DIST)/tmp/$(INSTALLER_NAME)/nerdctl-full-linux-amd64.tar.gz
+	cp $(VENDOR_DIR)/$(OPENBAO_AMD64) $(DIST)/tmp/$(INSTALLER_NAME)/openbao-linux-amd64.tar.gz
+	cp scripts/prepare-host.sh scripts/install-openbao.sh docs/install.md docs/openbao-setup.md \
+		$(DIST)/tmp/$(INSTALLER_NAME)/
+	cd $(DIST)/tmp && zip -qr ../$(INSTALLER_NAME).zip $(INSTALLER_NAME)
+	cd $(DIST) && sha256sum $(INSTALLER_NAME).zip > $(INSTALLER_NAME).zip.sha256
+	rm -rf $(DIST)/tmp/$(INSTALLER_NAME)
 
 # ── Housekeeping ──────────────────────────────────────────────────────────────
 # `clean` wipes dist/ including the vendored nerdctl-full cache, so the next

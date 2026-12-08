@@ -213,6 +213,9 @@ journalctl --user -u orchestrator -f
 | `--data-addr` | auto-detected | Routable IP used as the ingress/service backend address |
 | `--nerdctl` | `nerdctl` | Path to the nerdctl binary |
 | `--namespace` | `orchestrator` | nerdctl namespace for managed containers |
+| `--loki-url` | disabled | Forward this node's container logs to Loki, e.g. `http://loki:3100` |
+| `--loki-username` / `--loki-password-file` | — | Basic auth for Loki; the file is re-read on each push |
+| `--loki-tenant` | — | Loki tenant ID (`X-Scope-OrgID`) |
 | `--node-dead-after` | `0` (off) | Let workloads move off a node that has sent no state report for this long, e.g. `10m`. See "Node failure and fencing" |
 
 ---
@@ -246,8 +249,10 @@ All container ports and service ports bind on `127.0.0.1` only. External user tr
 | `--node-id` | *(required)* | This node's ID — used to filter which service entries to bind locally |
 
 proxyd manages:
-- One TCP listener per local service at `<data-ip>:<system-port>` → proxied to `127.0.0.1:<allocated-port>`
+- One TCP listener per service at `<data-ip>:<system-port>` → proxied to a local container port or a remote node's Service listener
 - A UDP+TCP DNS server on `--dns-addr` answering `*.svc.local` A/SRV and `*.mesh` A queries. Record updates replace the lookup table without restarting listeners; failed listeners retry automatically.
+
+For a TCP Service targeting a replica group, `*.svc.local` returns the data IPs of nodes with running replicas. Each node forwards the Service port to its own replica; a node without a replica forwards to a replica node. DNS clients choose an address, so this provides discovery across replicas rather than guaranteed per-connection balancing. Ingress rules targeting a replica group use HAProxy round-robin across live mesh IPs, with health checks; when no replica is available, the route returns 503.
 
 With the container mesh backend and DNS enabled, `meshrouterd` also serves both
 zones at the node's mesh gateway on UDP/TCP port 53 inside the RootlessKit
@@ -465,6 +470,13 @@ SIGTERM/SIGINT forwarded to ingressd are passed to the HAProxy child so it drain
 ### TLS / HTTPS
 
 Domains with TLS certs stored in cluster state (via `ctl domain` or the web console) are written as `<id>.pem` files in `--certs-dir`. HAProxy loads all `.pem` files from the directory and performs SNI-based certificate selection automatically.
+An ingress rule created with `ctl ingress create --host` uses the certificate of an enabled domain with the same hostname.
+
+The generated HTTPS listener requires TLS 1.2 or newer, permits only ECDHE AEAD cipher suites for TLS 1.2, and rejects connections whose SNI does not match a loaded certificate. For hostnames with a certificate, the HTTP listener redirects requests to HTTPS with status 308. HTTPS responses include `Strict-Transport-Security: max-age=31536000`, and both listeners set `X-Forwarded-Proto` for the backend. Routes without a certificate remain available over HTTP. No HTTPS listener or redirect is generated when `--https-addr` is empty.
+
+In the admin console, open **Networking → HTTPS policy** to change the minimum TLS version, narrow or reorder the approved TLS 1.2 and 1.3 cipher suites, require matching SNI, control HTTP redirects, and set the HSTS max-age. The policy is stored in Raft and pushed to ingressd through its watched config file; saving it reloads HAProxy without rebuilding the image. Cipher inputs accept only the forward-secret AEAD suites in the default lists.
+
+The web console generates a self-signed domain certificate when none is supplied. Public sites need a certificate and complete chain from a CA trusted by their clients. Domain certificate imports must include the domain in the leaf certificate's Subject Alternative Name and use a currently valid certificate paired with the stored private key.
 
 ```bash
 # Ingress with TLS — domain cert must exist in cluster state
@@ -611,9 +623,11 @@ ctl run --name job --restart on-failure alpine sh -c 'do-work'
 
 **Stranded placements.** If a leader dies after assigning a workload but before placing it, the workload is left `scheduled`. The next leader waits one reconcile interval, and skips any placement it still has in flight itself. Then, if a fresh report shows the workload running on its node, it is marked `running`; otherwise it is placed again on the same node, which is idempotent. While that node is not healthy, the workload stays assigned to it. Each agent runs placements and removals for a given workload one at a time, so a late RPC from a deposed leader and the new leader's retry cannot interleave.
 
-**Replicas.** `ctl run --replicas N` stores a parent workload that never runs itself; the reconciler keeps N children (`<id>-r0` … `<id>-rN-1`) on N distinct healthy nodes, each with its own host ports. Every 30 s it re-creates missing children (so nodes added later are used without resubmitting), re-places failed ones without doubling up on a node, and removes children beyond N. The parent shows `running` only when all N children are running, and `pending` otherwise — for example while there are fewer healthy nodes than replicas. Removing the parent removes every child.
+**Replicas.** `ctl run --replicas N` and `ctl stack --replicas N` store a parent workload that never runs itself; the reconciler keeps N children (`<id>-r0` … `<id>-rN-1`) on N distinct healthy nodes, each with its own host ports. Every 30 s it re-creates missing children (so nodes added later are used without resubmitting), re-places failed ones without doubling up on a node, and removes children beyond N. The parent shows `running` only when all N children are running, and `pending` otherwise — for example while there are fewer healthy nodes than replicas. Removing the parent removes every child.
 
-**Removal.** `ctl rm` first marks the workload (and, for a replica parent, every child) `removing`, then tears it down on its node. Its record is dropped only after the teardown succeeds. If the teardown fails, `ctl rm` reports the nerdctl error and the reconciler retries the teardown every 30 s until it succeeds. A `removing` workload is never re-placed and cannot return to another phase. A replica parent is dropped only after all of its children are gone. A stack's compose file, `.env` and staged secret files are kept until `compose down` succeeds, so a retry can always finish. A workload whose node has left the cluster is dropped without a teardown.
+**Rolling redeploy.** A saved template with more than one replica can be redeployed without deleting its parent workload. The reconciler removes and replaces one outdated child per cycle, waiting for a fresh node report that every remaining child is running before continuing. The parent stays `pending` while children differ from its new spec. A failed or unhealthy replacement pauses the rollout for retry. Single-instance redeploys and changes from multiple replicas to one still remove the old workload before creating the new one; these can interrupt service. There is no readiness probe beyond the node's running/stack-service status report.
+
+**Removal.** `ctl rm` first marks the workload (and, for a replica parent, every child) `removing`, then tears it down on its node. Its record is dropped only after the teardown succeeds. If the teardown fails, `ctl rm` reports the nerdctl error and the reconciler retries the teardown every 30 s until it succeeds. A `removing` workload is never re-placed and cannot return to another phase. A replica parent is dropped only after all of its children are gone. For a stack, teardown waits up to 30 s after `compose down` for project-owned networks to disappear; external networks are unaffected. The compose file, `.env` and staged secret files remain until that wait succeeds, so a retry can finish cleanup. A workload whose node has left the cluster is dropped without a teardown.
 
 ### Nodes
 
@@ -870,3 +884,15 @@ Also verify `<data-dir>/ingress/certs/<rule-id>.pem` exists inside the container
 The host HAProxy is forwarding without PROXY protocol. Either:
 - Add `send-proxy` to the host HAProxy backend stanzas **and** restart `ingressd` with `--proxy-protocol`
 - Or accept that `X-Forwarded-For` reflects the host HAProxy's IP rather than the real client (harmless for most use cases)
+
+## Log forwarding to Loki
+
+Set `--loki-url` on each node whose logs you want. All containers in the node's namespace are forwarded, labelled `node`, `container` and `workload_id`. Add Loki as a data source in Grafana to query them. Use `https` when authenticating, since basic auth over `http` sends the password in clear text.
+
+Forwarding never slows a container. The newest delivered position is saved in `<data-dir>/logforward/position.json`, so after an agent restart it resumes from the container's own log. Lines can still be lost when:
+
+- Loki is unreachable long enough to fill the 5,000-line buffer, which drops the oldest lines (logged by the agent);
+- Loki rejects a batch (4xx other than 429), for example for lines older than it accepts;
+- a container is removed or recreated before its lines are delivered.
+
+A crash can resend the last second or so of lines.

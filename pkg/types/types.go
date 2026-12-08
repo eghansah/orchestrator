@@ -363,13 +363,17 @@ type HeadlessService struct {
 // Domain is a named TLS-enabled virtual host. The ingress uses the stored
 // certificate to terminate HTTPS connections whose SNI matches Name.
 type Domain struct {
-	ID        string
-	Name      string // unique hostname, e.g. "api.example.com"
-	TLSCert   string // PEM-encoded certificate
-	TLSKey    string // PEM-encoded private key
-	CSR       string // PEM-encoded certificate signing request; empty on old records
-	Enabled   bool   // when false the ingress ignores this domain's cert
-	CreatedAt time.Time
+	ID                string
+	Name              string // unique hostname, e.g. "api.example.com"
+	TLSCert           string // PEM-encoded certificate
+	TLSKey            string // PEM-encoded private key
+	CSR               string // PEM-encoded certificate signing request; empty on old records
+	CertificateSource string // "" or "manual" for uploaded certs, "openbao" for managed certs
+	PKIMount          string // OpenBao PKI engine mount, e.g. "pki"
+	PKIRole           string // OpenBao PKI signing role
+	CertTTLSeconds    uint32 // requested leaf validity; 0 uses the 30-day default
+	Enabled           bool   // when false the ingress ignores this domain's cert
+	CreatedAt         time.Time
 }
 
 // Registry is a configured Docker Registry v2 endpoint.

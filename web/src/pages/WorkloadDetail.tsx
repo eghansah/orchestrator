@@ -132,7 +132,7 @@ export default function WorkloadDetail({ workloadId, state, loading, onNavigate,
         labels: spec.labels,
         namespace: spec.namespace,
       });
-      addFlash("success", `Saved as template "${templateName || spec.name}"`);
+      addFlash("success", `Saved as definition "${templateName || spec.name}"`);
       setShowSaveTemplate(false);
       setTemplateName("");
       setTemplateDesc("");
@@ -169,11 +169,11 @@ export default function WorkloadDetail({ workloadId, state, loading, onNavigate,
               <Button iconName="refresh" onClick={refetch}>Refresh</Button>
               {spec && (
                 <Button iconName="upload" onClick={() => { setTemplateName(spec.name); setShowSaveTemplate(true); }}>
-                  Save as template
+                  Save as definition
                 </Button>
               )}
               <Button iconName="angle-left" variant="link" onClick={() => onNavigate("workloads")}>
-                Back to Workloads
+                Back to Deployed
               </Button>
             </SpaceBetween>
           }
@@ -196,7 +196,7 @@ export default function WorkloadDetail({ workloadId, state, loading, onNavigate,
       <Modal
         visible={showSaveTemplate}
         onDismiss={() => setShowSaveTemplate(false)}
-        header="Save as template"
+        header="Save as definition"
         footer={
           <Box float="right">
             <SpaceBetween direction="horizontal" size="xs">
@@ -207,7 +207,7 @@ export default function WorkloadDetail({ workloadId, state, loading, onNavigate,
         }
       >
         <SpaceBetween size="m">
-          <FormField label="Template name">
+          <FormField label="Definition name">
             <Input value={templateName} onChange={(e) => setTemplateName(e.detail.value)} />
           </FormField>
           <FormField label="Description" constraintText="Optional">

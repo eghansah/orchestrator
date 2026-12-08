@@ -58,6 +58,15 @@ JOIN_TOKEN=""
 NERDCTL_OVERRIDE=""
 DRY_RUN=false
 SKIP_RUNTIME_SETUP=false
+SKIP_OPENBAO=false
+OPENBAO_ADDR=""
+LOKI_URL=""
+LOKI_USERNAME=""
+LOKI_PASSWORD_FILE=""
+LOKI_TENANT=""
+NON_INTERACTIVE=false
+NODE_ID_GIVEN=false
+DATA_DIR_GIVEN=false
 
 run() {
 	if $DRY_RUN; then
@@ -97,10 +106,19 @@ Cluster topology (passed through to the orchestrator systemd unit):
   --admin-token TOKEN      Bearer token for ControlService/web console (default: auto-generated)
   --namespace NS           nerdctl namespace for managed containers (default: orchestrator)
   --nerdctl PATH           Use this nerdctl binary instead of auto-detecting one
+  --loki-url URL           Forward this node's container logs to Loki (asked for
+                           when omitted and run in a terminal)
+  --loki-username USER     Loki basic auth username
+  --loki-password-file F   File holding the Loki password (absolute path, not under /tmp)
+  --loki-tenant ID         Loki tenant ID
 
 Installer behavior:
   --dry-run                Print what would happen without doing it
+  --non-interactive        Never ask questions (the default without a terminal).
+                           In a terminal, settings not given as options are asked
   --skip-runtime-setup     Don't touch the container runtime; assume nerdctl already works
+  --openbao-addr IP        IP OpenBao listens on (default: --data-addr, else the first host IP)
+  --skip-openbao           Don't install the bundled OpenBao
   -h, --help               Show this help
 EOF
 }
@@ -110,7 +128,7 @@ while [ $# -gt 0 ]; do
 	--bootstrap) BOOTSTRAP=true; shift ;;
 	--join) JOIN="$2"; shift 2 ;;
 	--join-token) JOIN_TOKEN="$2"; shift 2 ;;
-	--node-id) NODE_ID="$2"; shift 2 ;;
+	--node-id) NODE_ID="$2"; NODE_ID_GIVEN=true; shift 2 ;;
 	--grpc-addr) GRPC_ADDR="$2"; shift 2 ;;
 	--raft-addr) RAFT_ADDR="$2"; shift 2 ;;
 	--web-addr) WEB_ADDR="$2"; shift 2 ;;
@@ -128,16 +146,202 @@ while [ $# -gt 0 ]; do
 	--web-tls) WEB_TLS=true; shift ;;
 	--web-tls-cert) WEB_TLS_CERT="$2"; shift 2 ;;
 	--web-tls-key) WEB_TLS_KEY="$2"; shift 2 ;;
-	--data-dir) DATA_DIR="$2"; shift 2 ;;
+	--data-dir) DATA_DIR="$2"; DATA_DIR_GIVEN=true; shift 2 ;;
 	--admin-token) ADMIN_TOKEN="$2"; shift 2 ;;
 	--namespace) NAMESPACE="$2"; shift 2 ;;
 	--nerdctl) NERDCTL_OVERRIDE="$2"; shift 2 ;;
 	--dry-run) DRY_RUN=true; shift ;;
+	--non-interactive) NON_INTERACTIVE=true; shift ;;
 	--skip-runtime-setup) SKIP_RUNTIME_SETUP=true; shift ;;
+	--openbao-addr) OPENBAO_ADDR="$2"; shift 2 ;;
+	--skip-openbao) SKIP_OPENBAO=true; shift ;;
+	--loki-url) LOKI_URL="$2"; shift 2 ;;
+	--loki-username) LOKI_USERNAME="$2"; shift 2 ;;
+	--loki-password-file) LOKI_PASSWORD_FILE="$2"; shift 2 ;;
+	--loki-tenant) LOKI_TENANT="$2"; shift 2 ;;
 	-h | --help) usage; exit 0 ;;
 	*) fail "unknown argument: $1 (see --help)" ;;
 	esac
 done
+
+# ── optional settings, asked for when running in a terminal ─────────────────
+# Without a terminal (scripts, CI) nothing is asked and only the options apply.
+interactive() { ! $NON_INTERACTIVE && [ -t 0 ]; }
+
+# On a re-run, offer what the installed service already uses.
+UNIT_FILE="$HOME/.config/systemd/user/orchestrator.service"
+previous() { # value of an option in the installed unit
+	[ -f "$UNIT_FILE" ] || return 0
+	sed -n "s/.*$1 \([^ \"]*\).*/\1/p" "$UNIT_FILE" | head -n1
+}
+had() { [ -f "$UNIT_FILE" ] && grep -qE -- "$1( |\$)" "$UNIT_FILE"; }
+
+# ask VAR "question" [default] — an answer may not contain spaces.
+ask() {
+	local reply
+	while true; do
+		read -r -p "$2${3:+ [$3]}: " reply
+		reply="${reply:-${3:-}}"
+		case "$reply" in
+		*[[:space:]]*) warn "spaces are not allowed" ;;
+		*) break ;;
+		esac
+	done
+	printf -v "$1" '%s' "$reply"
+}
+
+# yes_no "question" y|n — succeeds for yes.
+yes_no() {
+	local reply hint="y/N"
+	[ "$2" = y ] && hint="Y/n"
+	while true; do
+		read -r -p "$1 [$hint]: " reply
+		case "${reply:-$2}" in
+		[Yy] | [Yy][Ee][Ss]) return 0 ;;
+		[Nn] | [Nn][Oo]) return 1 ;;
+		*) warn "answer y or n" ;;
+		esac
+	done
+}
+
+prompt_settings() {
+	interactive || return 0
+	local answer default
+
+	if ! $DATA_DIR_GIVEN; then
+		default="$(previous --data-dir)"
+		ask DATA_DIR "Data directory" "${default:-$DATA_DIR}"
+	fi
+	if ! $NODE_ID_GIVEN; then
+		default="$(previous --node-id)"
+		ask NODE_ID "Node ID" "${default:-$NODE_ID}"
+	fi
+
+	if ! $BOOTSTRAP && [ -z "$JOIN" ]; then
+		default=1
+		if [ -n "$(previous --join)" ]; then
+			default=2
+		elif [ -f "$UNIT_FILE" ] && ! had --bootstrap; then
+			default=3
+		fi
+		echo "Cluster role:"
+		echo "  1) first node of a new cluster"
+		echo "  2) join an existing cluster"
+		echo "  3) neither (already a member)"
+		while true; do
+			ask answer "Choose" "$default"
+			case "$answer" in
+			1) BOOTSTRAP=true; break ;;
+			2)
+				while [ -z "$JOIN" ]; do
+					ask JOIN "Address of an existing node (host:port)" "$(previous --join)"
+				done
+				break
+				;;
+			3) break ;;
+			*) warn "choose 1, 2 or 3" ;;
+			esac
+		done
+	fi
+	if [ -n "$JOIN" ] && [ -z "$JOIN_TOKEN" ]; then
+		read -r -s -p "Join token (Enter to use the saved one): " JOIN_TOKEN
+		printf '\n'
+		JOIN_TOKEN="${JOIN_TOKEN:-$(previous --join-token)}"
+	fi
+
+	if [ -z "$DATA_ADDR" ]; then
+		ask DATA_ADDR "This node's routable IP (Enter to auto-detect)" "$(previous --data-addr)"
+	fi
+
+	if ! $MESH; then
+		default=n
+		had --mesh && default=y
+		yes_no "Enable the WireGuard mesh overlay?" "$default" && MESH=true
+	fi
+	if $MESH && [ -z "$MESH_ENDPOINT" ]; then
+		ask MESH_ENDPOINT "Public mesh endpoint host:port (Enter for the default)" "$(previous --mesh-endpoint)"
+	fi
+
+	if ! $WEB_TLS; then
+		default=n
+		had --web-tls && default=y
+		yes_no "Serve the web console over HTTPS?" "$default" && WEB_TLS=true
+	fi
+	if $WEB_TLS; then
+		[ -n "$WEB_TLS_CERT" ] || WEB_TLS_CERT="$(previous --web-tls-cert)"
+		[ -n "$WEB_TLS_KEY" ] || WEB_TLS_KEY="$(previous --web-tls-key)"
+	fi
+
+	if $BOOTSTRAP && ! $SKIP_OPENBAO && compgen -G "$SCRIPT_DIR/openbao-linux-*.tar.gz" >/dev/null; then
+		yes_no "Install the bundled OpenBao secret store?" y || SKIP_OPENBAO=true
+	fi
+}
+
+prompt_loki() {
+	[ -z "$LOKI_URL" ] && interactive || return 0
+
+	local old_url old_user old_file old_tenant answer password
+	old_url="$(previous --loki-url)"
+	old_user="$(previous --loki-username)"
+	old_file="$(previous --loki-password-file)"
+	old_tenant="$(previous --loki-tenant)"
+
+	while true; do
+		if [ -n "$old_url" ]; then
+			read -r -p "Loki URL for container logs [$old_url] ('none' to disable): " answer
+			answer="${answer:-$old_url}"
+		else
+			read -r -p "Loki URL for container logs, e.g. http://loki:3100 (Enter to skip): " answer
+		fi
+		case "$answer" in
+		"" | none) return 0 ;;
+		*[[:space:]]*) warn "the URL must not contain spaces" ;;
+		http://?* | https://?*) break ;;
+		*) warn "the URL must start with http:// or https://" ;;
+		esac
+	done
+	LOKI_URL="$answer"
+
+	if [ -z "$LOKI_USERNAME" ]; then
+		read -r -p "Loki username [${old_user:-none}] ('none' for no auth): " answer
+		answer="${answer:-$old_user}"
+		[ "$answer" = none ] || LOKI_USERNAME="$answer"
+	fi
+	if [ -n "$LOKI_USERNAME" ] && [ -z "$LOKI_PASSWORD_FILE" ]; then
+		if [ -n "$old_file" ]; then
+			read -r -s -p "Loki password (Enter to keep the current one): " password
+		else
+			read -r -s -p "Loki password: " password
+		fi
+		printf '\n'
+		if [ -n "$password" ]; then
+			LOKI_PASSWORD_FILE="$DATA_DIR/loki-password"
+			if $DRY_RUN; then
+				log "dry run: would save the password to $LOKI_PASSWORD_FILE"
+			else
+				LOKI_PASSWORD="$password"
+			fi
+		elif [ -n "$old_file" ]; then
+			LOKI_PASSWORD_FILE="$old_file"
+		else
+			fail "a Loki username needs a password"
+		fi
+		case "$LOKI_URL" in
+		http://*) warn "the Loki password will be sent unencrypted over http" ;;
+		esac
+	fi
+	if [ -z "$LOKI_TENANT" ]; then
+		read -r -p "Loki tenant ID [${old_tenant:-none}]: " answer
+		answer="${answer:-$old_tenant}"
+		[ "$answer" = none ] || LOKI_TENANT="$answer"
+	fi
+}
+
+prompt_settings
+prompt_loki
+if interactive; then
+	yes_no "Proceed with the installation?" y || fail "cancelled; nothing was installed"
+fi
 
 # rootless tooling (systemctl --user, the vendored containerd-rootless-setuptool.sh)
 # needs XDG_RUNTIME_DIR pointed at this user's runtime dir. Parse arguments first
@@ -342,6 +546,10 @@ fi
 # ── Phase 3: install orchestrator binaries ──────────────────────────────────
 
 run mkdir -p "$HOME/.local/bin" "$DATA_DIR"
+if [ -n "${LOKI_PASSWORD:-}" ] && ! $DRY_RUN; then
+	(umask 077 && printf '%s\n' "$LOKI_PASSWORD" >"$LOKI_PASSWORD_FILE")
+	chmod 600 "$LOKI_PASSWORD_FILE"
+fi
 for bin in orchestrator ctl proxyd; do
 	[ -f "$SCRIPT_DIR/$bin" ] || fail "$bin binary not found next to install.sh"
 	run install -m755 "$SCRIPT_DIR/$bin" "$HOME/.local/bin/$bin"
@@ -373,6 +581,10 @@ RUNTIME_FLAGS="$RUNTIME_FLAGS --mesh-backend $MESH_BACKEND"
 $WEB_TLS && RUNTIME_FLAGS="$RUNTIME_FLAGS --web-tls"
 [ -n "$WEB_TLS_CERT" ] && RUNTIME_FLAGS="$RUNTIME_FLAGS --web-tls-cert $WEB_TLS_CERT"
 [ -n "$WEB_TLS_KEY" ] && RUNTIME_FLAGS="$RUNTIME_FLAGS --web-tls-key $WEB_TLS_KEY"
+[ -n "$LOKI_URL" ] && RUNTIME_FLAGS="$RUNTIME_FLAGS --loki-url $LOKI_URL"
+[ -n "$LOKI_USERNAME" ] && RUNTIME_FLAGS="$RUNTIME_FLAGS --loki-username $LOKI_USERNAME"
+[ -n "$LOKI_PASSWORD_FILE" ] && RUNTIME_FLAGS="$RUNTIME_FLAGS --loki-password-file $LOKI_PASSWORD_FILE"
+[ -n "$LOKI_TENANT" ] && RUNTIME_FLAGS="$RUNTIME_FLAGS --loki-tenant $LOKI_TENANT"
 
 render_orchestrator_unit() {
 	cat <<EOF
@@ -470,6 +682,22 @@ if $CHANGED || ! systemctl --user is-enabled orchestrator.service >/dev/null 2>&
 fi
 run systemctl --user enable --now orchestrator.service
 run systemctl --user enable --now proxyd.service
+
+# ── OpenBao (bootstrap node only, when bundled) ─────────────────────────────
+
+OPENBAO_BUNDLE="$(find "$SCRIPT_DIR" -maxdepth 1 -name 'openbao-linux-*.tar.gz' | head -1)"
+# A re-run without --bootstrap still counts if this node already has OpenBao.
+if [ -n "$OPENBAO_BUNDLE" ] && ! $SKIP_OPENBAO && { $BOOTSTRAP || [ -d "$DATA_DIR/openbao" ]; }; then
+	bao_args=(--data-dir "$DATA_DIR" --web-port "${WEB_ADDR##*:}")
+	[ -n "${OPENBAO_ADDR:-$DATA_ADDR}" ] && bao_args+=(--addr "${OPENBAO_ADDR:-$DATA_ADDR}")
+	$WEB_TLS && bao_args+=(--web-tls)
+	# A console bound to one address is not reachable over loopback.
+	case "${WEB_ADDR%:*}" in
+	""|0.0.0.0|"[::]") ;;
+	*) bao_args+=(--web-host "${WEB_ADDR%:*}") ;;
+	esac
+	run bash "$SCRIPT_DIR/install-openbao.sh" "${bao_args[@]}"
+fi
 
 # ── Phase 5: summary ─────────────────────────────────────────────────────────
 

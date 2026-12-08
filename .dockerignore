@@ -1,0 +1,6 @@
+.git
+dist
+web/node_modules
+internal/webui/dist
+internal/localregistry/images
+*.zip

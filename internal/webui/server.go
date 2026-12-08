@@ -36,6 +36,7 @@ import (
 	"github.com/eghansah/orchestrator/internal/agent"
 	"github.com/eghansah/orchestrator/internal/baoclient"
 	"github.com/eghansah/orchestrator/internal/control"
+	"github.com/eghansah/orchestrator/internal/domaincert"
 	gen "github.com/eghansah/orchestrator/internal/grpc/gen"
 	"github.com/eghansah/orchestrator/internal/nerdctl"
 	internraft "github.com/eghansah/orchestrator/internal/raft"
@@ -198,6 +199,10 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/domains/{id}/delete", a(s.handleDeleteDomain))
 	mux.Handle("POST /api/domains/{id}/regenerate", a(s.handleRegenerateDomainKeys))
 	mux.Handle("POST /api/domains/{id}/import-cert", a(s.handleImportDomainCert))
+	mux.Handle("POST /api/domains/{id}/openbao", a(s.handleSetDomainOpenBao))
+	mux.Handle("POST /api/domains/{id}/renew", a(s.handleRenewDomainOpenBao))
+	mux.Handle("GET /api/ingress-tls-policy", a(s.handleGetIngressTLSPolicy))
+	mux.Handle("POST /api/ingress-tls-policy", a(s.handleSetIngressTLSPolicy))
 	mux.Handle("GET /api/users", a(s.handleListUsers))
 	mux.Handle("POST /api/users", a(s.handleCreateUser))
 	mux.Handle("POST /api/users/{id}/toggle", a(s.handleToggleUser))
@@ -1460,15 +1465,47 @@ func kindString(k types.WorkloadKind) string {
 
 // ── Domains API handlers ──────────────────────────────────────────────────────
 
+func (s *Server) handleGetIngressTLSPolicy(w http.ResponseWriter, _ *http.Request) {
+	policy := types.DefaultIngressTLSPolicy()
+	if stored := s.peer.State().IngressTLSPolicy; stored != nil {
+		policy = *stored
+	}
+	writeJSON(w, policy)
+}
+
+func (s *Server) handleSetIngressTLSPolicy(w http.ResponseWriter, r *http.Request) {
+	var policy types.IngressTLSPolicy
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&policy); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid HTTPS policy: "+err.Error())
+		return
+	}
+	if err := policy.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.peer.SetIngressTLSPolicy(policy); err != nil {
+		writeError(w, raftHTTPStatus(err), "save HTTPS policy: "+err.Error())
+		return
+	}
+	writeJSON(w, policy)
+}
+
 // domainJSON is the public representation of a Domain — the private key is
 // intentionally omitted and never returned after the initial create response.
 type domainJSON struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	TLSCert   string `json:"tls_cert"`
-	CSR       string `json:"csr"`
-	Enabled   bool   `json:"enabled"`
-	CreatedAt int64  `json:"created_at"`
+	ID                string `json:"id"`
+	Name              string `json:"name"`
+	TLSCert           string `json:"tls_cert"`
+	CSR               string `json:"csr"`
+	Enabled           bool   `json:"enabled"`
+	CreatedAt         int64  `json:"created_at"`
+	CertificateSource string `json:"certificate_source"`
+	PKIMount          string `json:"pki_mount,omitempty"`
+	PKIRole           string `json:"pki_role,omitempty"`
+	CertTTLSeconds    uint32 `json:"cert_ttl_seconds,omitempty"`
+	CertExpiresAt     int64  `json:"cert_expires_at,omitempty"`
 }
 
 // domainWithKeyJSON is returned only once, at creation or key regeneration,
@@ -1479,14 +1516,24 @@ type domainWithKeyJSON struct {
 }
 
 func domainToJSON(d types.Domain) domainJSON {
-	return domainJSON{
-		ID:        d.ID,
-		Name:      d.Name,
-		TLSCert:   d.TLSCert,
-		CSR:       d.CSR,
-		Enabled:   d.Enabled,
-		CreatedAt: d.CreatedAt.Unix(),
+	out := domainJSON{
+		ID:                d.ID,
+		Name:              d.Name,
+		TLSCert:           d.TLSCert,
+		CSR:               d.CSR,
+		Enabled:           d.Enabled,
+		CreatedAt:         d.CreatedAt.Unix(),
+		CertificateSource: d.CertificateSource,
+		PKIMount:          d.PKIMount,
+		PKIRole:           d.PKIRole,
+		CertTTLSeconds:    d.CertTTLSeconds,
 	}
+	if block, _ := pem.Decode([]byte(d.TLSCert)); block != nil {
+		if cert, err := x509.ParseCertificate(block.Bytes); err == nil {
+			out.CertExpiresAt = cert.NotAfter.Unix()
+		}
+	}
+	return out
 }
 
 func (s *Server) handleListDomains(w http.ResponseWriter, _ *http.Request) {
@@ -1506,9 +1553,13 @@ func (s *Server) handleListDomains(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handleCreateDomain(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Name    string `json:"name"`
-		TLSCert string `json:"tls_cert"`
-		TLSKey  string `json:"tls_key"`
+		Name              string `json:"name"`
+		TLSCert           string `json:"tls_cert"`
+		TLSKey            string `json:"tls_key"`
+		CertificateSource string `json:"certificate_source"`
+		PKIMount          string `json:"pki_mount"`
+		PKIRole           string `json:"pki_role"`
+		CertTTLSeconds    uint32 `json:"cert_ttl_seconds"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -1526,6 +1577,39 @@ func (s *Server) handleCreateDomain(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if req.CertificateSource == "openbao" {
+		if !s.peer.IsLeader() {
+			writeError(w, http.StatusServiceUnavailable, "not the leader")
+			return
+		}
+		d := types.Domain{ID: newDomainID(), Name: req.Name, CertificateSource: "openbao",
+			PKIMount: req.PKIMount, PKIRole: req.PKIRole, CertTTLSeconds: req.CertTTLSeconds,
+			Enabled: true, CreatedAt: time.Now()}
+		if err := domaincert.ValidateConfig(d); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		bao, err := s.ctrl.BaoClient(r.Context())
+		if err != nil {
+			writeError(w, http.StatusBadGateway, "OpenBao connection: "+err.Error())
+			return
+		}
+		d, err = domaincert.Issue(r.Context(), bao, d)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		if err := s.peer.ApplyDomain(d); err != nil {
+			writeError(w, raftHTTPStatus(err), "apply domain: "+err.Error())
+			return
+		}
+		writeJSON(w, domainToJSON(d))
+		return
+	}
+	if req.CertificateSource != "" && req.CertificateSource != "manual" {
+		writeError(w, http.StatusBadRequest, "unknown certificate source")
+		return
+	}
 
 	// Auto-generate self-signed cert when either field is missing.
 	if req.TLSCert == "" || req.TLSKey == "" {
@@ -1536,6 +1620,10 @@ func (s *Server) handleCreateDomain(w http.ResponseWriter, r *http.Request) {
 		}
 		req.TLSCert = cert
 		req.TLSKey = key
+	}
+	if err := validateDomainCertificate(req.Name, req.TLSCert, req.TLSKey); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid domain certificate: "+err.Error())
+		return
 	}
 
 	csr, err := generateCSR(req.Name, req.TLSKey, csrSubject{})
@@ -1594,6 +1682,37 @@ func (s *Server) handleUpdateDomain(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if existing.CertificateSource == "openbao" {
+		if (req.TLSCert != "" && req.TLSCert != existing.TLSCert) || req.TLSKey != "" {
+			writeError(w, http.StatusBadRequest, "disable OpenBao management before uploading a certificate")
+			return
+		}
+		if newName == existing.Name {
+			writeJSON(w, domainToJSON(existing))
+			return
+		}
+		if !s.peer.IsLeader() {
+			writeError(w, http.StatusServiceUnavailable, "not the leader")
+			return
+		}
+		bao, err := s.ctrl.BaoClient(r.Context())
+		if err != nil {
+			writeError(w, http.StatusBadGateway, "OpenBao connection: "+err.Error())
+			return
+		}
+		existing.Name = newName
+		updated, err := domaincert.Issue(r.Context(), bao, existing)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		if err := s.peer.ApplyDomain(updated); err != nil {
+			writeError(w, raftHTTPStatus(err), "apply domain: "+err.Error())
+			return
+		}
+		writeJSON(w, domainToJSON(updated))
+		return
+	}
 
 	newCert := req.TLSCert
 	newKey := req.TLSKey
@@ -1624,6 +1743,10 @@ func (s *Server) handleUpdateDomain(w http.ResponseWriter, r *http.Request) {
 		} else {
 			slog.Warn("domain CSR generation failed", "name", newName, "err", err)
 		}
+	}
+	if err := validateDomainCertificate(newName, newCert, newKey); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid domain certificate: "+err.Error())
+		return
 	}
 
 	updated := types.Domain{
@@ -1673,6 +1796,10 @@ func (s *Server) handleRegenerateDomainKeys(w http.ResponseWriter, r *http.Reque
 	existing, ok := state.Domains[id]
 	if !ok {
 		writeError(w, http.StatusNotFound, "domain not found")
+		return
+	}
+	if existing.CertificateSource == "openbao" {
+		writeError(w, http.StatusBadRequest, "disable OpenBao management before regenerating keys")
 		return
 	}
 	var csrDetails csrSubject
@@ -1729,18 +1856,103 @@ func (s *Server) handleImportDomainCert(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusNotFound, "domain not found")
 		return
 	}
-	// Verify the new cert pairs with the stored key.
-	if _, err := tls.X509KeyPair([]byte(req.TLSCert), []byte(existing.TLSKey)); err != nil {
-		writeError(w, http.StatusBadRequest, "certificate does not match stored private key: "+err.Error())
+	if existing.CertificateSource == "openbao" {
+		writeError(w, http.StatusBadRequest, "disable OpenBao management before importing a certificate")
+		return
+	}
+	if err := validateDomainCertificate(existing.Name, req.TLSCert, existing.TLSKey); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid domain certificate: "+err.Error())
 		return
 	}
 	updated := existing
 	updated.TLSCert = req.TLSCert
+	updated.CertificateSource = "manual"
+	updated.PKIMount, updated.PKIRole, updated.CertTTLSeconds = "", "", 0
 	if err := s.peer.ApplyDomain(updated); err != nil {
 		writeError(w, raftHTTPStatus(err), "apply domain: "+err.Error())
 		return
 	}
 	writeJSON(w, domainToJSON(updated))
+}
+
+func (s *Server) handleSetDomainOpenBao(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Enabled        bool   `json:"enabled"`
+		PKIMount       string `json:"pki_mount"`
+		PKIRole        string `json:"pki_role"`
+		CertTTLSeconds uint32 `json:"cert_ttl_seconds"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if !s.peer.IsLeader() {
+		writeError(w, http.StatusServiceUnavailable, "not the leader")
+		return
+	}
+	d, ok := s.peer.State().Domains[id]
+	if !ok {
+		writeError(w, http.StatusNotFound, "domain not found")
+		return
+	}
+	if !req.Enabled {
+		d.CertificateSource = "manual"
+		d.PKIMount, d.PKIRole, d.CertTTLSeconds = "", "", 0
+	} else {
+		d.CertificateSource = "openbao"
+		d.PKIMount, d.PKIRole, d.CertTTLSeconds = req.PKIMount, req.PKIRole, req.CertTTLSeconds
+		if err := domaincert.ValidateConfig(d); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		bao, err := s.ctrl.BaoClient(r.Context())
+		if err != nil {
+			writeError(w, http.StatusBadGateway, "OpenBao connection: "+err.Error())
+			return
+		}
+		d, err = domaincert.Issue(r.Context(), bao, d)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+	}
+	if err := s.peer.ApplyDomain(d); err != nil {
+		writeError(w, raftHTTPStatus(err), "apply domain: "+err.Error())
+		return
+	}
+	writeJSON(w, domainToJSON(d))
+}
+
+func (s *Server) handleRenewDomainOpenBao(w http.ResponseWriter, r *http.Request) {
+	if !s.peer.IsLeader() {
+		writeError(w, http.StatusServiceUnavailable, "not the leader")
+		return
+	}
+	d, ok := s.peer.State().Domains[r.PathValue("id")]
+	if !ok {
+		writeError(w, http.StatusNotFound, "domain not found")
+		return
+	}
+	if d.CertificateSource != "openbao" {
+		writeError(w, http.StatusBadRequest, "domain is not managed by OpenBao")
+		return
+	}
+	bao, err := s.ctrl.BaoClient(r.Context())
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "OpenBao connection: "+err.Error())
+		return
+	}
+	d, err = domaincert.Issue(r.Context(), bao, d)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if err := s.peer.ApplyDomain(d); err != nil {
+		writeError(w, raftHTTPStatus(err), "apply domain: "+err.Error())
+		return
+	}
+	writeJSON(w, domainToJSON(d))
 }
 
 // ── Users API handlers ────────────────────────────────────────────────────────
@@ -2235,6 +2447,7 @@ type templateRequestJSON struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description"`
 	Kind        string   `json:"kind"` // "container" | "stack"
+	Replicas    int      `json:"replicas,omitempty"`
 	ComposeYAML string   `json:"compose_yaml,omitempty"`
 	Image       string   `json:"image,omitempty"`
 	Command     []string `json:"command,omitempty"`
@@ -2286,6 +2499,7 @@ type templateJSON struct {
 	Name             string            `json:"name"`
 	Description      string            `json:"description"`
 	Kind             string            `json:"kind"`
+	Replicas         int               `json:"replicas"`
 	ComposeYAML      string            `json:"compose_yaml,omitempty"`
 	Image            string            `json:"image,omitempty"`
 	InsecureRegistry bool              `json:"insecure_registry,omitempty"`
@@ -2308,6 +2522,7 @@ func templateToJSON(t types.WorkloadTemplate) templateJSON {
 		CreatedAt:   t.CreatedAt.Unix(),
 	}
 	if t.Stack != nil {
+		out.Replicas = max(1, t.Stack.Replicas)
 		out.ComposeYAML = t.Stack.ComposeYAML
 		out.InsecureRegistry = t.Stack.InsecureRegistry
 		out.Relocatable = t.Stack.Relocatable
@@ -2326,6 +2541,7 @@ func templateToJSON(t types.WorkloadTemplate) templateJSON {
 		}
 	}
 	if t.Container != nil {
+		out.Replicas = max(1, t.Container.Replicas)
 		out.Image = t.Container.Image
 		out.InsecureRegistry = t.Container.InsecureRegistry
 		out.RestartPolicy = string(t.Container.RestartPolicy)
@@ -2346,6 +2562,12 @@ func templateToJSON(t types.WorkloadTemplate) templateJSON {
 }
 
 func templateFromRequest(req templateRequestJSON) (types.WorkloadTemplate, error) {
+	if req.Replicas < 0 {
+		return types.WorkloadTemplate{}, fmt.Errorf("replicas must be at least 1")
+	}
+	if req.Replicas == 0 {
+		req.Replicas = 1
+	}
 	t := types.WorkloadTemplate{
 		Name:        req.Name,
 		Description: req.Description,
@@ -2354,6 +2576,7 @@ func templateFromRequest(req templateRequestJSON) (types.WorkloadTemplate, error
 	case "stack":
 		t.Kind = types.KindStack
 		stack := &types.ComposeStackSpec{
+			Replicas:         req.Replicas,
 			ComposeYAML:      req.ComposeYAML,
 			InsecureRegistry: req.InsecureRegistry,
 			Relocatable:      req.Relocatable,
@@ -2375,6 +2598,7 @@ func templateFromRequest(req templateRequestJSON) (types.WorkloadTemplate, error
 	case "container":
 		t.Kind = types.KindContainer
 		spec := types.ContainerSpec{
+			Replicas:         req.Replicas,
 			Image:            req.Image,
 			Command:          req.Command,
 			Env:              req.Env,
@@ -2490,19 +2714,60 @@ func (s *Server) handleDeployTemplate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "template not found")
 		return
 	}
+	if (t.Kind == types.KindContainer && t.Container == nil) ||
+		(t.Kind == types.KindStack && t.Stack == nil) ||
+		(t.Kind != types.KindContainer && t.Kind != types.KindStack) {
+		writeError(w, http.StatusBadRequest, "template has no valid workload spec")
+		return
+	}
 
-	// Redeploy semantics: a deployed template's workload carries the template
-	// name, so tear down any existing workload(s) with the same name before
-	// submitting the new one. RemoveWorkload is synchronous (stops + removes on
-	// the node, then deletes from Raft), so the new workload starts clean — no
-	// lingering container or port allocation from the previous deploy.
+	// A replicated workload keeps its parent identity. The reconciler replaces
+	// children one by one when their spec differs from the updated parent.
 	for _, wl := range state.Workloads {
 		if workloadName(wl) != t.Name {
 			continue
 		}
-		if _, err := s.ctrl.RemoveWorkload(r.Context(), &gen.RemoveWorkloadRequest{WorkloadId: wl.ID}); err != nil {
+		if wl.Kind == t.Kind && wl.GroupName == "" && wl.ReplicaCount() > 1 {
+			updated := wl
+			rolling := false
+			switch t.Kind {
+			case types.KindContainer:
+				if t.Container != nil && t.Container.Replicas > 1 {
+					spec := *t.Container
+					spec.Name = t.Name
+					updated.Container = &spec
+					rolling = true
+				}
+			case types.KindStack:
+				if t.Stack != nil && t.Stack.Replicas > 1 {
+					spec := *t.Stack
+					spec.Name = t.Name
+					updated.Stack = &spec
+					rolling = true
+				}
+			}
+			if rolling {
+				updated.Phase = types.PhasePending
+				if err := s.peer.ApplyWorkload(updated); err != nil {
+					writeError(w, raftHTTPStatus(err), "start rolling redeploy: "+err.Error())
+					return
+				}
+				writeJSON(w, &gen.SubmitResponse{WorkloadId: wl.ID, Accepted: true})
+				return
+			}
+		}
+		removed, err := s.ctrl.RemoveWorkload(r.Context(), &gen.RemoveWorkloadRequest{WorkloadId: wl.ID})
+		if err != nil {
 			st, _ := status.FromError(err)
 			writeError(w, grpcHTTPStatus(st.Code()), "stop previous workload: "+st.Message())
+			return
+		}
+		if removed == nil || !removed.Accepted {
+			reason := "unknown removal error"
+			if removed != nil {
+				reason = removed.Reason
+			}
+			writeError(w, http.StatusConflict, "stop previous workload: "+reason)
 			return
 		}
 	}
@@ -2643,6 +2908,28 @@ func findUserByUsername(users map[string]types.User, username string) (types.Use
 		}
 	}
 	return types.User{}, false
+}
+
+// validateDomainCertificate checks that the presented leaf can serve this domain.
+// Trust is intentionally left to clients: locally generated domain certificates
+// are self-signed, while public domains should use a trusted CA chain.
+func validateDomainCertificate(name, certPEM, keyPEM string) error {
+	pair, err := tls.X509KeyPair([]byte(certPEM), []byte(keyPEM))
+	if err != nil {
+		return fmt.Errorf("certificate and private key: %w", err)
+	}
+	leaf, err := x509.ParseCertificate(pair.Certificate[0])
+	if err != nil {
+		return fmt.Errorf("parse leaf certificate: %w", err)
+	}
+	if err := leaf.VerifyHostname(name); err != nil {
+		return fmt.Errorf("certificate does not cover %q: %w", name, err)
+	}
+	now := time.Now()
+	if now.Before(leaf.NotBefore) || now.After(leaf.NotAfter) {
+		return fmt.Errorf("certificate is outside its validity period")
+	}
+	return nil
 }
 
 // generateSelfSignedCert creates an ECDSA P-256 self-signed certificate for
@@ -3706,9 +3993,18 @@ func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
 func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bool) importReport {
 	report := importReport{Imported: map[string]int{
 		"workloads": 0, "domains": 0, "ingress_rules": 0,
-		"services": 0, "headless_services": 0, "secrets": 0, "config_values": 0, "registries": 0, "templates": 0,
+		"services": 0, "headless_services": 0, "secrets": 0, "config_values": 0, "registries": 0, "templates": 0, "ingress_tls_policy": 0,
 	}}
 	state := s.peer.State()
+	if b.IngressTLSPolicy != nil {
+		if state.IngressTLSPolicy != nil && !overwrite {
+			report.Skipped = append(report.Skipped, "ingress TLS policy already exists")
+		} else if err := s.peer.SetIngressTLSPolicy(*b.IngressTLSPolicy); err != nil {
+			report.Errors = append(report.Errors, "ingress TLS policy: "+err.Error())
+		} else {
+			report.Imported["ingress_tls_policy"]++
+		}
+	}
 
 	// ── 1. Domains ────────────────────────────────────────────────────────────
 	importedDomainIDs := make(map[string]string) // domain name → ID on this cluster
@@ -3726,13 +4022,23 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 			id = existingID // keep stable ID on overwrite
 		}
 		d := types.Domain{
-			ID:        id,
-			Name:      de.Name,
-			TLSCert:   de.TLSCert,
-			TLSKey:    de.TLSKey,
-			CSR:       de.CSR,
-			Enabled:   de.Enabled,
-			CreatedAt: time.Now(),
+			ID:                id,
+			Name:              de.Name,
+			TLSCert:           de.TLSCert,
+			TLSKey:            de.TLSKey,
+			CSR:               de.CSR,
+			Enabled:           de.Enabled,
+			CertificateSource: de.CertificateSource,
+			PKIMount:          de.PKIMount,
+			PKIRole:           de.PKIRole,
+			CertTTLSeconds:    de.CertTTLSeconds,
+			CreatedAt:         time.Now(),
+		}
+		if d.CertificateSource == "openbao" {
+			if err := domaincert.ValidateConfig(d); err != nil {
+				report.Errors = append(report.Errors, "domain "+de.Name+": "+err.Error())
+				continue
+			}
 		}
 		if err := s.peer.ApplyDomain(d); err != nil {
 			report.Errors = append(report.Errors, "domain "+de.Name+": "+err.Error())

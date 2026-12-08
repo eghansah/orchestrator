@@ -60,6 +60,8 @@ type Agent struct {
 
 	meshStatus func() *meshd.Status // nil when the mesh is disabled
 
+	logSync func([]types.ActualContainer) // nil when log forwarding is off
+
 	// Cron execution journal and in-progress runs (see cron.go).
 	cronDir  string // <data-dir>/cron; empty disables the journal
 	cronMu   sync.Mutex
@@ -71,6 +73,12 @@ type Agent struct {
 // included in AnalyzeNetworks reports. Call before serving requests.
 func (a *Agent) SetMeshStatus(fn func() *meshd.Status) {
 	a.meshStatus = fn
+}
+
+// SetLogSync installs the log forwarder's view of this node's containers,
+// refreshed on every poll. Call before Run.
+func (a *Agent) SetLogSync(fn func([]types.ActualContainer)) {
+	a.logSync = fn
 }
 
 func New(nc *nerdctl.Client, cfg Config) *Agent {
@@ -114,6 +122,10 @@ func (a *Agent) poll(ctx context.Context) error {
 	containers, err := a.nc.ListContainers(ctx)
 	if err != nil {
 		return fmt.Errorf("list containers: %w", err)
+	}
+
+	if a.logSync != nil {
+		a.logSync(containers)
 	}
 
 	var stacks []types.ActualStack

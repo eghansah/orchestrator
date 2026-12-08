@@ -81,10 +81,10 @@ export default function Workloads({ state, loading, refetch, onNavigate }: Props
       header={
         <Header
           variant="h1"
-          description="Containers and Compose stacks running across the cluster. Submit new workloads or remove existing ones."
+          description="Containers and Compose stacks deployed across the cluster. Submit new workloads or remove existing ones."
           actions={<Button iconName="refresh" onClick={refetch}>Refresh</Button>}
         >
-          Workloads
+          Deployed workloads
         </Header>
       }
       notifications={<Flashbar items={notifications} />}

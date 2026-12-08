@@ -260,12 +260,37 @@ export interface Domain {
   csr?: string;     // PEM CSR; empty on domains created before this feature
   enabled: boolean;
   created_at: number; // unix seconds
+  certificate_source?: "manual" | "openbao";
+  pki_mount?: string;
+  pki_role?: string;
+  cert_ttl_seconds?: number;
+  cert_expires_at?: number;
+}
+
+export interface IngressTLSPolicy {
+  min_version: "TLSv1.2" | "TLSv1.3";
+  tls12_ciphers: string;
+  tls13_ciphers: string;
+  strict_sni: boolean;
+  redirect_http: boolean;
+  hsts_max_age: number;
 }
 
 export interface CreateDomainRequest {
   name: string;
   tls_cert?: string;
   tls_key?: string;
+  certificate_source?: "manual" | "openbao";
+  pki_mount?: string;
+  pki_role?: string;
+  cert_ttl_seconds?: number;
+}
+
+export interface OpenBaoDomainRequest {
+  enabled: boolean;
+  pki_mount: string;
+  pki_role: string;
+  cert_ttl_seconds: number;
 }
 
 export interface CSRSubject {
@@ -321,6 +346,7 @@ export interface WorkloadTemplate {
   name: string;
   description: string;
   kind: "container" | "stack";
+  replicas?: number;
   compose_yaml?: string;
   image?: string;
   insecure_registry?: boolean;
@@ -336,6 +362,7 @@ export interface CreateTemplateRequest {
   name: string;
   description?: string;
   kind: "container" | "stack";
+  replicas?: number;
   compose_yaml?: string;
   image?: string;
   command?: string[];
@@ -781,6 +808,13 @@ export const api = {
     request<Domain>("POST", `/api/domains/${id}/regenerate`, subj),
   importDomainCert: (id: string, cert: string) =>
     request<Domain>("POST", `/api/domains/${id}/import-cert`, { tls_cert: cert }),
+  setDomainOpenBao: (id: string, config: OpenBaoDomainRequest) =>
+    request<Domain>("POST", `/api/domains/${id}/openbao`, config),
+  renewDomainOpenBao: (id: string) =>
+    request<Domain>("POST", `/api/domains/${id}/renew`, {}),
+  getIngressTLSPolicy: () => request<IngressTLSPolicy>("GET", "/api/ingress-tls-policy"),
+  setIngressTLSPolicy: (policy: IngressTLSPolicy) =>
+    request<IngressTLSPolicy>("POST", "/api/ingress-tls-policy", policy),
   listUsers: () => request<User[]>("GET", "/api/users"),
   createUser: (req: CreateUserRequest) => request<User>("POST", "/api/users", req),
   toggleUser: (id: string) => request<User>("POST", `/api/users/${id}/toggle`),

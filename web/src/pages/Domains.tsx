@@ -3,6 +3,7 @@ import {
   Alert,
   Badge,
   Button,
+  Checkbox,
   ContentLayout,
   Flashbar,
   FlashbarProps,
@@ -53,7 +54,7 @@ export default function Domains({ onNavigate }: Props) {
   }
 
   function openCreate() {
-    setForm({ name: "", tls_cert: "", tls_key: "" });
+    setForm({ name: "", tls_cert: "", tls_key: "", certificate_source: "manual", pki_mount: "pki", pki_role: "", cert_ttl_seconds: 2592000 });
     setShowCreate(true);
   }
 
@@ -77,7 +78,7 @@ export default function Domains({ onNavigate }: Props) {
     if (!form.name) { addFlash("error", "Domain name is required"); return; }
     try {
       const resp = await api.createDomain(form);
-      const userProvidedCert = !!(form.tls_cert && form.tls_key);
+      const userProvidedCert = form.certificate_source === "openbao" || !!(form.tls_cert && form.tls_key);
       closeCreate();
       load();
       if (!userProvidedCert) {
@@ -188,6 +189,27 @@ export default function Domains({ onNavigate }: Props) {
                 placeholder="api.example.com"
               />
             </FormField>
+            <Checkbox
+              checked={form.certificate_source === "openbao"}
+              onChange={(e) => setForm((f) => ({ ...f, certificate_source: e.detail.checked ? "openbao" : "manual" }))}
+            >
+              Issue and renew this domain's certificate with OpenBao
+            </Checkbox>
+            {form.certificate_source === "openbao" ? (
+              <>
+                <Alert type="info">OpenBao must have a PKI intermediate and a signing role for this hostname. The orchestrator uses its configured OpenBao connection.</Alert>
+                <FormField label="PKI mount" description="Separate from the KV mount used for Secrets.">
+                  <Input value={form.pki_mount ?? ""} onChange={(e) => setForm((f) => ({ ...f, pki_mount: e.detail.value }))} placeholder="pki" />
+                </FormField>
+                <FormField label="Signing role">
+                  <Input value={form.pki_role ?? ""} onChange={(e) => setForm((f) => ({ ...f, pki_role: e.detail.value }))} placeholder="ingress-domains" />
+                </FormField>
+                <FormField label="Requested certificate lifetime (days)" description="OpenBao may apply a shorter role limit. Allowed: 1 hour to 90 days.">
+                  <Input type="number" value={String((form.cert_ttl_seconds ?? 2592000) / 86400)} onChange={(e) => setForm((f) => ({ ...f, cert_ttl_seconds: Math.round(Number(e.detail.value) * 86400) }))} />
+                </FormField>
+              </>
+            ) : (
+              <>
             <FormField
               label="TLS Certificate (PEM)"
               description="Leave empty to auto-generate a self-signed certificate"
@@ -210,6 +232,8 @@ export default function Domains({ onNavigate }: Props) {
                 rows={6}
               />
             </FormField>
+              </>
+            )}
           </SpaceBetween>
         </Form>
       </Modal>

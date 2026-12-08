@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
+	"time"
 
 	gen "github.com/eghansah/orchestrator/internal/grpc/gen"
 )
@@ -27,7 +29,9 @@ func rmCmd(server string, args []string) {
 
 	exitCode := 0
 	for _, id := range fs.Args() {
-		c, cancel := reqCtx()
+		// Teardown can outlive the normal 10-second RPC deadline while nerdctl
+		// releases the stack network and its port bindings.
+		c, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		resp, err := client.RemoveWorkload(c, &gen.RemoveWorkloadRequest{WorkloadId: id})
 		cancel()
 		if err != nil {

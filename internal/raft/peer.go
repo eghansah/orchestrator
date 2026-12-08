@@ -342,6 +342,14 @@ func (p *Peer) ApplyConfigValue(cv types.ConfigValue) error {
 	return p.apply(cmdApplyConfigValue, cv)
 }
 
+// SetIngressTLSPolicy stores the HTTPS ingress policy in the Raft log.
+func (p *Peer) SetIngressTLSPolicy(policy types.IngressTLSPolicy) error {
+	if err := policy.Validate(); err != nil {
+		return err
+	}
+	return p.apply(cmdSetIngressTLSPolicy, policy)
+}
+
 // RemoveConfigValue removes a config value from the Raft log.
 func (p *Peer) RemoveConfigValue(id string) error {
 	return p.apply(cmdRemoveConfigValue, id)

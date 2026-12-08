@@ -18,6 +18,7 @@ import Nodes from "./pages/Nodes";
 import Ingress from "./pages/Ingress";
 import Services from "./pages/Services";
 import Domains from "./pages/Domains";
+import IngressTLS from "./pages/IngressTLS";
 import DomainDetail from "./pages/DomainDetail";
 import Users from "./pages/Users";
 import Registries from "./pages/Registries";
@@ -58,11 +59,11 @@ function buildNavItems(version: string): SideNavigationProps.Item[] {
     text: "Workloads",
     defaultExpanded: true,
     items: [
+      { type: "link", text: "Definitions", href: "#templates" },
+      { type: "link", text: "Deployed", href: "#workloads" },
       { type: "link", text: "Containers", href: "#containers" },
-      { type: "link", text: "Templates", href: "#templates" },
-      { type: "link", text: "Workflow Builder (experimental)", href: "#workflow-builder" },
-      { type: "link", text: "Workloads", href: "#workloads" },
       { type: "link", text: "Cron Jobs", href: "#cron-jobs" },
+      { type: "link", text: "Workflow Builder (experimental)", href: "#workflow-builder" },
     ],
   },
   { type: "link", text: "Nodes", href: "#nodes" },
@@ -72,6 +73,7 @@ function buildNavItems(version: string): SideNavigationProps.Item[] {
     defaultExpanded: true,
     items: [
       { type: "link", text: "Domains", href: "#domains" },
+      { type: "link", text: "HTTPS policy", href: "#ingress-tls" },
       { type: "link", text: "Networks", href: "#networks" },
     ],
   },
@@ -326,6 +328,7 @@ export default function App() {
     "cron-jobs": <CronJobs onNavigate={setActivePage} />,
     nodeports: <Services onNavigate={setActivePage} />,
     domains: <Domains onNavigate={setActivePage} />,
+    "ingress-tls": <IngressTLS />,
     users: <Users />,
     registries: <Registries state={state} loading={loading} refetch={refetch} />,
     secrets: <Secrets state={state} loading={loading} refetch={refetch} onNavigate={setActivePage} />,

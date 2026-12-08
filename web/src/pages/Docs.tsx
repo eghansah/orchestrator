@@ -144,7 +144,7 @@ export default function Docs({ initialTab }: { initialTab?: string }) {
           },
           {
             id: "templates-secrets-config",
-            label: "Secrets & Config in Templates",
+            label: "Secrets & Config in Definitions",
             content: <DocContent name="templates-secrets-config" />,
           },
           {

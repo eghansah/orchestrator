@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"sort"
 	"time"
 
@@ -74,6 +75,11 @@ func (r *Reconciler) reconcile(ctx context.Context) {
 	actual := r.actual.AllStates()
 
 	for _, wl := range state.Workloads {
+		// Another workload in this cycle may have removed this replica while
+		// rolling its parent. Do not act on the stale snapshot entry.
+		if _, exists := r.ctrl.peer.State().Workloads[wl.ID]; !exists {
+			continue
+		}
 		if wl.Phase == types.PhaseRemoving {
 			if err := r.ctrl.removeWorkloads(ctx, removalTargets(state, wl)); err != nil {
 				slog.Warn("reconciler: removal retry failed", "workload", wl.ID, "err", err)
@@ -83,7 +89,7 @@ func (r *Reconciler) reconcile(ctx context.Context) {
 		if isReplicaParent(wl) {
 			// A parent is a template with aggregate status; it never runs
 			// itself, so it is neither placed nor checked for existence.
-			r.reconcileReplicas(ctx, wl, state)
+			r.reconcileReplicas(ctx, wl, state, actual)
 			continue
 		}
 		if (wl.Phase == types.PhaseRunning || wl.Phase == types.PhaseScheduled) && wl.NodeID != "" {
@@ -158,7 +164,7 @@ func siblingNodes(state internraft.ClusterState, wl types.Workload) map[string]b
 // only when every desired child is Running, otherwise Pending. It runs every
 // cycle, so capacity added later is used without resubmitting the parent, and
 // it leaves existing healthy children untouched.
-func (r *Reconciler) reconcileReplicas(ctx context.Context, parent types.Workload, state internraft.ClusterState) {
+func (r *Reconciler) reconcileReplicas(ctx context.Context, parent types.Workload, state internraft.ClusterState, actual map[string]types.ActualWorkloadState) {
 	n := replicas(parent)
 	group := replicaGroupName(parent)
 	children := replicaChildren(state, parent)
@@ -171,7 +177,7 @@ func (r *Reconciler) reconcileReplicas(ctx context.Context, parent types.Workloa
 	}
 
 	desired := make(map[string]bool, n)
-	running, assigned := 0, 0
+	running, assigned, ready, healthy := 0, 0, 0, 0
 	for i := range n {
 		id := replicaChildID(parent, i)
 		desired[id] = true
@@ -179,6 +185,13 @@ func (r *Reconciler) reconcileReplicas(ctx context.Context, parent types.Workloa
 			assigned++
 			if c.Phase == types.PhaseRunning {
 				running++
+				if nodeState, ok := actual[c.NodeID]; ok &&
+					!nodeState.ReportedAt.Before(c.PlacedAt) && observedHealthy(c, actual) {
+					healthy++
+				}
+				if replicaMatches(parent, c, i, group) {
+					ready++
+				}
 			}
 			continue
 		}
@@ -212,7 +225,7 @@ func (r *Reconciler) reconcileReplicas(ctx context.Context, parent types.Workloa
 			"workload", parent.ID, "desired", n, "assigned", assigned)
 	}
 	phase := types.PhasePending
-	if running == n {
+	if ready == n {
 		phase = types.PhaseRunning
 	}
 	if parent.Phase != phase {
@@ -221,6 +234,27 @@ func (r *Reconciler) reconcileReplicas(ctx context.Context, parent types.Workloa
 			slog.Warn("reconciler: apply parent phase failed", "workload", parent.ID, "err", err)
 		}
 	}
+	// Change one child at a time. The next child is left alone until this
+	// replacement has been placed and reported running on a later cycle.
+	if assigned == n && len(children) == n && running == n && healthy == n && ready < n {
+		for i := range n {
+			child := children[replicaChildID(parent, i)]
+			if replicaMatches(parent, child, i, group) {
+				continue
+			}
+			if err := r.ctrl.removeWorkloads(ctx, []types.Workload{child}); err != nil {
+				slog.Warn("reconciler: rolling replica removal failed", "workload", child.ID, "err", err)
+			}
+			break
+		}
+	}
+}
+
+func replicaMatches(parent, child types.Workload, index int, group string) bool {
+	desired := replicaChild(parent, index, group)
+	return child.Kind == desired.Kind &&
+		reflect.DeepEqual(child.Container, desired.Container) &&
+		reflect.DeepEqual(child.Stack, desired.Stack)
 }
 
 // tryPlace places wl, keeping its existing node assignment when that node is

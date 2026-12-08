@@ -114,6 +114,7 @@ func runStackCmd(server string, args []string) {
 	fs := flag.NewFlagSet("stack", flag.ExitOnError)
 	name := fs.String("name", "", "stack name (required)")
 	file := fs.String("f", "", "path to compose file (required)")
+	replicas := fs.Int("replicas", 1, "number of stack instances to run across nodes")
 	relocatable := fs.Bool("relocatable", false, "allow moving to another node when its node is lost, even with volumes")
 	var secrets, secretMounts, configs stringList
 	fs.Var(&secrets, "secret", "inject secret as env var `ENV_VAR=secret_name` (repeatable)")
@@ -130,6 +131,9 @@ func runStackCmd(server string, args []string) {
 		fs.Usage()
 		os.Exit(1)
 	}
+	if *replicas < 1 {
+		die("--replicas must be at least 1")
+	}
 
 	data, err := os.ReadFile(*file)
 	if err != nil {
@@ -144,6 +148,7 @@ func runStackCmd(server string, args []string) {
 	resp, err := client.SubmitStack(c, &gen.SubmitStackRequest{
 		Spec: &gen.ComposeStackSpec{
 			Name:         *name,
+			Replicas:     int32(*replicas),
 			ComposeYaml:  string(data),
 			SecretRefs:   parseSecretRefs(secrets),
 			SecretMounts: parseSecretMounts(secretMounts),

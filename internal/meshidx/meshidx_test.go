@@ -92,6 +92,19 @@ func TestLastGoodSnapshotExpires(t *testing.T) {
 	}
 }
 
+func TestRemovingReplicaIsNotPublished(t *testing.T) {
+	wl := standalone("p-r0", "web-0", "web", "n1")
+	wl.Phase = types.PhaseRemoving
+	state := internraft.ClusterState{
+		Workloads: map[string]types.Workload{wl.ID: wl},
+		Nodes:     map[string]types.Node{"n1": node("100.64.1.0/24")},
+	}
+	actual := map[string]types.ActualWorkloadState{"n1": report(container(wl.ID, "web-0", "100.64.1.2"))}
+	if got := entries(Build(actual, state, now)); len(got) != 0 {
+		t.Fatalf("removing replica remained in mesh DNS: %v", got)
+	}
+}
+
 func TestComposeServicesGetSeparateRecords(t *testing.T) {
 	state := internraft.ClusterState{
 		Workloads: map[string]types.Workload{

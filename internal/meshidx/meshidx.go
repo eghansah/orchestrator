@@ -103,7 +103,7 @@ func EligibleInstances(allStates map[string]types.ActualWorkloadState, raftState
 				continue
 			}
 			wl, ok := raftState.Workloads[c.WorkloadID]
-			if !ok || wl.NodeID != nodeID {
+			if !ok || wl.NodeID != nodeID || wl.Phase == types.PhaseRemoving {
 				continue
 			}
 			names := instanceNames(wl, c)
