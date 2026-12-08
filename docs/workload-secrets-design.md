@@ -203,7 +203,10 @@ unreadable to a non-root app; confirmed 2026-12-08.
       OpenBao: a container and a stack submitted from the forms read their files.
       Save as definition, edit and Redeploy were checked afterwards, with the fix
       that stops them dropping settings the form does not show.
-   7. Installer runs the setup script, export/import, user docs.
+   7. **Done 2026-12-08.** Installer runs the setup script (and adds it to an
+      existing install given the root token), export/import, user docs. The
+      installer script was checked live for both, with a stand-in `systemctl`;
+      a full install from the zip was not.
 
    Only workloads using the new declaration use the fetcher; existing mounts and
    env refs are unchanged. The leader refuses to place on an agent that does not

@@ -478,6 +478,7 @@ export interface ImportReport {
   imported: Record<string, number>;
   skipped?: string[];
   errors?: string[];
+  notes?: string[]; // what is left for the user to do
 }
 
 export interface OpenBaoStatus {
