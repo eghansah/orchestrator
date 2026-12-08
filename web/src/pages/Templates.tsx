@@ -47,7 +47,7 @@ const KIND_OPTIONS = [
   { value: "container", label: "Container" },
 ];
 
-const emptyForm = (): CreateTemplateRequest => ({ name: "", description: "", kind: "stack", compose_yaml: "", image: "", insecure_registry: false });
+const emptyForm = (): CreateTemplateRequest => ({ name: "", description: "", kind: "stack", replicas: 1, compose_yaml: "", image: "", insecure_registry: false });
 
 
 // Phases that mean a deployed workload is still live; in any of these the
@@ -121,6 +121,7 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
       name: t.name,
       description: t.description,
       kind: t.kind,
+      replicas: t.replicas ?? 1,
       compose_yaml: t.compose_yaml ?? "",
       image: t.image ?? "",
       insecure_registry: t.insecure_registry ?? false,
@@ -138,6 +139,7 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
 
   async function handleSave() {
     if (!form.name) { addFlash("error", "Name is required"); return; }
+    if (!Number.isInteger(form.replicas) || (form.replicas ?? 0) < 1) { addFlash("error", "Replicas must be at least 1"); return; }
     if (isStack) {
       const mountErr = validateMountEntries(secretMountRows);
       if (mountErr) { addFlash("error", mountErr); return; }
@@ -157,11 +159,11 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
       if (editTarget) {
         const updated = await api.updateTemplate(editTarget.id, payload);
         setTemplates((ts) => ts.map((t) => (t.id === editTarget.id ? updated : t)));
-        addFlash("success", `Template "${updated.name}" updated`);
+        addFlash("success", `Definition "${updated.name}" updated`);
       } else {
         const created = await api.createTemplate(payload);
         setTemplates((ts) => [...ts, created]);
-        addFlash("success", `Template "${created.name}" created`);
+        addFlash("success", `Definition "${created.name}" created`);
       }
       setShowNew(false);
     } catch (e) {
@@ -177,7 +179,7 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
     try {
       await api.deleteTemplate(deleteTarget.id);
       setTemplates((ts) => ts.filter((t) => t.id !== deleteTarget.id));
-      addFlash("success", `Template "${deleteTarget.name}" deleted`);
+      addFlash("success", `Definition "${deleteTarget.name}" deleted`);
       setDeleteTarget(null);
     } catch (e) {
       addFlash("error", String(e));
@@ -194,7 +196,7 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
       if (!res.accepted) {
         addFlash("error", `${redeploy ? "Redeploy" : "Deploy"} rejected: ${res.reason ?? "unknown"}`);
       } else {
-        addFlash("success", `${redeploy ? "Redeployed" : "Deployed"} as workload ${res.workload_id}`);
+        addFlash("success", `${redeploy ? "Redeploy accepted" : "Deploy accepted"} for workload ${res.workload_id}`);
         refetch();
       }
     } catch (e) {
@@ -230,7 +232,7 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
       const text = await file.text();
       const created = await api.importTemplate(text, false);
       setTemplates((ts) => [...ts, created]);
-      addFlash("success", `Template "${created.name}" imported`);
+      addFlash("success", `Definition "${created.name}" imported`);
     } catch (err) {
       addFlash("error", String(err));
     } finally {
@@ -254,7 +256,7 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
                   onNavigate("docs-templates-secrets-config");
                 }}
               >
-                How to use Secrets and Config in templates
+                How to use Secrets and Config in definitions
               </Link>
             </>
           }
@@ -271,11 +273,11 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
                 style={{ display: "none" }}
                 onChange={handleImportFile}
               />
-              <Button variant="primary" iconName="add-plus" onClick={openNew}>New template</Button>
+              <Button variant="primary" iconName="add-plus" onClick={openNew}>New definition</Button>
             </SpaceBetween>
           }
         >
-          Templates
+          Definitions
         </Header>
       }
     >
@@ -285,8 +287,8 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
 
         <Table
           loading={listLoading || loading}
-          loadingText="Loading templates…"
-          empty={<Box textAlign="center" color="inherit">No templates saved yet</Box>}
+          loadingText="Loading definitions…"
+          empty={<Box textAlign="center" color="inherit">No definitions saved yet</Box>}
           columnDefinitions={[
             { id: "name",        header: "Name",        cell: (t) => t.name,        sortingField: "name" },
             { id: "kind",        header: "Kind",        cell: (t) => t.kind },
@@ -312,7 +314,7 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
             },
           ]}
           items={templates}
-          header={<Header counter={`(${templates.length})`}>Saved templates</Header>}
+          header={<Header counter={`(${templates.length})`}>Saved definitions</Header>}
         />
       </SpaceBetween>
 
@@ -320,14 +322,14 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
       <Modal
         visible={showNew}
         onDismiss={() => setShowNew(false)}
-        header={editTarget ? `Edit template — ${editTarget.name}` : "New template"}
+        header={editTarget ? `Edit definition — ${editTarget.name}` : "New definition"}
         size="large"
         footer={
           <Box float="right">
             <SpaceBetween direction="horizontal" size="xs">
               <Button variant="link" onClick={() => setShowNew(false)}>Cancel</Button>
               <Button variant="primary" loading={saving} onClick={handleSave}>
-                {editTarget ? "Save changes" : "Create template"}
+                {editTarget ? "Save changes" : "Create definition"}
               </Button>
             </SpaceBetween>
           </Box>
@@ -347,6 +349,9 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
               onChange={(e) => setForm((f) => ({ ...f, kind: (e.detail.selectedOption.value ?? "stack") as "stack" | "container" }))}
               disabled={!!editTarget}
             />
+          </FormField>
+          <FormField label="Replicas" description="Each replica runs on a different healthy node. Redeploys roll one replica at a time when the count stays above one.">
+            <Input type="number" value={String(form.replicas ?? 1)} onChange={(e) => setForm((f) => ({ ...f, replicas: Number(e.detail.value) }))} />
           </FormField>
           {isStack ? (
             <SpaceBetween size="m">
@@ -530,7 +535,7 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
       <Modal
         visible={!!deleteTarget}
         onDismiss={() => setDeleteTarget(null)}
-        header="Delete template"
+        header="Delete definition"
         footer={
           <Box float="right">
             <SpaceBetween direction="horizontal" size="xs">
@@ -541,7 +546,7 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
         }
       >
         {deleteTarget && (
-          <Box>Delete template <strong>{deleteTarget.name}</strong>? This cannot be undone.</Box>
+          <Box>Delete definition <strong>{deleteTarget.name}</strong>? This cannot be undone.</Box>
         )}
       </Modal>
     </ContentLayout>

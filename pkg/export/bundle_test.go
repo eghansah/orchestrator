@@ -45,6 +45,42 @@ func TestIngressResponseTimeoutExportRoundTrip(t *testing.T) {
 	}
 }
 
+func TestIngressTLSPolicyExportRoundTrip(t *testing.T) {
+	policy := types.DefaultIngressTLSPolicy()
+	policy.MinVersion = "TLSv1.3"
+	state := internraft.ClusterState{IngressTLSPolicy: &policy}
+	bundle := FromState(state)
+	data, err := bundle.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := Unmarshal(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decoded.IngressTLSPolicy == nil || *decoded.IngressTLSPolicy != policy {
+		t.Fatalf("TLS policy lost in export: %+v", decoded.IngressTLSPolicy)
+	}
+}
+
+func TestManagedDomainExportRoundTrip(t *testing.T) {
+	state := internraft.ClusterState{Domains: map[string]types.Domain{
+		"domain-1": {ID: "domain-1", Name: "app.example.com", CertificateSource: "openbao", PKIMount: "pki", PKIRole: "ingress", CertTTLSeconds: 86400},
+	}}
+	bundle := FromState(state)
+	data, err := bundle.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := Unmarshal(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(decoded.Domains) != 1 || decoded.Domains[0].CertificateSource != "openbao" || decoded.Domains[0].PKIRole != "ingress" || decoded.Domains[0].CertTTLSeconds != 86400 {
+		t.Fatalf("managed domain settings lost in export: %+v", decoded.Domains)
+	}
+}
+
 func TestUnmarshalRejectsInvalidWorkloadAndDuplicateNames(t *testing.T) {
 	invalid := []byte("api_version: orchestrator/v1\nworkloads:\n  - kind: mystery\n")
 	if _, err := Unmarshal(invalid); err == nil {

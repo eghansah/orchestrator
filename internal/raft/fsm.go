@@ -48,6 +48,7 @@ const (
 	cmdApplyCronFiringResult                // -> terminal status (Succeeded/Failed/Lost) + prunes history
 	cmdApplyHeadlessService                 // add or update a headless service (mesh DNS alias)
 	cmdRemoveHeadlessService                // remove a headless service
+	cmdSetIngressTLSPolicy                  // update the HTTPS ingress policy
 )
 
 // cmdType values are persisted in the Raft log and in snapshots — new consts
@@ -112,6 +113,7 @@ type ClusterState struct {
 	NextPort         uint32                           `json:"next_port"`         // container port pool
 	NextServicePort  uint32                           `json:"next_service_port"` // service port pool
 	MeshCIDR         string                           `json:"mesh_cidr"`         // cluster mesh range; leader carves a /24 per node
+	IngressTLSPolicy *types.IngressTLSPolicy          `json:"ingress_tls_policy,omitempty"`
 }
 
 func newClusterState() ClusterState {
@@ -752,6 +754,16 @@ func (f *fsm) Apply(l *raft.Log) any {
 			return err
 		}
 		delete(f.state.HeadlessServices, id)
+
+	case cmdSetIngressTLSPolicy:
+		var policy types.IngressTLSPolicy
+		if err := json.Unmarshal(cmd.Data, &policy); err != nil {
+			return err
+		}
+		if err := policy.Validate(); err != nil {
+			return err
+		}
+		f.state.IngressTLSPolicy = &policy
 	}
 	return nil
 }

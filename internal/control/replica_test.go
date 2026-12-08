@@ -6,6 +6,7 @@ import (
 	"net"
 	"sync"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -350,6 +351,133 @@ func TestReplicaScaleDownAndParentRemoval(t *testing.T) {
 	for id := range c.peer.State().Workloads {
 		t.Errorf("workload %s survived parent removal", id)
 	}
+}
+
+func TestReplicaUpdateRollsOneChildAtATime(t *testing.T) {
+	c := newCluster(t)
+	for i := range 3 {
+		c.addNode(fmt.Sprintf("n%d", i))
+	}
+	c.submitReplicated("p", "web", 3)
+	c.converge()
+	reports := &reportedReplicas{peer: c.peer, omitImage: "nginx:v2"}
+	c.rec.actual = reports
+
+	parent := c.peer.State().Clone().Workloads["p"]
+	parent.Container.Image = "nginx:v2"
+	parent.Phase = types.PhasePending
+	if err := c.peer.ApplyWorkload(parent); err != nil {
+		t.Fatal(err)
+	}
+	for range 4 {
+		c.rec.reconcile(context.Background())
+	}
+	initialRemovals := 0
+	for _, node := range c.nodes {
+		initialRemovals += len(node.removed)
+	}
+	if initialRemovals != 1 {
+		t.Fatalf("removed %d replicas before the new image was reported healthy; want 1", initialRemovals)
+	}
+	reports.omitImage = ""
+
+	removed := initialRemovals
+	for cycle := range 12 {
+		before := c.children("p")
+		allRunning := len(before) == 3
+		for _, child := range before {
+			allRunning = allRunning && child.Phase == types.PhaseRunning
+		}
+		c.rec.reconcile(context.Background())
+		after := c.children("p")
+		removedNow := 0
+		updated := 0
+		for _, node := range c.nodes {
+			removedNow += len(node.removed)
+		}
+		if removedNow-removed > 1 {
+			t.Fatalf("cycle %d removed %d replicas", cycle, removedNow-removed)
+		}
+		if removedNow > removed && !allRunning {
+			t.Fatalf("cycle %d removed another replica before its replacement was running", cycle)
+		}
+		removed = removedNow
+		for _, child := range after {
+			if child.Container.Image == "nginx:v2" && child.Phase == types.PhaseRunning {
+				updated++
+			}
+		}
+		if updated == 3 {
+			if removed != 3 || c.peer.State().Workloads["p"].Phase != types.PhaseRunning {
+				c.rec.reconcile(context.Background())
+			}
+			if removed != 3 || c.peer.State().Workloads["p"].Phase != types.PhaseRunning {
+				t.Fatalf("rollout ended with %d removals and parent phase %v", removed, c.peer.State().Workloads["p"].Phase)
+			}
+			return
+		}
+	}
+	t.Fatal("replicas did not finish rolling to the new image")
+}
+
+func TestStackReplicaUpdateConverges(t *testing.T) {
+	c := newCluster(t)
+	c.addNode("n0")
+	c.addNode("n1")
+	oldYAML := "services:\n  api:\n    image: nginx:v1\n"
+	newYAML := "services:\n  api:\n    image: nginx:v2\n"
+	parent := types.Workload{ID: "stack", Kind: types.KindStack, Phase: types.PhasePending,
+		Stack: &types.ComposeStackSpec{Name: "shop", ComposeYAML: oldYAML, Replicas: 2}}
+	if err := c.peer.ApplyWorkload(parent); err != nil {
+		t.Fatal(err)
+	}
+	c.converge()
+	c.rec.actual = &reportedReplicas{peer: c.peer}
+	parent = c.peer.State().Clone().Workloads["stack"]
+	parent.Stack.ComposeYAML = newYAML
+	parent.Phase = types.PhasePending
+	if err := c.peer.ApplyWorkload(parent); err != nil {
+		t.Fatal(err)
+	}
+	for range 10 {
+		c.rec.reconcile(context.Background())
+	}
+	for _, child := range c.children("stack") {
+		if child.Stack.ComposeYAML != newYAML || child.Phase != types.PhaseRunning {
+			t.Fatalf("stack replica did not update: %+v", child)
+		}
+	}
+}
+
+type reportedReplicas struct {
+	peer      *internraft.Peer
+	omitImage string
+}
+
+func (r reportedReplicas) AllStates() map[string]types.ActualWorkloadState {
+	states := make(map[string]types.ActualWorkloadState)
+	for _, wl := range r.peer.State().Workloads {
+		if wl.GroupName == "" || wl.NodeID == "" || wl.Phase != types.PhaseRunning {
+			continue
+		}
+		if wl.Container != nil && wl.Container.Image == r.omitImage {
+			continue
+		}
+		node := states[wl.NodeID]
+		node.NodeID = wl.NodeID
+		node.ReportedAt = time.Now()
+		if wl.Kind == types.KindStack {
+			node.Stacks = append(node.Stacks, types.ActualStack{WorkloadID: wl.ID, Name: wl.Name(), Services: []types.ActualContainer{{
+				WorkloadID: wl.ID, ComposeService: "api", State: types.StateRunning,
+			}}})
+		} else {
+			node.Containers = append(node.Containers, types.ActualContainer{
+				WorkloadID: wl.ID, Name: wl.Name(), State: types.StateRunning,
+			})
+		}
+		states[wl.NodeID] = node
+	}
+	return states
 }
 
 func TestPickNodePrefersLeastLoaded(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fakeComposeNerdctl stands in for nerdctl: `compose ... down` exits with
@@ -100,5 +101,68 @@ func TestComposeDownWithoutComposeFile(t *testing.T) {
 	}
 	if got := calls(t, log); !strings.Contains(got, "rm -f abc def") {
 		t.Fatalf("leftover containers not removed; calls:\n%s", got)
+	}
+}
+
+func TestComposeDownWaitsForProjectNetwork(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "nerdctl")
+	count := filepath.Join(dir, "network-polls")
+	script := `#!/bin/sh
+case " $* " in
+  *" network ls "*)
+    n=0
+    [ ! -f "` + count + `" ] || n=$(cat "` + count + `")
+    n=$((n + 1))
+    echo "$n" > "` + count + `"
+    if [ "$n" -le 2 ]; then
+      echo '{"Name":"shop_default"}'
+    fi
+    echo '{"Name":"shared"}' ;;
+  *" network inspect -- shop_default "*)
+    echo '[{"Name":"shop_default","Labels":{"com.docker.compose.project":"shop"}}]' ;;
+  *" network inspect -- shared "*)
+    echo '[{"Name":"shared","Labels":{}}]' ;;
+esac
+`
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	c := &Client{binary: bin, namespace: "test", dataDir: dir}
+	composeDir, secretDir := stageStack(t, c, "shop")
+	if err := c.ComposeDown(context.Background(), "shop"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(count); err != nil || strings.TrimSpace(string(got)) != "3" {
+		t.Fatalf("network polls = %q, %v; want 3", got, err)
+	}
+	if exists(composeDir) || exists(secretDir) {
+		t.Fatal("compose or secret files remained after network removal")
+	}
+}
+
+func TestComposeDownKeepsFilesWhileNetworkRemains(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "nerdctl")
+	script := `#!/bin/sh
+case " $* " in
+  *" network ls "*) echo '{"Name":"shop_default"}' ;;
+  *" network inspect -- shop_default "*) echo '[{"Name":"shop_default","Labels":{"com.docker.compose.project":"shop"}}]' ;;
+esac
+`
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	c := &Client{binary: bin, namespace: "test", dataDir: dir}
+	composeDir, secretDir := stageStack(t, c, "shop")
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if err := c.ComposeDown(ctx, "shop"); err == nil {
+		t.Fatal("removal succeeded while the project network remained")
+	}
+	if !exists(composeDir) || !exists(secretDir) {
+		t.Fatal("failed removal deleted files needed for retry")
 	}
 }

@@ -38,6 +38,7 @@ import (
 	"github.com/eghansah/orchestrator/internal/ingress"
 	"github.com/eghansah/orchestrator/internal/ingresscfg"
 	"github.com/eghansah/orchestrator/internal/localregistry"
+	"github.com/eghansah/orchestrator/internal/logforward"
 	"github.com/eghansah/orchestrator/internal/meshd"
 	"github.com/eghansah/orchestrator/internal/meshidx"
 	"github.com/eghansah/orchestrator/internal/nerdctl"
@@ -103,6 +104,9 @@ type config struct {
 	meshBackend    string // "container" (default) or "netstack"
 	nodeDeadAfter  time.Duration
 
+	lokiURL  string // empty disables log forwarding
+	lokiAuth logforward.Auth
+
 	// Derived at runtime from embedded images, not from flags.
 	ingressdImageTag       string // repo:tag the local registry serves, e.g. "ingressd:v1.4.0"
 	ingressdImageDigest    string // manifest digest of the embedded image, e.g. "sha256:…"
@@ -116,6 +120,10 @@ func parseFlags() config {
 	var cfg config
 	var showVersion bool
 	flag.BoolVar(&showVersion, "version", false, "print the version and exit")
+	flag.StringVar(&cfg.lokiURL, "loki-url", "", "forward this node's container logs to Loki, e.g. http://loki:3100 (empty to disable)")
+	flag.StringVar(&cfg.lokiAuth.Username, "loki-username", "", "basic auth username for Loki")
+	flag.StringVar(&cfg.lokiAuth.PasswordFile, "loki-password-file", "", "file holding the basic auth password for Loki")
+	flag.StringVar(&cfg.lokiAuth.TenantID, "loki-tenant", "", "Loki tenant ID (X-Scope-OrgID)")
 	flag.StringVar(&cfg.nodeID, "node-id", "", "unique node identifier (default: hostname)")
 	flag.StringVar(&cfg.grpcAddr, "grpc-addr", "127.0.0.1:7946", "gRPC listen address (host:port)")
 	flag.StringVar(&cfg.raftAddr, "raft-addr", "127.0.0.1:7947", "Raft TCP listen address (host:port)")
@@ -474,6 +482,21 @@ func main() {
 		}
 	}()
 
+	logsDone := make(chan struct{})
+	if cfg.lokiURL != "" {
+		sink, err := logforward.NewLoki(cfg.lokiURL, cfg.lokiAuth)
+		dieOnErr(err, "configure log forwarding")
+		logs, err := logforward.NewManager(sink, nc, cfg.nodeID, filepath.Join(cfg.dataDir, "logforward"))
+		dieOnErr(err, "start log forwarding")
+		ag.SetLogSync(logs.Sync)
+		go func() {
+			defer close(logsDone)
+			logs.Run(ctx)
+		}()
+	} else {
+		close(logsDone)
+	}
+
 	go func() {
 		if err := ag.Run(ctx); err != nil && err != context.Canceled {
 			slog.Error("agent run error", "err", err)
@@ -485,6 +508,7 @@ func main() {
 	cronSched := control.NewCronScheduler(ctrl)
 	ctrl.SetCronScheduler(cronSched)
 	go cronSched.Run(ctx)
+	go managedCertificateLoop(ctx, peer, ctrl)
 
 	// Once we are leader, register this node in the cluster state.
 	go selfRegisterLoop(ctx, peer, cfg.nodeID, cfg.grpcAddr, cfg.dataAddr, ownCertDER, meshPubKey, meshEndpoint)
@@ -531,6 +555,7 @@ func main() {
 		slog.Warn("raft shutdown error", "err", err)
 	}
 	grpcSrv.GracefulStop()
+	<-logsDone // queued log lines are flushed before exit
 }
 
 // ── nodeServer ────────────────────────────────────────────────────────────────
@@ -1499,10 +1524,16 @@ func reconcileIngressd(ctx context.Context, cfg config, meshReady bool) error {
 		return nil
 	}
 	if exists {
-		if _, err := startSystemContainer(ctx, cfg, name, "start", name); err != nil {
-			return err
+		if _, err := startSystemContainer(ctx, cfg, name, "start", name); err == nil {
+			return nil
+		} else {
+			// A reboot can leave an exited container tied to runtime state
+			// that no longer exists. Retrying start forever leaves ingress down.
+			slog.Warn("ingressd existing container could not start; recreating", "err", err)
+			if cleanupErr := stopSystemContainer(ctx, cfg, name); cleanupErr != nil {
+				return fmt.Errorf("start existing ingressd: %w; cleanup: %v", err, cleanupErr)
+			}
 		}
-		return nil
 	}
 
 	// Pull the image from the local registry.
@@ -1925,6 +1956,16 @@ func ingresscfgWriteLoop(ctx context.Context, peer *internraft.Peer, ag *agent.A
 // ingressStateHash returns a cheap summary of the parts of ClusterState that affect the ingress config.
 func ingressStateHash(state internraft.ClusterState) uint64 {
 	var h uint64
+	if policy := state.IngressTLSPolicy; policy != nil {
+		h ^= fnvStr(policy.MinVersion) ^ fnvStr(policy.TLS12Ciphers) ^ fnvStr(policy.TLS13Ciphers)
+		h ^= uint64(policy.HSTSMaxAge)
+		if policy.StrictSNI {
+			h ^= 1 << 32
+		}
+		if policy.RedirectHTTP {
+			h ^= 1 << 33
+		}
+	}
 	// Hash rules in a stable order. XORing their fields lets matching changes to
 	// two rules cancel out, leaving ingressd with a stale config.
 	ids := make([]string, 0, len(state.IngressRules))

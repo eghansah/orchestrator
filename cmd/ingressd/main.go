@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/eghansah/orchestrator/internal/ingresscfg"
+	"github.com/eghansah/orchestrator/pkg/types"
 )
 
 func main() {
@@ -255,10 +256,17 @@ func (d *daemon) reloadHAProxy() error {
 // generateHAProxyCfg builds the haproxy configuration as a string.
 func (d *daemon) generateHAProxyCfg(cfg ingresscfg.Config) string {
 	var sb strings.Builder
+	policy := cfg.TLSPolicy
+	if policy.MinVersion == "" {
+		policy = types.DefaultIngressTLSPolicy()
+	}
 
 	sb.WriteString("global\n")
 	sb.WriteString("    log stdout format raw local0\n")
 	sb.WriteString("    maxconn 4096\n")
+	fmt.Fprintf(&sb, "    ssl-default-bind-options ssl-min-ver %s\n", policy.MinVersion)
+	fmt.Fprintf(&sb, "    ssl-default-bind-ciphers %s\n", policy.TLS12Ciphers)
+	fmt.Fprintf(&sb, "    ssl-default-bind-ciphersuites %s\n", policy.TLS13Ciphers)
 	sb.WriteString("\n")
 
 	sb.WriteString("defaults\n")
@@ -302,10 +310,13 @@ func (d *daemon) generateHAProxyCfg(cfg ingresscfg.Config) string {
 	}
 
 	hasTLS := false
+	tlsHosts := make(map[string]bool)
 	for _, b := range cfg.Backends {
 		if b.TLSCert != "" && b.TLSKey != "" {
 			hasTLS = true
-			break
+			if b.Host != "" {
+				tlsHosts[b.Host] = true
+			}
 		}
 	}
 
@@ -317,9 +328,31 @@ func (d *daemon) generateHAProxyCfg(cfg ingresscfg.Config) string {
 	writeFrontend := func(name, bind string, tls bool) {
 		fmt.Fprintf(&sb, "frontend %s\n", name)
 		if tls {
-			fmt.Fprintf(&sb, "    bind %s%s ssl crt %s/\n", bind, proxyOpt, d.certsDir)
+			strictSNI := ""
+			if policy.StrictSNI {
+				strictSNI = " strict-sni"
+			}
+			fmt.Fprintf(&sb, "    bind %s%s ssl crt %s/%s\n", bind, proxyOpt, d.certsDir, strictSNI)
 		} else {
 			fmt.Fprintf(&sb, "    bind %s%s\n", bind, proxyOpt)
+		}
+		if tls {
+			sb.WriteString("    http-request set-header X-Forwarded-Proto https\n")
+			fmt.Fprintf(&sb, "    http-response set-header Strict-Transport-Security \"max-age=%d\"\n", policy.HSTSMaxAge)
+		} else {
+			sb.WriteString("    http-request set-header X-Forwarded-Proto http\n")
+			// Redirect only names with a configured certificate. Other HTTP routes
+			// remain reachable when they have no HTTPS counterpart.
+			hosts := make([]string, 0, len(tlsHosts))
+			for host := range tlsHosts {
+				hosts = append(hosts, host)
+			}
+			sort.Strings(hosts)
+			if d.httpsAddr != "" && policy.RedirectHTTP {
+				for _, host := range hosts {
+					fmt.Fprintf(&sb, "    http-request redirect scheme https code 308 if { hdr(host) -i %s }\n", host)
+				}
+			}
 		}
 		sb.WriteString("    capture request header Host len 64\n")
 		for _, b := range routed {
@@ -388,7 +421,9 @@ func (d *daemon) generateHAProxyCfg(cfg ingresscfg.Config) string {
 			// ^/prefix/?(.*)$ → /\1 handles /prefix, /prefix/, and /prefix/anything.
 			fmt.Fprintf(&sb, "    http-request replace-path ^%s/?(.*)$ /\\1\n", rePathEscape(prefix))
 		}
-		if len(b.MeshIPs) > 0 {
+		if b.Unavailable {
+			sb.WriteString("    http-request deny deny_status 503\n")
+		} else if len(b.MeshIPs) > 0 {
 			if len(b.MeshIPs) > 1 {
 				sb.WriteString("    balance roundrobin\n")
 			}
@@ -442,5 +477,11 @@ func loadConfig(path string) (ingresscfg.Config, error) {
 		return ingresscfg.Config{}, err
 	}
 	var cfg ingresscfg.Config
-	return cfg, json.Unmarshal(data, &cfg)
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return cfg, err
+	}
+	if cfg.TLSPolicy.MinVersion == "" {
+		cfg.TLSPolicy = types.DefaultIngressTLSPolicy()
+	}
+	return cfg, cfg.TLSPolicy.Validate()
 }

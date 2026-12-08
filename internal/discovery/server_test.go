@@ -26,6 +26,33 @@ func meshConfig(ip string) proxycfg.Config {
 		Entries:     []proxycfg.Entry{{ServiceName: "web", NodeDataIP: "192.0.2.1", SystemPort: 40000}}}
 }
 
+func TestReplicaServiceDNSIncludesEveryNode(t *testing.T) {
+	h := Handler(proxycfg.Config{Entries: []proxycfg.Entry{{
+		ServiceName: "web", SystemPort: 40000,
+		NodeDataIP: "10.0.0.5", NodeDataIPs: []string{"10.0.0.5", "10.0.0.6"},
+	}}})
+	for _, queryType := range []uint16{dns.TypeA, dns.TypeSRV} {
+		name := "web.svc.local."
+		if queryType == dns.TypeSRV {
+			name = "_web._tcp.svc.local."
+		}
+		q := new(dns.Msg)
+		q.SetQuestion(name, queryType)
+		w := new(responseRecorder)
+		h.ServeDNS(w, q)
+		records := w.msg.Answer
+		if queryType == dns.TypeSRV {
+			if len(records) != 1 || records[0].(*dns.SRV).Port != 40000 {
+				t.Fatalf("SRV answer = %v", records)
+			}
+			records = w.msg.Extra
+		}
+		if len(records) != 2 || records[0].(*dns.A).A.String() != "10.0.0.5" || records[1].(*dns.A).A.String() != "10.0.0.6" {
+			t.Fatalf("replica node addresses = %v", records)
+		}
+	}
+}
+
 func TestQueryTypesAndMissingNames(t *testing.T) {
 	h := Handler(meshConfig("100.64.1.2"))
 	for _, tc := range []struct {

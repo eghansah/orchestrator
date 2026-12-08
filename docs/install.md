@@ -4,6 +4,31 @@ This guide is for orchestrator nodes with **no internet access at all**. If your
 
 Everything a target node needs — including the rootless container runtime itself (containerd, runc, CNI plugins, RootlessKit) — is fetched once on a machine that *does* have internet, bundled into a single tarball, and transferred to the air-gapped node. `install.sh` never makes a network call, and it never runs as root or invokes `sudo` — it refuses to run at all if launched as root. Everything it does is confined to the invoking user's own home directory and `systemd --user` scope.
 
+## Installer zip (new box, with OpenBao)
+
+Build on a machine with internet access (amd64 only):
+
+```bash
+make installer   # dist/orchestrator-installer-<version>-linux-amd64.zip
+```
+
+On the new box (Debian/Ubuntu or RHEL family, kernel 5.11+):
+
+```bash
+unzip orchestrator-installer-*.zip && cd orchestrator-installer-*/
+sudo bash prepare-host.sh orch      # one-time root setup; creates the user if missing
+# copy the folder somewhere "orch" can read, then log in as orch (ssh, not su)
+bash install.sh --bootstrap         # first node
+```
+
+Run in a terminal, `install.sh` asks for the data directory, node ID, cluster role, node IP, mesh, web HTTPS, OpenBao and Loki settings that you did not pass as options, then asks to proceed. On a re-run it offers the installed values as defaults. Use `--non-interactive` to ask nothing. Settings it does not ask about (such as listen ports) must be passed again on a re-run.
+
+`prepare-host.sh` installs OS packages (uidmap/shadow-utils, iptables, openssl, curl, tar, unzip) from the host's own repositories. They are **not** in the zip, so an air-gapped box needs a mirror or install media.
+
+On the bootstrap node, `install.sh` also installs OpenBao as a `systemd --user` service, shows 5 unseal keys and the root token **once**, and connects the orchestrator to it. After every reboot OpenBao is sealed: run `ctl bao unseal` three times, or use the web console. It is a single instance (back up `<data-dir>/openbao`), and joining nodes must be able to reach it on port 8200. Its server certificate expires after 825 days; to renew, delete `<data-dir>/openbao/tls/server.crt`, re-run `install.sh`, then `systemctl --user restart openbao` and unseal. Managed ingress certificates (PKI) are not set up; see [openbao-setup.md](openbao-setup.md).
+
+The sections below describe the older `make offline-release` tarball, which has no OpenBao.
+
 ## 1. On a build machine (has internet)
 
 ```bash

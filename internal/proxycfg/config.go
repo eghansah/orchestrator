@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strings"
 
 	"github.com/eghansah/orchestrator/internal/meshidx"
@@ -20,7 +22,8 @@ type Entry struct {
 	AllocatedPort uint32   `json:"allocated_port"` // loopback port nerdctl bound
 	NodeID        string   `json:"node_id"`
 	NodeDataIP    string   `json:"node_data_ip"`
-	ContainerPort uint32   `json:"container_port"` // port the container listens on; paired with MeshIPs
+	NodeDataIPs   []string `json:"node_data_ips,omitempty"` // replica nodes advertised in svc.local
+	ContainerPort uint32   `json:"container_port"`          // port the container listens on; paired with MeshIPs
 	MeshIPs       []string `json:"mesh_ips,omitempty"`
 }
 
@@ -93,18 +96,13 @@ func WriteWithMesh(dataDir, localNodeID, dataIP, dnsAddr string, state internraf
 				"service", svc.Name, "fqdn", svc.ContainerFQDN, "resolved_name", wlName)
 			continue
 		}
-		if wl.NodeID == "" {
-			slog.Warn("proxycfg: skipping service — workload not scheduled",
+		target, node, nodeIPs, ok := serviceTarget(state, wl, localNodeID, svc.ContainerPort)
+		if !ok {
+			slog.Warn("proxycfg: skipping service — no available workload endpoint",
 				"service", svc.Name, "workload", wlName)
 			continue
 		}
-		node, ok := state.Nodes[wl.NodeID]
-		if !ok {
-			slog.Warn("proxycfg: skipping service — node not found",
-				"service", svc.Name, "node_id", wl.NodeID)
-			continue
-		}
-		allocPort := allocatedPortFor(wl.PortAllocations, svc.ContainerPort)
+		allocPort := allocatedPortFor(target.PortAllocations, svc.ContainerPort)
 		if allocPort == 0 {
 			slog.Warn("proxycfg: skipping service — no allocated port for container port",
 				"service", svc.Name, "container_port", svc.ContainerPort)
@@ -113,13 +111,14 @@ func WriteWithMesh(dataDir, localNodeID, dataIP, dnsAddr string, state internraf
 		slog.Info("proxycfg: writing service entry",
 			"service", svc.Name, "system_port", svc.SystemPort,
 			"container_port", svc.ContainerPort, "allocated_port", allocPort,
-			"node", wl.NodeID, "node_ip", node.DataIP)
+			"node", target.NodeID, "node_ip", node.DataIP)
 		cfg.Entries = append(cfg.Entries, Entry{
 			ServiceName:   svc.Name,
 			SystemPort:    svc.SystemPort,
 			AllocatedPort: allocPort,
-			NodeID:        wl.NodeID,
+			NodeID:        target.NodeID,
 			NodeDataIP:    node.DataIP,
+			NodeDataIPs:   nodeIPs,
 			ContainerPort: svc.ContainerPort,
 			MeshIPs:       meshByName[meshidx.GroupNameForWorkload(wl)],
 		})
@@ -137,18 +136,13 @@ func WriteWithMesh(dataDir, localNodeID, dataIP, dnsAddr string, state internraf
 				"rule_id", rule.ID, "fqdn", rule.ContainerFQDN, "resolved_name", wlName)
 			continue
 		}
-		if wl.NodeID == "" {
-			slog.Warn("proxycfg: skipping ingress rule — workload not scheduled",
+		target, node, nodeIPs, ok := serviceTarget(state, wl, localNodeID, rule.ContainerPort)
+		if !ok {
+			slog.Warn("proxycfg: skipping ingress rule — no available workload endpoint",
 				"rule_id", rule.ID, "workload", wlName)
 			continue
 		}
-		node, ok := state.Nodes[wl.NodeID]
-		if !ok {
-			slog.Warn("proxycfg: skipping ingress rule — node not found",
-				"rule_id", rule.ID, "node_id", wl.NodeID)
-			continue
-		}
-		allocPort := allocatedPortFor(wl.PortAllocations, rule.ContainerPort)
+		allocPort := allocatedPortFor(target.PortAllocations, rule.ContainerPort)
 		if allocPort == 0 {
 			slog.Warn("proxycfg: skipping ingress rule — no allocated port for container port",
 				"rule_id", rule.ID, "container_port", rule.ContainerPort)
@@ -164,13 +158,14 @@ func WriteWithMesh(dataDir, localNodeID, dataIP, dnsAddr string, state internraf
 		slog.Info("proxycfg: writing ingress entry",
 			"rule_id", rule.ID, "name", rule.Name, "system_port", rule.SystemPort,
 			"container_port", rule.ContainerPort, "allocated_port", allocPort,
-			"node", wl.NodeID, "node_ip", node.DataIP)
+			"node", target.NodeID, "node_ip", node.DataIP)
 		cfg.Entries = append(cfg.Entries, Entry{
 			ServiceName:   dnsName,
 			SystemPort:    rule.SystemPort,
 			AllocatedPort: allocPort,
-			NodeID:        wl.NodeID,
+			NodeID:        target.NodeID,
 			NodeDataIP:    node.DataIP,
+			NodeDataIPs:   nodeIPs,
 			ContainerPort: rule.ContainerPort,
 			MeshIPs:       meshByName[meshidx.GroupNameForWorkload(wl)],
 		})
@@ -206,6 +201,42 @@ func findWorkload(state internraft.ClusterState, name string) (types.Workload, b
 		}
 	}
 	return types.Workload{}, false
+}
+
+// serviceTarget selects the local replica when one exists. Other nodes use a
+// remote replica's proxyd listener as their fallback. All available replica
+// node addresses are returned for svc.local DNS; each of those nodes forwards
+// its own SystemPort to its own replica, so forwarding cannot loop.
+func serviceTarget(state internraft.ClusterState, wl types.Workload, localNodeID string, port uint32) (types.Workload, types.Node, []string, bool) {
+	if wl.GroupName != "" || wl.ReplicaCount() <= 1 {
+		node, ok := state.Nodes[wl.NodeID]
+		return wl, node, nil, wl.NodeID != "" && ok
+	}
+	var selected types.Workload
+	var selectedNode types.Node
+	var nodeIPs []string
+	for i := range wl.ReplicaCount() {
+		child, ok := state.Workloads[types.ReplicaChildID(wl.ID, i)]
+		if !ok || child.GroupName != wl.Name() || child.Kind != wl.Kind ||
+			child.Phase != types.PhaseRunning || child.NodeID == "" ||
+			allocatedPortFor(child.PortAllocations, port) == 0 {
+			continue
+		}
+		node, ok := state.Nodes[child.NodeID]
+		if !ok || node.DataIP == "" ||
+			(node.Status != types.NodeHealthy && node.Status != types.NodeDraining) {
+			continue
+		}
+		if selected.ID == "" || (selected.NodeID != localNodeID && child.NodeID == localNodeID) {
+			selected, selectedNode = child, node
+		}
+		nodeIPs = append(nodeIPs, node.DataIP)
+	}
+	if selected.ID == "" {
+		return types.Workload{}, types.Node{}, nil, false
+	}
+	sort.Strings(nodeIPs)
+	return selected, selectedNode, slices.Compact(nodeIPs), true
 }
 
 func allocatedPortFor(pas []types.PortAllocation, targetPort uint32) uint32 {

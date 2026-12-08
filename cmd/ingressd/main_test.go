@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/eghansah/orchestrator/internal/ingresscfg"
+	"github.com/eghansah/orchestrator/pkg/types"
 )
 
 func newTestDaemon() *daemon {
@@ -34,6 +35,9 @@ func TestGenerateHAProxyCfgNoMeshIPs(t *testing.T) {
 	want := `global
     log stdout format raw local0
     maxconn 4096
+    ssl-default-bind-options ssl-min-ver TLSv1.2
+    ssl-default-bind-ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305
+    ssl-default-bind-ciphersuites TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256
 
 defaults
     mode http
@@ -46,6 +50,7 @@ defaults
 
 frontend fe_http
     bind :80
+    http-request set-header X-Forwarded-Proto http
     capture request header Host len 64
     default_backend be_web
 
@@ -59,6 +64,78 @@ backend be_default
 	if got != want {
 		t.Fatalf("generateHAProxyCfg output changed for no-MeshIPs backend (regression guard).\ngot:\n%s\nwant:\n%s", got, want)
 	}
+}
+
+func TestGenerateHAProxyCfgSecureHTTPS(t *testing.T) {
+	d := newTestDaemon()
+	cfg := ingresscfg.Config{Backends: []ingresscfg.Backend{
+		{ID: "secure", Host: "secure.example.com", TLSCert: "cert", TLSKey: "key"},
+		{ID: "plain", Host: "plain.example.com"},
+	}}
+	got := d.generateHAProxyCfg(cfg)
+	http := frontendBlock(t, got, "fe_http")
+	https := frontendBlock(t, got, "fe_https")
+	if !strings.Contains(got, "ssl-default-bind-options ssl-min-ver TLSv1.2") {
+		t.Fatal("TLS minimum version is missing")
+	}
+	if !strings.Contains(got, "ssl-default-bind-ciphers ECDHE-ECDSA-AES128-GCM-SHA256:") || strings.Contains(got, "ssl-default-bind-ciphers AES") {
+		t.Fatal("TLS 1.2 forward secrecy cipher list is missing")
+	}
+	if !strings.Contains(https, "ssl crt "+d.certsDir+"/ strict-sni") {
+		t.Fatal("HTTPS listener accepts unknown SNI names")
+	}
+	if !strings.Contains(http, "http-request redirect scheme https code 308 if { hdr(host) -i secure.example.com }") || strings.Contains(http, "redirect scheme https code 308 if { hdr(host) -i plain.example.com }") {
+		t.Fatalf("HTTP redirect should apply only to the TLS host:\n%s", http)
+	}
+	if !strings.Contains(https, "http-request set-header X-Forwarded-Proto https") || !strings.Contains(https, "http-response set-header Strict-Transport-Security \"max-age=31536000\"") {
+		t.Fatalf("HTTPS security headers are missing:\n%s", https)
+	}
+	d.httpsAddr = ""
+	if strings.Contains(d.generateHAProxyCfg(cfg), "redirect scheme https") {
+		t.Fatal("HTTP redirects to a disabled HTTPS listener")
+	}
+}
+
+func TestGenerateHAProxyCfgCustomTLSPolicy(t *testing.T) {
+	d := newTestDaemon()
+	policy := types.DefaultIngressTLSPolicy()
+	policy.MinVersion = "TLSv1.3"
+	policy.TLS12Ciphers = "ECDHE-ECDSA-AES128-GCM-SHA256"
+	policy.TLS13Ciphers = "TLS_AES_128_GCM_SHA256"
+	policy.StrictSNI = false
+	policy.RedirectHTTP = false
+	policy.HSTSMaxAge = 0
+	got := d.generateHAProxyCfg(ingresscfg.Config{
+		TLSPolicy: policy,
+		Backends:  []ingresscfg.Backend{{ID: "web", Host: "app.example.com", TLSCert: "cert", TLSKey: "key"}},
+	})
+	for _, want := range []string{
+		"ssl-min-ver TLSv1.3", "ssl-default-bind-ciphers ECDHE-ECDSA-AES128-GCM-SHA256\n",
+		"ssl-default-bind-ciphersuites TLS_AES_128_GCM_SHA256\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	if !strings.Contains(got, "Strict-Transport-Security \"max-age=0\"") {
+		t.Fatal("zero max-age does not clear a previously cached HSTS policy")
+	}
+	for _, absent := range []string{"strict-sni", "redirect scheme https"} {
+		if strings.Contains(got, absent) {
+			t.Errorf("unexpected %q in:\n%s", absent, got)
+		}
+	}
+}
+
+func frontendBlock(t *testing.T, cfg, name string) string {
+	t.Helper()
+	marker := "frontend " + name + "\n"
+	start := strings.Index(cfg, marker)
+	if start < 0 {
+		t.Fatalf("frontend %q not found in:\n%s", name, cfg)
+	}
+	rest := cfg[start+len(marker):]
+	return strings.SplitN(rest, "\n\n", 2)[0]
 }
 
 func TestGenerateHAProxyCfgPerRuleResponseTimeout(t *testing.T) {
@@ -126,6 +203,17 @@ func TestGenerateHAProxyCfgMultipleMeshIPs(t *testing.T) {
 	}
 	if strings.Contains(got, "server primary") {
 		t.Errorf("did not expect a fallback \"server primary\" line:\n%s", got)
+	}
+}
+
+func TestGenerateHAProxyCfgUnavailableReplicaGroup(t *testing.T) {
+	d := newTestDaemon()
+	cfg := ingresscfg.Config{Backends: []ingresscfg.Backend{{
+		ID: "web", Host: "web.example.com", SystemPort: 43000, Unavailable: true,
+	}}}
+	block := backendBlock(t, d.generateHAProxyCfg(cfg), "be_web")
+	if !strings.Contains(block, "http-request deny deny_status 503") || strings.Contains(block, "server primary") {
+		t.Fatalf("unavailable group has a fallback backend: %s", block)
 	}
 }
 

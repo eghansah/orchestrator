@@ -22,6 +22,7 @@ func fakeSystemRuntime(t *testing.T) (config, string, string, string) {
 	t.Setenv("SERVICE_TEST_RECORD", "")
 	t.Setenv("SERVICE_TEST_INSPECT_ERROR", "")
 	t.Setenv("SERVICE_TEST_RM_ERROR", "")
+	t.Setenv("SERVICE_TEST_START_ERROR", "")
 	binary := filepath.Join(dir, "nerdctl")
 	script := `#!/bin/sh
 printf '%s\n' "$*" >> "$SERVICE_TEST_CALLS"
@@ -31,10 +32,16 @@ case " $* " in
     if [ -f "$SERVICE_TEST_STATE" ]; then cat "$SERVICE_TEST_STATE"; else echo 'no such container' >&2; exit 1; fi
     ;;
   *" pull "*) exit 0 ;;
-  *" start "*) printf 'running\n' > "$SERVICE_TEST_STATE" ;;
+  *" start "*)
+    if [ -n "$SERVICE_TEST_START_ERROR" ]; then echo 'stale runtime network' >&2; exit 1; fi
+    printf 'running\n' > "$SERVICE_TEST_STATE"
+    ;;
   *" stop "*) printf 'exited\n' > "$SERVICE_TEST_STATE" ;;
   *" rm "*)
     if [ -n "$SERVICE_TEST_RM_ERROR" ]; then echo 'cleanup failed' >&2; exit 1; fi
+    if [ "$(cat "$SERVICE_TEST_STATE" 2>/dev/null)" = restarting ]; then
+      case " $* " in *" rm -f "*) ;; *) echo 'container is restarting' >&2; exit 1 ;; esac
+    fi
     rm -f "$SERVICE_TEST_STATE"
     ;;
   *" run "*)
@@ -109,7 +116,7 @@ func TestIngressLifecycleStopCleansAndStartCreatesMissingContainer(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"stop ingressd", "rm ingressd", "run -d --name ingressd", "-p 127.0.0.1:10000:80", "--network bridge --network mesh0"} {
+	for _, expected := range []string{"stop ingressd", "rm -f ingressd", "run -d --name ingressd", "-p 127.0.0.1:10000:80", "--network bridge --network mesh0"} {
 		if !strings.Contains(string(log), expected) {
 			t.Errorf("runtime calls missing %q: %s", expected, log)
 		}
@@ -130,6 +137,52 @@ func TestReconcileRestartsUnchangedStoppedContainerWithoutDuplicateRun(t *testin
 	log, _ := os.ReadFile(calls)
 	if !strings.Contains(string(log), "start ingressd") || strings.Contains(string(log), "run -d") {
 		t.Fatalf("unexpected restart calls: %s", log)
+	}
+}
+
+func TestReconcileRecreatesExitedIngressdWhenStartFailsAfterReboot(t *testing.T) {
+	cfg, state, calls, _ := fakeSystemRuntime(t)
+	if err := os.WriteFile(state, []byte("exited\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeIngressdState(cfg.dataDir, ingressdState{RegistryAddr: cfg.registryAddr, HTTPBind: cfg.ingressdHTTP, HTTPSBind: cfg.ingressdHTTPS, MeshAttached: true}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SERVICE_TEST_START_ERROR", "true")
+	if err := reconcileIngressd(context.Background(), cfg, true); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(state); err != nil || strings.TrimSpace(string(got)) != "running" {
+		t.Fatalf("ingressd was not recreated: state=%q err=%v", got, err)
+	}
+	log, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, call := range []string{"start ingressd", "rm -f ingressd", "run -d --name ingressd"} {
+		if !strings.Contains(string(log), call) {
+			t.Errorf("missing %q in calls: %s", call, log)
+		}
+	}
+}
+
+func TestStopRemovesRestartingIngressd(t *testing.T) {
+	cfg, state, calls, _ := fakeSystemRuntime(t)
+	if err := os.WriteFile(state, []byte("restarting\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := stopSystemContainer(context.Background(), cfg, "ingressd"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(state); !os.IsNotExist(err) {
+		t.Fatalf("restarting ingressd remains: %v", err)
+	}
+	log, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(log), "rm -f ingressd") {
+		t.Fatalf("force removal was not used: %s", log)
 	}
 }
 

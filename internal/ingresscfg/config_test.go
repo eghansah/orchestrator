@@ -64,6 +64,41 @@ func TestWriteCarriesResponseTimeout(t *testing.T) {
 	}
 }
 
+func TestWriteCarriesIngressTLSPolicy(t *testing.T) {
+	state := minimalIngressState()
+	policy := types.DefaultIngressTLSPolicy()
+	policy.MinVersion = "TLSv1.3"
+	policy.HSTSMaxAge = 86400
+	state.IngressTLSPolicy = &policy
+	cfg := writeAndLoad(t, state, nil)
+	if cfg.TLSPolicy != policy {
+		t.Fatalf("TLS policy lost in ingress config: got %+v, want %+v", cfg.TLSPolicy, policy)
+	}
+}
+
+func TestWriteUsesRegisteredTLSForHostOnlyRule(t *testing.T) {
+	state := minimalIngressState()
+	rule := state.IngressRules["rule-1"]
+	rule.Host = "APP.EXAMPLE.COM"
+	state.IngressRules[rule.ID] = rule
+	state.Domains["domain-1"] = types.Domain{
+		ID: "domain-1", Name: "app.example.com", TLSCert: "cert", TLSKey: "key", Enabled: true,
+	}
+
+	cfg := writeAndLoad(t, state, nil)
+	if len(cfg.Backends) != 1 || cfg.Backends[0].Host != "app.example.com" || cfg.Backends[0].TLSCert != "cert" || cfg.Backends[0].TLSKey != "key" {
+		t.Fatalf("host-only route did not inherit the registered domain certificate: %+v", cfg.Backends)
+	}
+
+	domain := state.Domains["domain-1"]
+	domain.Enabled = false
+	state.Domains[domain.ID] = domain
+	cfg = writeAndLoad(t, state, nil)
+	if len(cfg.Backends) != 1 || cfg.Backends[0].TLSCert != "" || cfg.Backends[0].TLSKey != "" {
+		t.Fatalf("disabled domain supplied a certificate: %+v", cfg.Backends)
+	}
+}
+
 // TestWriteMeshIPsPopulatedOnMatch confirms that when meshEntries contains an
 // entry whose Name matches the workload's mesh-index name (GroupName, or
 // Name() for non-replicated workloads), the resulting Backend carries the
@@ -95,6 +130,23 @@ func TestWriteMeshIPsPopulatedOnMatch(t *testing.T) {
 	// The always-present fallback fields must still be populated.
 	if b.NodeDataIP != "10.0.0.5" || b.SystemPort != 43000 {
 		t.Errorf("fallback fields not preserved: NodeDataIP=%q SystemPort=%d", b.NodeDataIP, b.SystemPort)
+	}
+}
+
+func TestWriteReplicaGroupRoutesThroughMesh(t *testing.T) {
+	state := minimalIngressState()
+	state.Workloads["wl-1"] = types.Workload{ID: "wl-1", Kind: types.KindContainer,
+		Container: &types.ContainerSpec{Name: "web", Replicas: 2}}
+	ips := []string{"100.64.1.2", "100.64.2.3"}
+	cfg := writeAndLoad(t, state, []meshidx.MeshEntry{{Name: "web", MeshIPs: ips}})
+	if len(cfg.Backends) != 1 || cfg.Backends[0].Unavailable || cfg.Backends[0].NodeDataIP != "" ||
+		len(cfg.Backends[0].MeshIPs) != 2 {
+		t.Fatalf("replica route = %+v", cfg.Backends)
+	}
+
+	cfg = writeAndLoad(t, state, nil)
+	if len(cfg.Backends) != 1 || !cfg.Backends[0].Unavailable {
+		t.Fatalf("unavailable replica route = %+v", cfg.Backends)
 	}
 }
 

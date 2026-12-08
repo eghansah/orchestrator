@@ -52,7 +52,7 @@ const (
 	lastCommandLabel = "orchestrator.last-command"
 	// specHashLabel records types.SpecHash of the placement that created a
 	// container, so placing the same spec again reuses it (see RunContainer).
-	specHashLabel = "orchestrator.spec-hash"
+	specHashLabel    = "orchestrator.spec-hash"
 	defaultNamespace = "orchestrator"
 
 	// ComposeProjectLabel is the standard label nerdctl compose sets on every
@@ -1463,6 +1463,13 @@ func (c *Client) ComposeDown(ctx context.Context, stackName string) error {
 			}
 		}
 	}
+	// nerdctl can return from compose down while its project network is still
+	// being deleted. A new compose up using the same project name can then fail
+	// because that network still exists. Keep the teardown record and files
+	// until the network is gone, so a removal retry remains possible.
+	if err := c.waitForComposeNetworks(ctx, stackName); err != nil {
+		return err
+	}
 	if err := os.RemoveAll(dir); err != nil {
 		return fmt.Errorf("remove compose dir for stack %q: %w", stackName, err)
 	}
@@ -1470,6 +1477,44 @@ func (c *Client) ComposeDown(ctx context.Context, stackName string) error {
 		return fmt.Errorf("remove secret staging dir for stack %q: %w", stackName, err)
 	}
 	return nil
+}
+
+// waitForComposeNetworks waits only for networks owned by this Compose project.
+// Shared and external networks do not carry the project's Compose label.
+func (c *Client) waitForComposeNetworks(ctx context.Context, stackName string) error {
+	const maxWait = 30 * time.Second
+	deadline := time.NewTimer(maxWait)
+	defer deadline.Stop()
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		networks, err := c.ListNetworks(ctx)
+		if err != nil {
+			return fmt.Errorf("list networks after removing stack %q: %w", stackName, err)
+		}
+		var remaining []string
+		for _, network := range networks {
+			detail, err := c.InspectNetwork(ctx, network.Name)
+			if err != nil {
+				// A network may disappear between list and inspect. Retry the
+				// removal rather than treating an uninspected network as gone.
+				return fmt.Errorf("inspect network %q after removing stack %q: %w", network.Name, stackName, err)
+			}
+			if detail.Labels[ComposeProjectLabel] == stackName {
+				remaining = append(remaining, network.Name)
+			}
+		}
+		if len(remaining) == 0 {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("wait for stack %q networks %v: %w", stackName, remaining, ctx.Err())
+		case <-deadline.C:
+			return fmt.Errorf("timed out waiting for stack %q networks %v to disappear", stackName, remaining)
+		case <-ticker.C:
+		}
+	}
 }
 
 // removeComposeLeftovers force-removes containers labelled with stackName's

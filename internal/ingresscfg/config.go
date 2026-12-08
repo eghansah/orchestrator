@@ -25,11 +25,13 @@ type Backend struct {
 	ContainerPort          uint32   `json:"container_port"`                     // port the container listens on; paired with MeshIPs
 	ResponseTimeoutSeconds uint32   `json:"response_timeout_seconds,omitempty"` // 0 inherits HAProxy's 30s default
 	MeshIPs                []string `json:"mesh_ips,omitempty"`
+	Unavailable            bool     `json:"unavailable,omitempty"` // replica group has no live mesh endpoint
 }
 
 // Config is the full contents of <dataDir>/ingress/config.json.
 type Config struct {
-	Backends []Backend `json:"backends"`
+	Backends  []Backend              `json:"backends"`
+	TLSPolicy types.IngressTLSPolicy `json:"tls_policy"`
 }
 
 // parseFQDN extracts the workload name from a container FQDN.
@@ -52,7 +54,10 @@ func parseFQDN(fqdn string) string {
 // and the always-present NodeDataIP/SystemPort so the consumer (ingressd) can
 // decide at render time.
 func Write(dataDir string, state internraft.ClusterState, meshEntries []meshidx.MeshEntry) error {
-	var cfg Config
+	cfg := Config{TLSPolicy: types.DefaultIngressTLSPolicy()}
+	if state.IngressTLSPolicy != nil {
+		cfg.TLSPolicy = *state.IngressTLSPolicy
+	}
 
 	// name (workload or replica-group) → mesh IPs, built once for this write.
 	meshByName := make(map[string][]string, len(meshEntries))
@@ -75,16 +80,35 @@ func Write(dataDir string, state internraft.ClusterState, meshEntries []meshidx.
 			host = d.Name
 			tlsCert = d.TLSCert
 			tlsKey = d.TLSKey
+		} else if host != "" {
+			// CLI-created rules carry a hostname rather than a domain ID.
+			// Attach the registered domain certificate when the names match.
+			for _, d := range state.Domains {
+				if d.Enabled && strings.EqualFold(d.Name, host) {
+					host = d.Name
+					tlsCert = d.TLSCert
+					tlsKey = d.TLSKey
+					break
+				}
+			}
 		}
 
 		wl, ok := findWorkload(state, parseFQDN(rule.ContainerFQDN))
-		if !ok || wl.NodeID == "" {
-			continue
-		}
-
-		node, ok := state.Nodes[wl.NodeID]
 		if !ok {
 			continue
+		}
+		meshIPs := meshByName[meshidx.GroupNameForWorkload(wl)]
+		group := wl.GroupName == "" && wl.ReplicaCount() > 1
+		var nodeDataIP string
+		if !group {
+			if wl.NodeID == "" {
+				continue
+			}
+			node, found := state.Nodes[wl.NodeID]
+			if !found {
+				continue
+			}
+			nodeDataIP = node.DataIP
 		}
 
 		cfg.Backends = append(cfg.Backends, Backend{
@@ -92,13 +116,14 @@ func Write(dataDir string, state internraft.ClusterState, meshEntries []meshidx.
 			Host:                   host,
 			PathPrefix:             rule.PathPrefix,
 			StripPrefix:            rule.StripPrefix,
-			NodeDataIP:             node.DataIP,
+			NodeDataIP:             nodeDataIP,
 			SystemPort:             rule.SystemPort,
 			TLSCert:                tlsCert,
 			TLSKey:                 tlsKey,
 			ContainerPort:          rule.ContainerPort,
 			ResponseTimeoutSeconds: rule.ResponseTimeoutSeconds,
-			MeshIPs:                meshByName[meshidx.GroupNameForWorkload(wl)],
+			MeshIPs:                meshIPs,
+			Unavailable:            group && len(meshIPs) == 0,
 		})
 	}
 

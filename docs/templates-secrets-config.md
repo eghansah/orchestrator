@@ -1,6 +1,6 @@
-# Secrets and Config in templates
+# Secrets and Config in definitions
 
-Workload templates can reference two kinds of externally-stored values instead of baking them into the template as literal text: **Secrets** (sensitive, OpenBao-backed) and **Config** (plaintext, shared, stored directly in cluster state). Both are resolved fresh into environment variables every time a template is deployed — rotating a secret or updating a config value takes effect on the next deploy without editing the template.
+Workload definitions can reference two kinds of externally-stored values instead of baking them into the definition as literal text: **Secrets** (sensitive, OpenBao-backed) and **Config** (plaintext, shared, stored directly in cluster state). Both are resolved fresh into environment variables every time a definition is deployed — rotating a secret or updating a config value takes effect on the next deploy without editing the definition.
 
 ## When to use which
 
@@ -15,7 +15,7 @@ If you're unsure, ask: "would it be a problem if this value showed up in `ctl co
 
 ## Create the values first
 
-Both must exist before a template can reference them.
+Both must exist before a definition can reference them.
 
 ```bash
 ctl secret create --name db-password --value 's3cr3t'
@@ -25,17 +25,17 @@ ctl config create --name db-port --value '5432'
 
 Or use the **Secrets** and **Config** pages in the web console.
 
-## Reference them in a template
+## Reference them in a definition
 
-On the Templates page, open **New template** (or **Edit** on an existing one). Below the image / compose YAML field you'll find repeatable row editors:
+On the Definitions page, open **New definition** (or **Edit** on an existing one). Below the image / compose YAML field you'll find repeatable row editors:
 
 - **Secret refs** — `ENV_VAR → secret name`
 - **Config refs** — `ENV_VAR → config value name`
-- **Secret mounts** — `service → secret name → target path → mode` (compose stack templates only)
+- **Secret mounts** — `service → secret name → target path → mode` (compose stack definitions only)
 
 Each secret/config ref row injects one environment variable, resolved at deploy time. Secret mounts are different: instead of an env var, the secret's plaintext is written to a file inside the named service's container, staged through a tmpfs-backed directory on the host so it's never persisted to disk. Leave target blank to default to `/run/secrets/<secret name>`, and mode blank to default to `0400`.
 
-### Container template example
+### Container definition example
 
 | Env var | Secret ref | Config ref |
 |---|---|---|
@@ -43,7 +43,7 @@ Each secret/config ref row injects one environment variable, resolved at deploy 
 | `DB_HOST` | | `db-ip` |
 | `DB_PORT` | | `db-port` |
 
-Deploying this template runs the container with:
+Deploying this definition runs the container with:
 
 ```
 DB_PASSWORD=s3cr3t
@@ -51,7 +51,7 @@ DB_HOST=10.0.0.5
 DB_PORT=5432
 ```
 
-### Compose stack template example
+### Compose stack definition example
 
 For a stack, the same refs resolve into env vars usable via standard `${VAR}` substitution in the compose YAML — the compose file itself never contains the actual values:
 
@@ -63,15 +63,15 @@ services:
       - DATABASE_URL=postgres://user:${DB_PASSWORD}@${DB_HOST}:${DB_PORT}/billing
 ```
 
-Set the same `DB_PASSWORD` / `DB_HOST` / `DB_PORT` refs on the template as in the container example above.
+Set the same `DB_PASSWORD` / `DB_HOST` / `DB_PORT` refs on the definition as in the container example above.
 
 ## One-off stack deploys
 
-The **Workloads** page's **Submit Compose Stack** modal has the same three row editors (Secret refs, Config refs, Secret mounts) for deploying a stack directly, without saving it as a template first.
+The **Deployed** page's **Submit Compose Stack** modal has the same three row editors (Secret refs, Config refs, Secret mounts) for deploying a stack directly, without saving it as a definition first.
 
 ## Equivalent `ctl` commands
 
-The same refs also work from the CLI, for one-off, non-template deploys:
+The same refs also work from the CLI, for one-off, deploys without a definition:
 
 ```bash
 ctl run --name billing-api \
@@ -87,5 +87,5 @@ ctl stack --name billing-stack -f docker-compose.yml \
 ## Notes
 
 - Config values with no OpenBao configured at all still resolve fine — config resolution never depends on OpenBao's availability.
-- Rotating `db-password` (`ctl secret create` again won't work — use the web console's Secrets page "Edit value", which overwrites the value at the existing OpenBao path) or updating `db-ip` (`ctl config update db-ip --value 10.0.0.6`) takes effect the next time the template is deployed; it does not retroactively affect already-running containers until they're redeployed.
-- `ctl export` / `ctl import` (or the web console's Export/Import page) carries `secret_refs`/`config_refs`/`secret_mounts`/`config_mounts` on templates through as name references. Config *values* export with their real value (safe to round-trip); secret values never do — you'll need to recreate secrets with real values on the target cluster. Import validates resource structure before applying it and `--overwrite` updates existing named resources in place where supported.
+- Rotating `db-password` (`ctl secret create` again won't work — use the web console's Secrets page "Edit value", which overwrites the value at the existing OpenBao path) or updating `db-ip` (`ctl config update db-ip --value 10.0.0.6`) takes effect the next time the definition is deployed; it does not retroactively affect already-running containers until they're redeployed.
+- `ctl export` / `ctl import` (or the web console's Export/Import page) carries `secret_refs`/`config_refs`/`secret_mounts`/`config_mounts` on definitions through as name references. Config *values* export with their real value (safe to round-trip); secret values never do — you'll need to recreate secrets with real values on the target cluster. Import validates resource structure before applying it and `--overwrite` updates existing named resources in place where supported.

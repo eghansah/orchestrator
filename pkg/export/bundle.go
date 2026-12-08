@@ -17,12 +17,13 @@ const apiVersion = "orchestrator/v1"
 
 // Bundle is the top-level export document.
 type Bundle struct {
-	APIVersion   string          `yaml:"api_version"`
-	ExportedAt   time.Time       `yaml:"exported_at"`
-	Workloads    []WorkloadEntry `yaml:"workloads,omitempty"`
-	Domains      []DomainEntry   `yaml:"domains,omitempty"`
-	IngressRules []IngressEntry  `yaml:"ingress_rules,omitempty"`
-	Services     []ServiceEntry  `yaml:"services,omitempty"`
+	APIVersion       string                  `yaml:"api_version"`
+	ExportedAt       time.Time               `yaml:"exported_at"`
+	IngressTLSPolicy *types.IngressTLSPolicy `yaml:"ingress_tls_policy,omitempty"`
+	Workloads        []WorkloadEntry         `yaml:"workloads,omitempty"`
+	Domains          []DomainEntry           `yaml:"domains,omitempty"`
+	IngressRules     []IngressEntry          `yaml:"ingress_rules,omitempty"`
+	Services         []ServiceEntry          `yaml:"services,omitempty"`
 	// HeadlessServices reference their target by workload name and kind,
 	// resolved to the importing cluster's workload IDs.
 	HeadlessServices []HeadlessEntry `yaml:"headless_services,omitempty"`
@@ -39,11 +40,15 @@ type WorkloadEntry struct {
 }
 
 type DomainEntry struct {
-	Name    string `yaml:"name"`
-	TLSCert string `yaml:"tls_cert,omitempty"`
-	TLSKey  string `yaml:"tls_key,omitempty"`
-	CSR     string `yaml:"csr,omitempty"`
-	Enabled bool   `yaml:"enabled"`
+	Name              string `yaml:"name"`
+	TLSCert           string `yaml:"tls_cert,omitempty"`
+	TLSKey            string `yaml:"tls_key,omitempty"`
+	CSR               string `yaml:"csr,omitempty"`
+	Enabled           bool   `yaml:"enabled"`
+	CertificateSource string `yaml:"certificate_source,omitempty"`
+	PKIMount          string `yaml:"pki_mount,omitempty"`
+	PKIRole           string `yaml:"pki_role,omitempty"`
+	CertTTLSeconds    uint32 `yaml:"cert_ttl_seconds,omitempty"`
 }
 
 type IngressEntry struct {
@@ -108,6 +113,10 @@ func FromState(state internraft.ClusterState) Bundle {
 		APIVersion: apiVersion,
 		ExportedAt: time.Now().UTC(),
 	}
+	if state.IngressTLSPolicy != nil {
+		policy := *state.IngressTLSPolicy
+		b.IngressTLSPolicy = &policy
+	}
 
 	for _, wl := range state.Workloads {
 		// Replica children are derived runtime instances. Export only the parent
@@ -132,11 +141,15 @@ func FromState(state internraft.ClusterState) Bundle {
 
 	for _, d := range state.Domains {
 		b.Domains = append(b.Domains, DomainEntry{
-			Name:    d.Name,
-			TLSCert: d.TLSCert,
-			TLSKey:  d.TLSKey,
-			CSR:     d.CSR,
-			Enabled: d.Enabled,
+			Name:              d.Name,
+			TLSCert:           d.TLSCert,
+			TLSKey:            d.TLSKey,
+			CSR:               d.CSR,
+			Enabled:           d.Enabled,
+			CertificateSource: d.CertificateSource,
+			PKIMount:          d.PKIMount,
+			PKIRole:           d.PKIRole,
+			CertTTLSeconds:    d.CertTTLSeconds,
 		})
 	}
 
@@ -281,6 +294,11 @@ func Unmarshal(data []byte) (*Bundle, error) {
 	}
 	if b.APIVersion != apiVersion {
 		return nil, fmt.Errorf("unsupported api_version %q (expected %q)", b.APIVersion, apiVersion)
+	}
+	if b.IngressTLSPolicy != nil {
+		if err := b.IngressTLSPolicy.Validate(); err != nil {
+			return nil, fmt.Errorf("ingress TLS policy: %w", err)
+		}
 	}
 	for i, e := range b.Workloads {
 		if err := validateWorkloadEntry(e); err != nil {

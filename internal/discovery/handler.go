@@ -50,11 +50,13 @@ func makeSvcLocalHandler(table map[string]proxycfg.Entry) dns.HandlerFunc {
 		switch q.Qtype {
 		case dns.TypeA:
 			if e, ok := table[label]; ok {
-				if ip := net.ParseIP(e.NodeDataIP).To4(); ip != nil {
-					m.Answer = append(m.Answer, &dns.A{
-						Hdr: dns.RR_Header{Name: q.Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 10},
-						A:   ip,
-					})
+				for _, address := range serviceIPs(e) {
+					if ip := net.ParseIP(address).To4(); ip != nil {
+						m.Answer = append(m.Answer, &dns.A{
+							Hdr: dns.RR_Header{Name: q.Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 10},
+							A:   ip,
+						})
+					}
 				}
 			}
 
@@ -71,11 +73,13 @@ func makeSvcLocalHandler(table map[string]proxycfg.Entry) dns.HandlerFunc {
 					Port:     uint16(e.SystemPort),
 					Target:   target,
 				})
-				if ip := net.ParseIP(e.NodeDataIP).To4(); ip != nil {
-					m.Extra = append(m.Extra, &dns.A{
-						Hdr: dns.RR_Header{Name: target, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 10},
-						A:   ip,
-					})
+				for _, address := range serviceIPs(e) {
+					if ip := net.ParseIP(address).To4(); ip != nil {
+						m.Extra = append(m.Extra, &dns.A{
+							Hdr: dns.RR_Header{Name: target, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 10},
+							A:   ip,
+						})
+					}
 				}
 			}
 		}
@@ -89,6 +93,13 @@ func makeSvcLocalHandler(table map[string]proxycfg.Entry) dns.HandlerFunc {
 		}
 		_ = w.WriteMsg(m)
 	}
+}
+
+func serviceIPs(e proxycfg.Entry) []string {
+	if len(e.NodeDataIPs) > 0 {
+		return e.NodeDataIPs
+	}
+	return []string{e.NodeDataIP}
 }
 
 // makeMeshHandler returns a dns.HandlerFunc for the "mesh." zone. It answers

@@ -17,10 +17,10 @@ import {
   Textarea,
 } from "@cloudscape-design/components";
 import Table from "../components/SortedTable";
-import { api, Domain, IngressRule, CreateDomainRequest, CSRSubject } from "../api";
+import { api, Domain, IngressRule, CreateDomainRequest, CSRSubject, OpenBaoDomainRequest } from "../api";
 import { formatAge } from "../api";
 
-type ModalMode = "edit" | "credentials" | "import" | "add-route" | "delete-confirm" | "regen-csr";
+type ModalMode = "edit" | "credentials" | "import" | "add-route" | "delete-confirm" | "regen-csr" | "openbao";
 
 interface Props {
   domainId: string;
@@ -57,6 +57,8 @@ export default function DomainDetail({ domainId, onNavigate }: Props) {
   const [routeContainerFQDN, setRouteContainerFQDN] = useState("");
   const [routeContainerPort, setRouteContainerPort] = useState("");
   const [csrForm, setCsrForm] = useState<CSRSubject>({});
+  const [baoForm, setBaoForm] = useState<OpenBaoDomainRequest>({ enabled: true, pki_mount: "pki", pki_role: "", cert_ttl_seconds: 2592000 });
+  const [certBusy, setCertBusy] = useState(false);
 
   function addFlash(type: FlashbarProps.Type, msg: string) {
     const id = String(Date.now());
@@ -106,7 +108,7 @@ export default function DomainDetail({ domainId, onNavigate }: Props) {
       const resp = await api.updateDomain(domain.id, editForm);
       const userProvidedCert = !!(editForm.tls_cert && editForm.tls_key);
       const certChanged = resp.tls_cert !== domain.tls_cert;
-      if (!userProvidedCert && certChanged) {
+      if (domain.certificate_source !== "openbao" && !userProvidedCert && certChanged) {
         setGenerated(resp);
         setMode("credentials");
       } else {
@@ -144,6 +146,41 @@ export default function DomainDetail({ domainId, onNavigate }: Props) {
   function openRegenModal() {
     setCsrForm({});
     setMode("regen-csr");
+  }
+
+  function openBaoModal() {
+    if (!domain) return;
+    setBaoForm({ enabled: true, pki_mount: domain.pki_mount || "pki", pki_role: domain.pki_role || "", cert_ttl_seconds: domain.cert_ttl_seconds || 2592000 });
+    setMode("openbao");
+  }
+
+  async function handleSetOpenBao(enabled: boolean) {
+    if (!domain) return;
+    setCertBusy(true);
+    try {
+      await api.setDomainOpenBao(domain.id, { ...baoForm, enabled });
+      addFlash("success", enabled ? "OpenBao certificate issued; automatic renewal enabled" : "Automatic renewal disabled; current certificate retained");
+      closeModal();
+      load();
+    } catch (e) {
+      addFlash("error", String(e));
+    } finally {
+      setCertBusy(false);
+    }
+  }
+
+  async function handleRenewNow() {
+    if (!domain) return;
+    setCertBusy(true);
+    try {
+      await api.renewDomainOpenBao(domain.id);
+      addFlash("success", "New certificate issued and queued for ingress deployment");
+      load();
+    } catch (e) {
+      addFlash("error", String(e));
+    } finally {
+      setCertBusy(false);
+    }
   }
 
   async function handleRegenerateKeys() {
@@ -215,6 +252,7 @@ export default function DomainDetail({ domainId, onNavigate }: Props) {
     mode === "add-route" ? "Add route" :
     mode === "delete-confirm" ? "Delete domain" :
     mode === "regen-csr" ? "Regenerate keys — CSR details" :
+    mode === "openbao" ? "OpenBao certificate management" :
     "";
 
   return (
@@ -294,18 +332,20 @@ export default function DomainDetail({ domainId, onNavigate }: Props) {
                 actions={
                   <SpaceBetween direction="horizontal" size="xs">
                     <Button
-                      disabled={!domain.csr}
+                      disabled={!domain.csr || domain.certificate_source === "openbao"}
                       onClick={() => downloadCSR(domain)}
                     >
                       Download CSR
                     </Button>
                     <Button
-                      disabled={!domain.csr}
+                      disabled={!domain.csr || domain.certificate_source === "openbao"}
                       onClick={() => setMode("import")}
                     >
                       Import signed cert
                     </Button>
-                    <Button onClick={openRegenModal}>Regenerate keys</Button>
+                    <Button disabled={domain.certificate_source === "openbao"} onClick={openRegenModal}>Regenerate keys</Button>
+                    <Button onClick={openBaoModal}>OpenBao</Button>
+                    {domain.certificate_source === "openbao" && <Button loading={certBusy} onClick={handleRenewNow}>Renew now</Button>}
                   </SpaceBetween>
                 }
               >
@@ -318,6 +358,16 @@ export default function DomainDetail({ domainId, onNavigate }: Props) {
                 <Box variant="awsui-key-label">Certificate</Box>
                 <Box variant="code">{certPreview(domain.tls_cert)}</Box>
               </div>
+              <div>
+                <Box variant="awsui-key-label">Source</Box>
+                <Box>{domain.certificate_source === "openbao" ? "OpenBao managed" : "Manual / self-signed"}</Box>
+              </div>
+              {!!domain.cert_expires_at && (
+                <div>
+                  <Box variant="awsui-key-label">Expires</Box>
+                  <Box>{new Date(domain.cert_expires_at * 1000).toLocaleString()}</Box>
+                </div>
+              )}
               {domain.csr && (
                 <div>
                   <Box variant="awsui-key-label">CSR</Box>
@@ -398,6 +448,12 @@ export default function DomainDetail({ domainId, onNavigate }: Props) {
               <Button variant="link" onClick={closeModal}>Cancel</Button>
               <Button variant="primary" onClick={handleDelete}>Delete</Button>
             </SpaceBetween>
+          ) : mode === "openbao" ? (
+            <SpaceBetween direction="horizontal" size="xs">
+              <Button variant="link" onClick={closeModal}>Cancel</Button>
+              {domain?.certificate_source === "openbao" && <Button loading={certBusy} onClick={() => handleSetOpenBao(false)}>Stop auto renewal</Button>}
+              <Button variant="primary" loading={certBusy} onClick={() => handleSetOpenBao(true)}>Issue and enable</Button>
+            </SpaceBetween>
           ) : (
             <SpaceBetween direction="horizontal" size="xs">
               <Button variant="link" onClick={closeModal}>Cancel</Button>
@@ -465,6 +521,23 @@ export default function DomainDetail({ domainId, onNavigate }: Props) {
           </Form>
         )}
 
+        {mode === "openbao" && (
+          <Form>
+            <SpaceBetween size="m">
+              <Alert type="info">OpenBao signs a new local key and CSR now, then renews the certificate before expiry. The current certificate stays in place if signing fails. Configure the OpenBao connection on the Secrets page first.</Alert>
+              <FormField label="PKI mount" description="Separate from the KV mount used for Secrets.">
+                <Input value={baoForm.pki_mount} onChange={(e) => setBaoForm((f) => ({ ...f, pki_mount: e.detail.value }))} placeholder="pki" />
+              </FormField>
+              <FormField label="Signing role" description={`The role must permit ${domain?.name}.`}>
+                <Input value={baoForm.pki_role} onChange={(e) => setBaoForm((f) => ({ ...f, pki_role: e.detail.value }))} placeholder="ingress-domains" />
+              </FormField>
+              <FormField label="Requested certificate lifetime (days)" description="OpenBao may apply a shorter role limit. Allowed: 1 hour to 90 days.">
+                <Input type="number" value={String(baoForm.cert_ttl_seconds / 86400)} onChange={(e) => setBaoForm((f) => ({ ...f, cert_ttl_seconds: Math.round(Number(e.detail.value) * 86400) }))} />
+              </FormField>
+            </SpaceBetween>
+          </Form>
+        )}
+
         {mode === "edit" && (
           <Form>
             <SpaceBetween size="m">
@@ -475,28 +548,32 @@ export default function DomainDetail({ domainId, onNavigate }: Props) {
                   placeholder="api.example.com"
                 />
               </FormField>
-              <FormField
-                label="TLS Certificate (PEM)"
-                description="Leave both cert and key empty to regenerate a self-signed certificate"
-              >
-                <Textarea
-                  value={editForm.tls_cert ?? ""}
-                  onChange={(e) => setEditForm((f) => ({ ...f, tls_cert: e.detail.value }))}
-                  placeholder="-----BEGIN CERTIFICATE-----"
-                  rows={6}
-                />
-              </FormField>
-              <FormField
-                label="TLS Private Key (PEM)"
-                description="Private key is never returned by the server. Leave empty to keep the existing key, or provide a new key together with a matching certificate."
-              >
-                <Textarea
-                  value={editForm.tls_key ?? ""}
-                  onChange={(e) => setEditForm((f) => ({ ...f, tls_key: e.detail.value }))}
-                  placeholder="-----BEGIN EC PRIVATE KEY-----"
-                  rows={6}
-                />
-              </FormField>
+              {domain?.certificate_source !== "openbao" && (
+                <>
+                  <FormField
+                    label="TLS Certificate (PEM)"
+                    description="Leave both cert and key empty to regenerate a self-signed certificate"
+                  >
+                    <Textarea
+                      value={editForm.tls_cert ?? ""}
+                      onChange={(e) => setEditForm((f) => ({ ...f, tls_cert: e.detail.value }))}
+                      placeholder="-----BEGIN CERTIFICATE-----"
+                      rows={6}
+                    />
+                  </FormField>
+                  <FormField
+                    label="TLS Private Key (PEM)"
+                    description="Private key is never returned by the server. Leave empty to keep the existing key, or provide a new key together with a matching certificate."
+                  >
+                    <Textarea
+                      value={editForm.tls_key ?? ""}
+                      onChange={(e) => setEditForm((f) => ({ ...f, tls_key: e.detail.value }))}
+                      placeholder="-----BEGIN EC PRIVATE KEY-----"
+                      rows={6}
+                    />
+                  </FormField>
+                </>
+              )}
             </SpaceBetween>
           </Form>
         )}

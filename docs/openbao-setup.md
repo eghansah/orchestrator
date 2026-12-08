@@ -50,3 +50,17 @@ Whichever auth method you use, the identity must be able to:
 ## Individual secrets
 
 Nothing about individual secret values needs manual setup in OpenBao — once the mount and auth are in place, use "Create secret" on this page (or `ctl secret create`) to write values.
+
+## Managed ingress certificates
+
+Orchestrator can request and renew domain certificates from a separate OpenBao PKI secrets engine. Configure an intermediate CA and a role that permits only the DNS names you intend to serve. The offline root CA signs the intermediate; clients must trust that root CA. See the [OpenBao intermediate CA setup](https://openbao.org/docs/secrets/pki/quick-start-intermediate-ca/).
+
+For a PKI mount named `pki` and a role named `ingress-domains`, add this capability to the AppRole or token policy used by orchestrator:
+
+```hcl
+path "pki/sign/ingress-domains" { capabilities = ["update"] }
+```
+
+Set the role's `allowed_domains`, `allow_subdomains`, `max_ttl`, and wildcard policy narrowly. The orchestrator uses `pki/sign/<role>` to sign a locally generated CSR; the domain private key is not sent to OpenBao. The returned leaf and CA chain are validated and stored with the domain in Raft, then ingressd deploys them through its normal HAProxy reload. This follows the existing domain-key storage model: Raft members and configured ingress nodes can access the leaf private key.
+
+In the admin console, choose **Issue and renew with OpenBao** when creating a domain, or open an existing domain and select **OpenBao**. Enter the PKI mount, role, and requested lifetime (1 hour to 90 days). The leader checks managed certificates every five minutes and replaces them before expiry. **Renew now** requests a replacement immediately. If OpenBao is unavailable, the last certificate remains in service and renewal is retried; check orchestrator logs and the domain expiry in the console.

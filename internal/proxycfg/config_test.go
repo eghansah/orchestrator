@@ -156,3 +156,44 @@ func TestWriteWithMeshNoMatchOrNilStaysEmpty(t *testing.T) {
 		}
 	})
 }
+
+func TestReplicaGroupServiceUsesReplicaNodes(t *testing.T) {
+	state := minimalProxyState()
+	state.Workloads = map[string]types.Workload{
+		"p": {ID: "p", Kind: types.KindContainer, Container: &types.ContainerSpec{Name: "web", Replicas: 2}},
+		"p-r0": {ID: "p-r0", Kind: types.KindContainer, GroupName: "web", NodeID: "node-1", Phase: types.PhaseRunning,
+			Container:       &types.ContainerSpec{Name: "web-0", Replicas: 1},
+			PortAllocations: []types.PortAllocation{{ContainerPort: 8080, AllocatedPort: 34001}}},
+		"p-r1": {ID: "p-r1", Kind: types.KindContainer, GroupName: "web", NodeID: "node-2", Phase: types.PhaseRunning,
+			Container:       &types.ContainerSpec{Name: "web-1", Replicas: 1},
+			PortAllocations: []types.PortAllocation{{ContainerPort: 8080, AllocatedPort: 34002}}},
+	}
+	state.Nodes["node-1"] = types.Node{ID: "node-1", DataIP: "10.0.0.5", Status: types.NodeHealthy}
+	state.Nodes["node-2"] = types.Node{ID: "node-2", DataIP: "10.0.0.6", Status: types.NodeHealthy}
+	state.Services = map[string]types.Service{"svc": {ID: "svc", Name: "web", ContainerFQDN: "web", ContainerPort: 8080, SystemPort: 40000}}
+	state.IngressRules = nil
+
+	cfg := writeWithMeshAndLoad(t, state, nil)
+	e := entryByServiceName(t, cfg, "web")
+	if e.NodeID != "node-1" || e.AllocatedPort != 34001 || len(e.NodeDataIPs) != 2 ||
+		e.NodeDataIPs[0] != "10.0.0.5" || e.NodeDataIPs[1] != "10.0.0.6" {
+		t.Fatalf("local replica service entry = %+v", e)
+	}
+	remote, _, _, ok := serviceTarget(state, state.Workloads["p"], "node-2", 8080)
+	if !ok || remote.NodeID != "node-2" || allocatedPortFor(remote.PortAllocations, 8080) != 34002 {
+		t.Fatalf("second node did not select its local replica: %+v, %v", remote, ok)
+	}
+	missing, _, _, ok := serviceTarget(state, state.Workloads["p"], "node-3", 8080)
+	if !ok || missing.NodeID != "node-1" {
+		t.Fatalf("node without a replica did not select a remote endpoint: %+v, %v", missing, ok)
+	}
+
+	child := state.Workloads["p-r0"]
+	child.Phase = types.PhaseRemoving
+	state.Workloads["p-r0"] = child
+	cfg = writeWithMeshAndLoad(t, state, nil)
+	e = entryByServiceName(t, cfg, "web")
+	if len(e.NodeDataIPs) != 1 || e.NodeDataIPs[0] != "10.0.0.6" {
+		t.Fatalf("removing replica remained in service DNS: %+v", e)
+	}
+}

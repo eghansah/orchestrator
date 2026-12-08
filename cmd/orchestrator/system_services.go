@@ -77,7 +77,10 @@ func stopSystemContainer(ctx context.Context, cfg config, name string) error {
 				return err
 			}
 		}
-		if _, err := systemCommand(ctx, cfg, "rm", name); err != nil {
+		// A container with --restart always may move from exited to restarting
+		// between inspect and removal. Force removal also stops that restart
+		// monitor, so the next reconciliation can create a clean replacement.
+		if _, err := systemCommand(ctx, cfg, "rm", "-f", name); err != nil {
 			return err
 		}
 	}

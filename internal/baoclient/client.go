@@ -11,10 +11,70 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 )
+
+var baoPathSegment = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+
+// SignedCertificate is the leaf and CA chain returned by a PKI signing role.
+type SignedCertificate struct {
+	Certificate  string
+	CAChain      []string
+	SerialNumber string
+}
+
+// SignCSR asks a restricted PKI role to sign a locally generated CSR.
+// The private key is never sent to OpenBao.
+func (c *Client) SignCSR(ctx context.Context, mount, role, csr, commonName string, ttl time.Duration) (SignedCertificate, error) {
+	if mount == "" || role == "" || csr == "" || commonName == "" || ttl <= 0 {
+		return SignedCertificate{}, fmt.Errorf("PKI mount, role, CSR, common name, and positive TTL are required")
+	}
+	for _, segment := range strings.Split(mount+"/"+role, "/") {
+		if !baoPathSegment.MatchString(segment) || segment == "." || segment == ".." {
+			return SignedCertificate{}, fmt.Errorf("invalid PKI mount or role")
+		}
+	}
+	if strings.Contains(role, "/") {
+		return SignedCertificate{}, fmt.Errorf("PKI role must be a single path segment")
+	}
+	body, err := json.Marshal(map[string]string{
+		"csr": csr, "common_name": commonName, "ttl": ttl.String(),
+	})
+	if err != nil {
+		return SignedCertificate{}, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.address+"/v1/"+mount+"/sign/"+role, bytes.NewReader(body))
+	if err != nil {
+		return SignedCertificate{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Vault-Token", c.token)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return SignedCertificate{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return SignedCertificate{}, c.apiError("sign CSR", resp)
+	}
+	var out struct {
+		Data struct {
+			Certificate  string   `json:"certificate"`
+			CAChain      []string `json:"ca_chain"`
+			SerialNumber string   `json:"serial_number"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&out); err != nil {
+		return SignedCertificate{}, fmt.Errorf("decode signed certificate: %w", err)
+	}
+	if out.Data.Certificate == "" {
+		return SignedCertificate{}, fmt.Errorf("OpenBao returned no certificate")
+	}
+	return SignedCertificate{Certificate: out.Data.Certificate, CAChain: out.Data.CAChain, SerialNumber: out.Data.SerialNumber}, nil
+}
 
 // Client talks to one OpenBao instance using token auth.
 type Client struct {
