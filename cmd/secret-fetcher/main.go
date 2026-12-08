@@ -216,10 +216,11 @@ func writeSecret(path, value string, uid, gid int) (err error) {
 	if _, err = f.WriteString(value); err != nil {
 		return err
 	}
-	if err = f.Chown(uid, gid); err != nil {
+	// Mode first: changing it after giving the file away would need FOWNER.
+	if err = f.Chmod(0o400); err != nil {
 		return err
 	}
-	if err = f.Chmod(0o400); err != nil {
+	if err = f.Chown(uid, gid); err != nil {
 		return err
 	}
 	if err = f.Sync(); err != nil {

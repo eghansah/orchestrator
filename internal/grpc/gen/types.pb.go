@@ -1555,7 +1555,8 @@ type Workload struct {
 	ResolvedEnv         []string              `protobuf:"bytes,10,rep,name=resolved_env,json=resolvedEnv,proto3" json:"resolved_env,omitempty"`                          // stack env-secrets resolved to KEY=VALUE; leader→agent only, never Raft-persisted
 	// (fixes a pre-existing gap: ComposeStackSpec.ResolvedEnv never had a proto field,
 	// so stack env-secrets never reached the target node's ComposeUp)
-	SpecHash      string `protobuf:"bytes,11,opt,name=spec_hash,json=specHash,proto3" json:"spec_hash,omitempty"` // types.SpecHash of the committed workload; leader→agent placement only
+	SpecHash      string       `protobuf:"bytes,11,opt,name=spec_hash,json=specHash,proto3" json:"spec_hash,omitempty"`          // types.SpecHash of the committed workload; leader→agent placement only
+	SecretFetch   *SecretFetch `protobuf:"bytes,12,opt,name=secret_fetch,json=secretFetch,proto3" json:"secret_fetch,omitempty"` // one-time logins for declared secrets; leader→agent only, never Raft-persisted
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1678,6 +1679,13 @@ func (x *Workload) GetSpecHash() string {
 	return ""
 }
 
+func (x *Workload) GetSecretFetch() *SecretFetch {
+	if x != nil {
+		return x.SecretFetch
+	}
+	return nil
+}
+
 type isWorkload_Spec interface {
 	isWorkload_Spec()
 }
@@ -1693,6 +1701,152 @@ type Workload_Stack struct {
 func (*Workload_Container) isWorkload_Spec() {}
 
 func (*Workload_Stack) isWorkload_Spec() {}
+
+// SecretFetch tells the agent how to run secret-fetcher before a start.
+type SecretFetch struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Address       string                 `protobuf:"bytes,1,opt,name=address,proto3" json:"address,omitempty"`                   // OpenBao https address
+	CaBundle      string                 `protobuf:"bytes,2,opt,name=ca_bundle,json=caBundle,proto3" json:"ca_bundle,omitempty"` // the only CA the fetcher trusts
+	KvMount       string                 `protobuf:"bytes,3,opt,name=kv_mount,json=kvMount,proto3" json:"kv_mount,omitempty"`
+	Logins        []*SecretLogin         `protobuf:"bytes,4,rep,name=logins,proto3" json:"logins,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SecretFetch) Reset() {
+	*x = SecretFetch{}
+	mi := &file_types_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SecretFetch) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SecretFetch) ProtoMessage() {}
+
+func (x *SecretFetch) ProtoReflect() protoreflect.Message {
+	mi := &file_types_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SecretFetch.ProtoReflect.Descriptor instead.
+func (*SecretFetch) Descriptor() ([]byte, []int) {
+	return file_types_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *SecretFetch) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
+func (x *SecretFetch) GetCaBundle() string {
+	if x != nil {
+		return x.CaBundle
+	}
+	return ""
+}
+
+func (x *SecretFetch) GetKvMount() string {
+	if x != nil {
+		return x.KvMount
+	}
+	return ""
+}
+
+func (x *SecretFetch) GetLogins() []*SecretLogin {
+	if x != nil {
+		return x.Logins
+	}
+	return nil
+}
+
+// SecretLogin is one service's one-time credential. Never log or store it.
+type SecretLogin struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Service       string                 `protobuf:"bytes,1,opt,name=service,proto3" json:"service,omitempty"` // empty for a single container
+	Identity      string                 `protobuf:"bytes,2,opt,name=identity,proto3" json:"identity,omitempty"`
+	RoleId        string                 `protobuf:"bytes,3,opt,name=role_id,json=roleId,proto3" json:"role_id,omitempty"`
+	WrapToken     string                 `protobuf:"bytes,4,opt,name=wrap_token,json=wrapToken,proto3" json:"wrap_token,omitempty"` // response-wrapped secret_id
+	Require       []string               `protobuf:"bytes,5,rep,name=require,proto3" json:"require,omitempty"`                      // declared secret names
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SecretLogin) Reset() {
+	*x = SecretLogin{}
+	mi := &file_types_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SecretLogin) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SecretLogin) ProtoMessage() {}
+
+func (x *SecretLogin) ProtoReflect() protoreflect.Message {
+	mi := &file_types_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SecretLogin.ProtoReflect.Descriptor instead.
+func (*SecretLogin) Descriptor() ([]byte, []int) {
+	return file_types_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *SecretLogin) GetService() string {
+	if x != nil {
+		return x.Service
+	}
+	return ""
+}
+
+func (x *SecretLogin) GetIdentity() string {
+	if x != nil {
+		return x.Identity
+	}
+	return ""
+}
+
+func (x *SecretLogin) GetRoleId() string {
+	if x != nil {
+		return x.RoleId
+	}
+	return ""
+}
+
+func (x *SecretLogin) GetWrapToken() string {
+	if x != nil {
+		return x.WrapToken
+	}
+	return ""
+}
+
+func (x *SecretLogin) GetRequire() []string {
+	if x != nil {
+		return x.Require
+	}
+	return nil
+}
 
 type Node struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
@@ -1715,7 +1869,7 @@ type Node struct {
 
 func (x *Node) Reset() {
 	*x = Node{}
-	mi := &file_types_proto_msgTypes[15]
+	mi := &file_types_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1727,7 +1881,7 @@ func (x *Node) String() string {
 func (*Node) ProtoMessage() {}
 
 func (x *Node) ProtoReflect() protoreflect.Message {
-	mi := &file_types_proto_msgTypes[15]
+	mi := &file_types_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1740,7 +1894,7 @@ func (x *Node) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Node.ProtoReflect.Descriptor instead.
 func (*Node) Descriptor() ([]byte, []int) {
-	return file_types_proto_rawDescGZIP(), []int{15}
+	return file_types_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *Node) GetNodeId() string {
@@ -1838,7 +1992,7 @@ type IngressRule struct {
 
 func (x *IngressRule) Reset() {
 	*x = IngressRule{}
-	mi := &file_types_proto_msgTypes[16]
+	mi := &file_types_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1850,7 +2004,7 @@ func (x *IngressRule) String() string {
 func (*IngressRule) ProtoMessage() {}
 
 func (x *IngressRule) ProtoReflect() protoreflect.Message {
-	mi := &file_types_proto_msgTypes[16]
+	mi := &file_types_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1863,7 +2017,7 @@ func (x *IngressRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IngressRule.ProtoReflect.Descriptor instead.
 func (*IngressRule) Descriptor() ([]byte, []int) {
-	return file_types_proto_rawDescGZIP(), []int{16}
+	return file_types_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *IngressRule) GetId() string {
@@ -1953,7 +2107,7 @@ type Service struct {
 
 func (x *Service) Reset() {
 	*x = Service{}
-	mi := &file_types_proto_msgTypes[17]
+	mi := &file_types_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1965,7 +2119,7 @@ func (x *Service) String() string {
 func (*Service) ProtoMessage() {}
 
 func (x *Service) ProtoReflect() protoreflect.Message {
-	mi := &file_types_proto_msgTypes[17]
+	mi := &file_types_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1978,7 +2132,7 @@ func (x *Service) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Service.ProtoReflect.Descriptor instead.
 func (*Service) Descriptor() ([]byte, []int) {
-	return file_types_proto_rawDescGZIP(), []int{17}
+	return file_types_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *Service) GetId() string {
@@ -2034,7 +2188,7 @@ type NodeResources struct {
 
 func (x *NodeResources) Reset() {
 	*x = NodeResources{}
-	mi := &file_types_proto_msgTypes[18]
+	mi := &file_types_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2046,7 +2200,7 @@ func (x *NodeResources) String() string {
 func (*NodeResources) ProtoMessage() {}
 
 func (x *NodeResources) ProtoReflect() protoreflect.Message {
-	mi := &file_types_proto_msgTypes[18]
+	mi := &file_types_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2059,7 +2213,7 @@ func (x *NodeResources) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeResources.ProtoReflect.Descriptor instead.
 func (*NodeResources) Descriptor() ([]byte, []int) {
-	return file_types_proto_rawDescGZIP(), []int{18}
+	return file_types_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *NodeResources) GetCpuCores() uint32 {
@@ -2096,7 +2250,7 @@ type RemoveWorkloadRequest struct {
 
 func (x *RemoveWorkloadRequest) Reset() {
 	*x = RemoveWorkloadRequest{}
-	mi := &file_types_proto_msgTypes[19]
+	mi := &file_types_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2108,7 +2262,7 @@ func (x *RemoveWorkloadRequest) String() string {
 func (*RemoveWorkloadRequest) ProtoMessage() {}
 
 func (x *RemoveWorkloadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_types_proto_msgTypes[19]
+	mi := &file_types_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2121,7 +2275,7 @@ func (x *RemoveWorkloadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveWorkloadRequest.ProtoReflect.Descriptor instead.
 func (*RemoveWorkloadRequest) Descriptor() ([]byte, []int) {
-	return file_types_proto_rawDescGZIP(), []int{19}
+	return file_types_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *RemoveWorkloadRequest) GetWorkloadId() string {
@@ -2155,7 +2309,7 @@ type RemoveWorkloadResponse struct {
 
 func (x *RemoveWorkloadResponse) Reset() {
 	*x = RemoveWorkloadResponse{}
-	mi := &file_types_proto_msgTypes[20]
+	mi := &file_types_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2167,7 +2321,7 @@ func (x *RemoveWorkloadResponse) String() string {
 func (*RemoveWorkloadResponse) ProtoMessage() {}
 
 func (x *RemoveWorkloadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_types_proto_msgTypes[20]
+	mi := &file_types_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2180,7 +2334,7 @@ func (x *RemoveWorkloadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveWorkloadResponse.ProtoReflect.Descriptor instead.
 func (*RemoveWorkloadResponse) Descriptor() ([]byte, []int) {
-	return file_types_proto_rawDescGZIP(), []int{20}
+	return file_types_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *RemoveWorkloadResponse) GetAccepted() bool {
@@ -2220,7 +2374,7 @@ type ActualContainer struct {
 
 func (x *ActualContainer) Reset() {
 	*x = ActualContainer{}
-	mi := &file_types_proto_msgTypes[21]
+	mi := &file_types_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2232,7 +2386,7 @@ func (x *ActualContainer) String() string {
 func (*ActualContainer) ProtoMessage() {}
 
 func (x *ActualContainer) ProtoReflect() protoreflect.Message {
-	mi := &file_types_proto_msgTypes[21]
+	mi := &file_types_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2245,7 +2399,7 @@ func (x *ActualContainer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActualContainer.ProtoReflect.Descriptor instead.
 func (*ActualContainer) Descriptor() ([]byte, []int) {
-	return file_types_proto_rawDescGZIP(), []int{21}
+	return file_types_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ActualContainer) GetWorkloadId() string {
@@ -2336,7 +2490,7 @@ type ActualStack struct {
 
 func (x *ActualStack) Reset() {
 	*x = ActualStack{}
-	mi := &file_types_proto_msgTypes[22]
+	mi := &file_types_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2348,7 +2502,7 @@ func (x *ActualStack) String() string {
 func (*ActualStack) ProtoMessage() {}
 
 func (x *ActualStack) ProtoReflect() protoreflect.Message {
-	mi := &file_types_proto_msgTypes[22]
+	mi := &file_types_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2361,7 +2515,7 @@ func (x *ActualStack) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActualStack.ProtoReflect.Descriptor instead.
 func (*ActualStack) Descriptor() ([]byte, []int) {
-	return file_types_proto_rawDescGZIP(), []int{22}
+	return file_types_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ActualStack) GetWorkloadId() string {
@@ -2397,7 +2551,7 @@ type ActualWorkloadState struct {
 
 func (x *ActualWorkloadState) Reset() {
 	*x = ActualWorkloadState{}
-	mi := &file_types_proto_msgTypes[23]
+	mi := &file_types_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2409,7 +2563,7 @@ func (x *ActualWorkloadState) String() string {
 func (*ActualWorkloadState) ProtoMessage() {}
 
 func (x *ActualWorkloadState) ProtoReflect() protoreflect.Message {
-	mi := &file_types_proto_msgTypes[23]
+	mi := &file_types_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2422,7 +2576,7 @@ func (x *ActualWorkloadState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActualWorkloadState.ProtoReflect.Descriptor instead.
 func (*ActualWorkloadState) Descriptor() ([]byte, []int) {
-	return file_types_proto_rawDescGZIP(), []int{23}
+	return file_types_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ActualWorkloadState) GetNodeId() string {
@@ -2611,7 +2765,7 @@ const file_types_proto_rawDesc = "" +
 	"\x0ePortAllocation\x12%\n" +
 	"\x0econtainer_port\x18\x01 \x01(\rR\rcontainerPort\x12%\n" +
 	"\x0eallocated_port\x18\x02 \x01(\rR\rallocatedPort\x12\x1a\n" +
-	"\bprotocol\x18\x03 \x01(\tR\bprotocol\"\x80\x04\n" +
+	"\bprotocol\x18\x03 \x01(\tR\bprotocol\"\xbe\x04\n" +
 	"\bWorkload\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12;\n" +
 	"\tcontainer\x18\x02 \x01(\v2\x1b.orchestrator.ContainerSpecH\x00R\tcontainer\x126\n" +
@@ -2626,8 +2780,21 @@ const file_types_proto_rawDesc = "" +
 	"\x15resolved_secret_files\x18\t \x03(\v2 .orchestrator.ResolvedSecretFileR\x13resolvedSecretFiles\x12!\n" +
 	"\fresolved_env\x18\n" +
 	" \x03(\tR\vresolvedEnv\x12\x1b\n" +
-	"\tspec_hash\x18\v \x01(\tR\bspecHashB\x06\n" +
-	"\x04spec\"\x81\x03\n" +
+	"\tspec_hash\x18\v \x01(\tR\bspecHash\x12<\n" +
+	"\fsecret_fetch\x18\f \x01(\v2\x19.orchestrator.SecretFetchR\vsecretFetchB\x06\n" +
+	"\x04spec\"\x92\x01\n" +
+	"\vSecretFetch\x12\x18\n" +
+	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x1b\n" +
+	"\tca_bundle\x18\x02 \x01(\tR\bcaBundle\x12\x19\n" +
+	"\bkv_mount\x18\x03 \x01(\tR\akvMount\x121\n" +
+	"\x06logins\x18\x04 \x03(\v2\x19.orchestrator.SecretLoginR\x06logins\"\x95\x01\n" +
+	"\vSecretLogin\x12\x18\n" +
+	"\aservice\x18\x01 \x01(\tR\aservice\x12\x1a\n" +
+	"\bidentity\x18\x02 \x01(\tR\bidentity\x12\x17\n" +
+	"\arole_id\x18\x03 \x01(\tR\x06roleId\x12\x1d\n" +
+	"\n" +
+	"wrap_token\x18\x04 \x01(\tR\twrapToken\x12\x18\n" +
+	"\arequire\x18\x05 \x03(\tR\arequire\"\x81\x03\n" +
 	"\x04Node\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x120\n" +
@@ -2749,7 +2916,7 @@ func file_types_proto_rawDescGZIP() []byte {
 }
 
 var file_types_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_types_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
+var file_types_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
 var file_types_proto_goTypes = []any{
 	(DeliveryTag)(0),               // 0: orchestrator.DeliveryTag
 	(FiringStatus)(0),              // 1: orchestrator.FiringStatus
@@ -2770,37 +2937,39 @@ var file_types_proto_goTypes = []any{
 	(*VolumeMount)(nil),            // 16: orchestrator.VolumeMount
 	(*PortAllocation)(nil),         // 17: orchestrator.PortAllocation
 	(*Workload)(nil),               // 18: orchestrator.Workload
-	(*Node)(nil),                   // 19: orchestrator.Node
-	(*IngressRule)(nil),            // 20: orchestrator.IngressRule
-	(*Service)(nil),                // 21: orchestrator.Service
-	(*NodeResources)(nil),          // 22: orchestrator.NodeResources
-	(*RemoveWorkloadRequest)(nil),  // 23: orchestrator.RemoveWorkloadRequest
-	(*RemoveWorkloadResponse)(nil), // 24: orchestrator.RemoveWorkloadResponse
-	(*ActualContainer)(nil),        // 25: orchestrator.ActualContainer
-	(*ActualStack)(nil),            // 26: orchestrator.ActualStack
-	(*ActualWorkloadState)(nil),    // 27: orchestrator.ActualWorkloadState
-	nil,                            // 28: orchestrator.ContainerSpec.LabelsEntry
-	nil,                            // 29: orchestrator.ContainerSpec.SecretRefsEntry
-	nil,                            // 30: orchestrator.ContainerSpec.ConfigRefsEntry
-	nil,                            // 31: orchestrator.ContainerSpec.SecretOwnersEntry
-	nil,                            // 32: orchestrator.ComposeStackSpec.SecretRefsEntry
-	nil,                            // 33: orchestrator.ComposeStackSpec.ConfigRefsEntry
-	nil,                            // 34: orchestrator.ComposeStackSpec.SecretOwnersEntry
+	(*SecretFetch)(nil),            // 19: orchestrator.SecretFetch
+	(*SecretLogin)(nil),            // 20: orchestrator.SecretLogin
+	(*Node)(nil),                   // 21: orchestrator.Node
+	(*IngressRule)(nil),            // 22: orchestrator.IngressRule
+	(*Service)(nil),                // 23: orchestrator.Service
+	(*NodeResources)(nil),          // 24: orchestrator.NodeResources
+	(*RemoveWorkloadRequest)(nil),  // 25: orchestrator.RemoveWorkloadRequest
+	(*RemoveWorkloadResponse)(nil), // 26: orchestrator.RemoveWorkloadResponse
+	(*ActualContainer)(nil),        // 27: orchestrator.ActualContainer
+	(*ActualStack)(nil),            // 28: orchestrator.ActualStack
+	(*ActualWorkloadState)(nil),    // 29: orchestrator.ActualWorkloadState
+	nil,                            // 30: orchestrator.ContainerSpec.LabelsEntry
+	nil,                            // 31: orchestrator.ContainerSpec.SecretRefsEntry
+	nil,                            // 32: orchestrator.ContainerSpec.ConfigRefsEntry
+	nil,                            // 33: orchestrator.ContainerSpec.SecretOwnersEntry
+	nil,                            // 34: orchestrator.ComposeStackSpec.SecretRefsEntry
+	nil,                            // 35: orchestrator.ComposeStackSpec.ConfigRefsEntry
+	nil,                            // 36: orchestrator.ComposeStackSpec.SecretOwnersEntry
 }
 var file_types_proto_depIdxs = []int32{
 	15, // 0: orchestrator.ContainerSpec.ports:type_name -> orchestrator.PortMapping
 	16, // 1: orchestrator.ContainerSpec.volumes:type_name -> orchestrator.VolumeMount
-	28, // 2: orchestrator.ContainerSpec.labels:type_name -> orchestrator.ContainerSpec.LabelsEntry
-	29, // 3: orchestrator.ContainerSpec.secret_refs:type_name -> orchestrator.ContainerSpec.SecretRefsEntry
-	30, // 4: orchestrator.ContainerSpec.config_refs:type_name -> orchestrator.ContainerSpec.ConfigRefsEntry
+	30, // 2: orchestrator.ContainerSpec.labels:type_name -> orchestrator.ContainerSpec.LabelsEntry
+	31, // 3: orchestrator.ContainerSpec.secret_refs:type_name -> orchestrator.ContainerSpec.SecretRefsEntry
+	32, // 4: orchestrator.ContainerSpec.config_refs:type_name -> orchestrator.ContainerSpec.ConfigRefsEntry
 	6,  // 5: orchestrator.ContainerSpec.secrets:type_name -> orchestrator.ServiceSecret
-	31, // 6: orchestrator.ContainerSpec.secret_owners:type_name -> orchestrator.ContainerSpec.SecretOwnersEntry
-	32, // 7: orchestrator.ComposeStackSpec.secret_refs:type_name -> orchestrator.ComposeStackSpec.SecretRefsEntry
+	33, // 6: orchestrator.ContainerSpec.secret_owners:type_name -> orchestrator.ContainerSpec.SecretOwnersEntry
+	34, // 7: orchestrator.ComposeStackSpec.secret_refs:type_name -> orchestrator.ComposeStackSpec.SecretRefsEntry
 	7,  // 8: orchestrator.ComposeStackSpec.secret_mounts:type_name -> orchestrator.ComposeSecretMount
-	33, // 9: orchestrator.ComposeStackSpec.config_refs:type_name -> orchestrator.ComposeStackSpec.ConfigRefsEntry
+	35, // 9: orchestrator.ComposeStackSpec.config_refs:type_name -> orchestrator.ComposeStackSpec.ConfigRefsEntry
 	8,  // 10: orchestrator.ComposeStackSpec.config_mounts:type_name -> orchestrator.ComposeConfigMount
 	6,  // 11: orchestrator.ComposeStackSpec.secrets:type_name -> orchestrator.ServiceSecret
-	34, // 12: orchestrator.ComposeStackSpec.secret_owners:type_name -> orchestrator.ComposeStackSpec.SecretOwnersEntry
+	36, // 12: orchestrator.ComposeStackSpec.secret_owners:type_name -> orchestrator.ComposeStackSpec.SecretOwnersEntry
 	0,  // 13: orchestrator.CronJobSpec.delivery_tag:type_name -> orchestrator.DeliveryTag
 	1,  // 14: orchestrator.CronFiring.status:type_name -> orchestrator.FiringStatus
 	4,  // 15: orchestrator.Workload.container:type_name -> orchestrator.ContainerSpec
@@ -2808,16 +2977,18 @@ var file_types_proto_depIdxs = []int32{
 	2,  // 17: orchestrator.Workload.phase:type_name -> orchestrator.WorkloadPhase
 	17, // 18: orchestrator.Workload.port_allocations:type_name -> orchestrator.PortAllocation
 	9,  // 19: orchestrator.Workload.resolved_secret_files:type_name -> orchestrator.ResolvedSecretFile
-	3,  // 20: orchestrator.Node.status:type_name -> orchestrator.NodeStatus
-	22, // 21: orchestrator.Node.resources:type_name -> orchestrator.NodeResources
-	25, // 22: orchestrator.ActualStack.services:type_name -> orchestrator.ActualContainer
-	25, // 23: orchestrator.ActualWorkloadState.containers:type_name -> orchestrator.ActualContainer
-	26, // 24: orchestrator.ActualWorkloadState.stacks:type_name -> orchestrator.ActualStack
-	25, // [25:25] is the sub-list for method output_type
-	25, // [25:25] is the sub-list for method input_type
-	25, // [25:25] is the sub-list for extension type_name
-	25, // [25:25] is the sub-list for extension extendee
-	0,  // [0:25] is the sub-list for field type_name
+	19, // 20: orchestrator.Workload.secret_fetch:type_name -> orchestrator.SecretFetch
+	20, // 21: orchestrator.SecretFetch.logins:type_name -> orchestrator.SecretLogin
+	3,  // 22: orchestrator.Node.status:type_name -> orchestrator.NodeStatus
+	24, // 23: orchestrator.Node.resources:type_name -> orchestrator.NodeResources
+	27, // 24: orchestrator.ActualStack.services:type_name -> orchestrator.ActualContainer
+	27, // 25: orchestrator.ActualWorkloadState.containers:type_name -> orchestrator.ActualContainer
+	28, // 26: orchestrator.ActualWorkloadState.stacks:type_name -> orchestrator.ActualStack
+	27, // [27:27] is the sub-list for method output_type
+	27, // [27:27] is the sub-list for method input_type
+	27, // [27:27] is the sub-list for extension type_name
+	27, // [27:27] is the sub-list for extension extendee
+	0,  // [0:27] is the sub-list for field type_name
 }
 
 func init() { file_types_proto_init() }
@@ -2835,7 +3006,7 @@ func file_types_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_types_proto_rawDesc), len(file_types_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   31,
+			NumMessages:   33,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

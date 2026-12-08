@@ -199,6 +199,24 @@ message Workload {
                                       // (fixes a pre-existing gap: ComposeStackSpec.ResolvedEnv never had a proto field,
                                       // so stack env-secrets never reached the target node's ComposeUp)
   string spec_hash = 11; // types.SpecHash of the committed workload; leader→agent placement only
+  SecretFetch secret_fetch = 12; // one-time logins for declared secrets; leader→agent only, never Raft-persisted
+}
+
+// SecretFetch tells the agent how to run secret-fetcher before a start.
+message SecretFetch {
+  string address   = 1; // OpenBao https address
+  string ca_bundle = 2; // the only CA the fetcher trusts
+  string kv_mount  = 3;
+  repeated SecretLogin logins = 4;
+}
+
+// SecretLogin is one service's one-time credential. Never log or store it.
+message SecretLogin {
+  string service    = 1; // empty for a single container
+  string identity   = 2;
+  string role_id    = 3;
+  string wrap_token = 4; // response-wrapped secret_id
+  repeated string require = 5; // declared secret names
 }
 
 enum WorkloadPhase {

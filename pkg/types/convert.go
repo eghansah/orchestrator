@@ -38,6 +38,7 @@ func WorkloadToProto(w Workload) *gen.Workload {
 			IsConfig:  rf.IsConfig,
 		})
 	}
+	pw.SecretFetch = secretFetchToProto(w.SecretFetch)
 	return pw
 }
 
@@ -78,6 +79,7 @@ func WorkloadFromProto(pw *gen.Workload) Workload {
 			IsConfig:  rf.IsConfig,
 		})
 	}
+	w.SecretFetch = secretFetchFromProto(pw.SecretFetch)
 	return w
 }
 
@@ -585,4 +587,26 @@ func ActualWorkloadStateFromProto(ps *gen.ActualWorkloadState) ActualWorkloadSta
 		Stacks:     stacks,
 		ReportedAt: time.Unix(ps.ReportedAt, 0),
 	}
+}
+
+func secretFetchToProto(f *SecretFetch) *gen.SecretFetch {
+	if f == nil {
+		return nil
+	}
+	out := &gen.SecretFetch{Address: f.Address, CaBundle: f.CABundle, KvMount: f.KVMount}
+	for _, l := range f.Logins {
+		out.Logins = append(out.Logins, &gen.SecretLogin{Service: l.Service, Identity: l.Identity, RoleId: l.RoleID, WrapToken: l.WrapToken, Require: l.Require})
+	}
+	return out
+}
+
+func secretFetchFromProto(f *gen.SecretFetch) *SecretFetch {
+	if f == nil {
+		return nil
+	}
+	out := &SecretFetch{Address: f.Address, CABundle: f.CaBundle, KVMount: f.KvMount}
+	for _, l := range f.Logins {
+		out.Logins = append(out.Logins, SecretLogin{Service: l.Service, Identity: l.Identity, RoleID: l.RoleId, WrapToken: l.WrapToken, Require: l.Require})
+	}
+	return out
 }

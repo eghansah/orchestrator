@@ -132,6 +132,7 @@ func TestWorkloadSecretsReady(t *testing.T) {
 		"skip verify":  {OpenBaoConfig{Address: ok.Address, InsecureSkipVerify: true}, ca},
 		"loopback":     {OpenBaoConfig{Address: "https://127.0.0.1:8200"}, ca},
 		"localhost":    {OpenBaoConfig{Address: "https://localhost:8200"}, ca},
+		"localhost.":   {OpenBaoConfig{Address: "https://LocalHost.:8200"}, ca},
 		"ipv6 loop":    {OpenBaoConfig{Address: "https://[::1]:8200"}, ca},
 		"no ca":        {ok, ""},
 	} {

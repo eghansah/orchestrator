@@ -8,8 +8,8 @@ Each architecture has its own directory, and the Go file that embeds an
 image is selected by GOARCH (`embed_<image>_<arch>.go`), so a binary can only
 ever embed images built for its own architecture:
 
-    images/amd64/{ingressd,meshrouterd,nettest}.tar
-    images/arm64/{ingressd,meshrouterd,nettest}.tar
+    images/amd64/{ingressd,meshrouterd,nettest,secret-fetcher}.tar
+    images/arm64/{ingressd,meshrouterd,nettest,secret-fetcher}.tar
 
 The tars are committed. They are rebuilt and committed only when cutting a
 release tag (a dedicated "Rebuild embedded images for vX.Y.Z" commit), not
