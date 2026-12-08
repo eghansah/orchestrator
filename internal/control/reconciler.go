@@ -253,7 +253,7 @@ func (r *Reconciler) reconcileReplicas(ctx context.Context, parent types.Workloa
 
 func replicaMatches(parent, child types.Workload, index int, group string) bool {
 	desired := replicaChild(parent, index, group)
-	return child.Kind == desired.Kind &&
+	return child.Kind == desired.Kind && child.Rollout == desired.Rollout &&
 		reflect.DeepEqual(child.Container, desired.Container) &&
 		reflect.DeepEqual(child.Stack, desired.Stack)
 }

@@ -17,8 +17,7 @@ small init binary, so values no longer pass through the leader.
 - **Design:** [`workload-secrets-design.md`](workload-secrets-design.md)
 - **Status:** built for containers and compose stacks (`ctl`, web console,
   installer, export/import); not yet in a release. Remaining: retire
-  `--secret ENV=name`, and have Redeploy pick up new values for replicated
-  definitions. Later items are in the design doc.
+  `--secret ENV=name`. Later items are in the design doc.
 
 ## 🟢 Control-plane and worker roles in one binary
 

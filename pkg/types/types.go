@@ -225,6 +225,10 @@ type Workload struct {
 	PlacedAt        time.Time        // last successful placement; actual-state reports older than this are ignored
 	PortAllocations []PortAllocation // auto-assigned host ports (containers only)
 	GroupName       string           // non-empty on replica instances; equals the parent workload name
+	// Rollout counts redeploys of a replicated parent. Replicas carry their
+	// parent's, so a redeploy replaces them even when the spec is unchanged,
+	// picking up new secret and config values.
+	Rollout uint64
 
 	// ResolvedSecretFiles carries plaintext for Type==secret VolumeMount/
 	// ComposeSecretMount entries, populated at placement time. Present only

@@ -25,7 +25,7 @@ Things to know:
 
 - **Names.** The workload (and compose service) name must be lowercase letters, digits, `_` or `-`.
 - **File owner.** Files belong to the user set by the image or compose file. If that is a name rather than a number, or the app switches user itself, give a numeric `uid[:gid]`.
-- **New values** reach a service when it next starts. **Redeploy** the definition. With more than one replica, Redeploy replaces replicas only if the definition changed, so to pick up a new value alone, remove the workload and deploy it again.
+- **New values** reach a service when it next starts. **Redeploy** the definition. Replicas are replaced one at a time, and the rollout stops if a replacement does not come up.
 - **Removing a secret** from a definition does not delete its value, and the value is still delivered while the service has other secrets. Use **Delete stored value** (or `ctl secret unset --workload web --name DB_PASS`). This is immediate and permanent.
 - **Without a definition,** removing a workload that has its own secrets moves them to Deleted items. Run `ctl deleted restore NAME` before submitting it again.
 - **Renaming** a definition that has its own secrets is not allowed.
