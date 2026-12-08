@@ -119,7 +119,11 @@ case " $* " in
     if [ "$n" -le 2 ]; then
       echo '{"Name":"shop_default"}'
     fi
-    echo '{"Name":"shared"}' ;;
+    echo '{"Name":"shared"}'
+    echo '{"Name":"host"}'
+    echo '{"Name":"none"}' ;;
+  *" network inspect -- host "*|*" network inspect -- none "*)
+    echo "no network found" >&2; exit 1 ;;
   *" network inspect -- shop_default "*)
     echo '[{"Name":"shop_default","Labels":{"com.docker.compose.project":"shop"}}]' ;;
   *" network inspect -- shared "*)
