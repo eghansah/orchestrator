@@ -80,11 +80,7 @@ func ValidServiceIdentity(id string) bool {
 // SecretIdentity is the identity of w's service. Replicas share their
 // parent's, so one set of secrets serves all of them.
 func (w Workload) SecretIdentity(service string) (string, error) {
-	name := w.Name()
-	if w.GroupName != "" {
-		name = w.GroupName
-	}
-	return ServiceIdentity(name, service)
+	return ServiceIdentity(w.SecretOwnerName(), service)
 }
 
 // ValidateWorkloadSecrets checks w's secret declarations and file owners. It

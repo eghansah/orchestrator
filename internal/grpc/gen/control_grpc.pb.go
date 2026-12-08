@@ -35,6 +35,9 @@ const (
 	ControlService_CreateSecret_FullMethodName           = "/orchestrator.ControlService/CreateSecret"
 	ControlService_DeleteSecret_FullMethodName           = "/orchestrator.ControlService/DeleteSecret"
 	ControlService_SetWorkloadSecret_FullMethodName      = "/orchestrator.ControlService/SetWorkloadSecret"
+	ControlService_ListDeletedItems_FullMethodName       = "/orchestrator.ControlService/ListDeletedItems"
+	ControlService_RestoreDeletedItem_FullMethodName     = "/orchestrator.ControlService/RestoreDeletedItem"
+	ControlService_DeleteDeletedItem_FullMethodName      = "/orchestrator.ControlService/DeleteDeletedItem"
 	ControlService_ListSecrets_FullMethodName            = "/orchestrator.ControlService/ListSecrets"
 	ControlService_CreateConfigValue_FullMethodName      = "/orchestrator.ControlService/CreateConfigValue"
 	ControlService_UpdateConfigValue_FullMethodName      = "/orchestrator.ControlService/UpdateConfigValue"
@@ -94,6 +97,13 @@ type ControlServiceClient interface {
 	// SetWorkloadSecret creates or replaces one of a service's own secrets. The
 	// value goes to OpenBao and is not stored by the orchestrator.
 	SetWorkloadSecret(ctx context.Context, in *SetWorkloadSecretRequest, opts ...grpc.CallOption) (*SetWorkloadSecretResponse, error)
+	// ListDeletedItems returns deleted definitions and the secrets kept from
+	// removed workloads.
+	ListDeletedItems(ctx context.Context, in *ListDeletedItemsRequest, opts ...grpc.CallOption) (*ListDeletedItemsResponse, error)
+	// RestoreDeletedItem takes an item back out of Deleted items.
+	RestoreDeletedItem(ctx context.Context, in *RestoreDeletedItemRequest, opts ...grpc.CallOption) (*RestoreDeletedItemResponse, error)
+	// DeleteDeletedItem schedules an item to be purged after 30 days.
+	DeleteDeletedItem(ctx context.Context, in *DeleteDeletedItemRequest, opts ...grpc.CallOption) (*DeleteDeletedItemResponse, error)
 	// ListSecrets returns all secret metadata (never plaintext values).
 	ListSecrets(ctx context.Context, in *ListSecretsRequest, opts ...grpc.CallOption) (*ListSecretsResponse, error)
 	// CreateConfigValue stores a new named, plaintext config value in Raft state.
@@ -304,6 +314,36 @@ func (c *controlServiceClient) SetWorkloadSecret(ctx context.Context, in *SetWor
 	return out, nil
 }
 
+func (c *controlServiceClient) ListDeletedItems(ctx context.Context, in *ListDeletedItemsRequest, opts ...grpc.CallOption) (*ListDeletedItemsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListDeletedItemsResponse)
+	err := c.cc.Invoke(ctx, ControlService_ListDeletedItems_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) RestoreDeletedItem(ctx context.Context, in *RestoreDeletedItemRequest, opts ...grpc.CallOption) (*RestoreDeletedItemResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RestoreDeletedItemResponse)
+	err := c.cc.Invoke(ctx, ControlService_RestoreDeletedItem_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) DeleteDeletedItem(ctx context.Context, in *DeleteDeletedItemRequest, opts ...grpc.CallOption) (*DeleteDeletedItemResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteDeletedItemResponse)
+	err := c.cc.Invoke(ctx, ControlService_DeleteDeletedItem_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *controlServiceClient) ListSecrets(ctx context.Context, in *ListSecretsRequest, opts ...grpc.CallOption) (*ListSecretsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListSecretsResponse)
@@ -505,6 +545,13 @@ type ControlServiceServer interface {
 	// SetWorkloadSecret creates or replaces one of a service's own secrets. The
 	// value goes to OpenBao and is not stored by the orchestrator.
 	SetWorkloadSecret(context.Context, *SetWorkloadSecretRequest) (*SetWorkloadSecretResponse, error)
+	// ListDeletedItems returns deleted definitions and the secrets kept from
+	// removed workloads.
+	ListDeletedItems(context.Context, *ListDeletedItemsRequest) (*ListDeletedItemsResponse, error)
+	// RestoreDeletedItem takes an item back out of Deleted items.
+	RestoreDeletedItem(context.Context, *RestoreDeletedItemRequest) (*RestoreDeletedItemResponse, error)
+	// DeleteDeletedItem schedules an item to be purged after 30 days.
+	DeleteDeletedItem(context.Context, *DeleteDeletedItemRequest) (*DeleteDeletedItemResponse, error)
 	// ListSecrets returns all secret metadata (never plaintext values).
 	ListSecrets(context.Context, *ListSecretsRequest) (*ListSecretsResponse, error)
 	// CreateConfigValue stores a new named, plaintext config value in Raft state.
@@ -602,6 +649,15 @@ func (UnimplementedControlServiceServer) DeleteSecret(context.Context, *DeleteSe
 }
 func (UnimplementedControlServiceServer) SetWorkloadSecret(context.Context, *SetWorkloadSecretRequest) (*SetWorkloadSecretResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SetWorkloadSecret not implemented")
+}
+func (UnimplementedControlServiceServer) ListDeletedItems(context.Context, *ListDeletedItemsRequest) (*ListDeletedItemsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListDeletedItems not implemented")
+}
+func (UnimplementedControlServiceServer) RestoreDeletedItem(context.Context, *RestoreDeletedItemRequest) (*RestoreDeletedItemResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RestoreDeletedItem not implemented")
+}
+func (UnimplementedControlServiceServer) DeleteDeletedItem(context.Context, *DeleteDeletedItemRequest) (*DeleteDeletedItemResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteDeletedItem not implemented")
 }
 func (UnimplementedControlServiceServer) ListSecrets(context.Context, *ListSecretsRequest) (*ListSecretsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListSecrets not implemented")
@@ -956,6 +1012,60 @@ func _ControlService_SetWorkloadSecret_Handler(srv interface{}, ctx context.Cont
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ControlServiceServer).SetWorkloadSecret(ctx, req.(*SetWorkloadSecretRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_ListDeletedItems_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListDeletedItemsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ListDeletedItems(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ListDeletedItems_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ListDeletedItems(ctx, req.(*ListDeletedItemsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_RestoreDeletedItem_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RestoreDeletedItemRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).RestoreDeletedItem(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_RestoreDeletedItem_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).RestoreDeletedItem(ctx, req.(*RestoreDeletedItemRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_DeleteDeletedItem_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteDeletedItemRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).DeleteDeletedItem(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_DeleteDeletedItem_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).DeleteDeletedItem(ctx, req.(*DeleteDeletedItemRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1318,6 +1428,18 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SetWorkloadSecret",
 			Handler:    _ControlService_SetWorkloadSecret_Handler,
+		},
+		{
+			MethodName: "ListDeletedItems",
+			Handler:    _ControlService_ListDeletedItems_Handler,
+		},
+		{
+			MethodName: "RestoreDeletedItem",
+			Handler:    _ControlService_RestoreDeletedItem_Handler,
+		},
+		{
+			MethodName: "DeleteDeletedItem",
+			Handler:    _ControlService_DeleteDeletedItem_Handler,
 		},
 		{
 			MethodName: "ListSecrets",

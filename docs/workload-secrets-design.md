@@ -56,6 +56,17 @@ must be visible in OpenBao's audit log.
   secrets and role to Deleted items.
 - A global secret that a service no longer declares has its copy deleted before
   the next start, because the fetcher writes everything on the path.
+- A workload without a definition that only had copies of global secrets is
+  cleaned up at once: nothing in it is irreplaceable.
+- A name in Deleted items refuses new submissions that declare secrets, and new
+  values. A workload still deployed under it keeps restarting and can still be
+  given new values.
+- Replicas share their parent's secrets; removing one changes nothing.
+- The cluster records the names (never values) written for each workload, since
+  `orch-control` may not list those paths.
+- Known gaps: secrets set for a name that is never deployed have nothing to
+  delete them yet. A container and a stack with the same name share one entry,
+  which moves to Deleted items only when both are gone.
 
 ## OpenBao layout
 
@@ -174,15 +185,15 @@ unreadable to a non-root app; confirmed 2026-12-08.
       node with a real OpenBao: a UID 1000 app read its files, a reboot was
       simulated by stopping it and wiping them, and no value or token appeared in
       `inspect` or the orchestrator log. Not tested: a real reboot, a second
-      node, replicas on a live cluster. Until slice 5, removing a workload leaves
-      its secrets and role in OpenBao, and a global secret that is no longer
-      declared is still delivered from its old copy.
+      node, replicas on a live cluster.
    4. **Done 2026-12-08.** Compose stacks. Checked live: each service read only
       its own files, healing one service left the others running, and a simulated
       reboot fetched again. Redeploying a stack was checked only in unit tests
       and a bare `compose` run: the console cannot declare stack secrets yet.
-   5. Lifetime: Deleted items and the 30-day purge, rename block, stale global
-      copies, replicas.
+   5. **Done 2026-12-08.** Lifetime: Deleted items and the 30-day purge, rename
+      block, stale global copies, replicas. `ctl deleted` and `/api/deleted`.
+      Checked live with the real policy, with the retention shortened to a minute
+      to watch a purge. Replicas were checked on one node only.
    6. API and web console.
    7. Installer runs the setup script, export/import, user docs.
 
@@ -200,8 +211,6 @@ unreadable to a non-root app; confirmed 2026-12-08.
   (`PrepareWorkload`).
 - The connection test must also check the `orch-control` permissions and say
   when the setup script has not been run.
-- Renaming a definition that has workload secrets: block it, since the values
-  cannot be read to move them.
 - Workloads submitted without a definition need the same secret fields.
 - With the control-plane/worker split, the assignment cache must not persist
   the wrapped `secret_id`.
@@ -222,6 +231,14 @@ For a stack, name the service in each flag:
 ctl secret set --workload shop --service db --name PASS --value-file -
 ctl stack --name shop -f compose.yml --workload-secret db:PASS \
   --global-secret db:shared-key --secret-owner db=999
+```
+
+Deleted definitions and kept secrets:
+
+```
+ctl deleted list
+ctl deleted restore web
+ctl deleted delete web      # purged 30 days later
 ```
 
 Then add the `orch-control` policy to the orchestrator's OpenBao identity. The

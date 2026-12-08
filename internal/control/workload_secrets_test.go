@@ -65,6 +65,10 @@ func (n *secretsNode) PlaceWorkload(_ context.Context, req *gen.PlaceWorkloadReq
 }
 
 // secretsWorker registers a node that can deliver workload secrets.
+func (n *secretsNode) RemoveWorkload(context.Context, *gen.RemoveWorkloadRequest) (*gen.RemoveWorkloadResponse, error) {
+	return &gen.RemoveWorkloadResponse{Accepted: true}, nil
+}
+
 func (c *cluster) secretsWorker(ev *events) *secretsNode {
 	c.t.Helper()
 	node := &secretsNode{events: ev}
@@ -89,6 +93,12 @@ func (c *cluster) useFakeOpenBao(ev *events) {
 	bao := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reply := func(v any) { _ = json.NewEncoder(w).Encode(v) }
 		switch p := strings.TrimPrefix(r.URL.Path, "/v1/"); {
+		case r.Method == http.MethodDelete:
+			ev.add("delete " + p)
+			w.WriteHeader(http.StatusNoContent)
+		case p == "secret/data/orchestrator-workloads/web/own":
+			ev.add("write own")
+			reply(map[string]any{})
 		case p == "auth/approle-workloads/role/web":
 			ev.add("role")
 			w.WriteHeader(http.StatusNoContent)
