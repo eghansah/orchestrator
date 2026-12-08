@@ -131,6 +131,8 @@ export default function WorkloadDetail({ workloadId, state, loading, onNavigate,
         volumes: spec.volumes,
         labels: spec.labels,
         namespace: spec.namespace,
+        secrets: spec.secrets,
+        secret_owners: spec.secret_owners,
       });
       addFlash("success", `Saved as definition "${templateName || spec.name}"`);
       setShowSaveTemplate(false);

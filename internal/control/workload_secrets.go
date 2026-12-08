@@ -189,3 +189,68 @@ func (s *Server) SetWorkloadSecret(ctx context.Context, req *gen.SetWorkloadSecr
 	}
 	return &gen.SetWorkloadSecretResponse{}, nil
 }
+
+// DeleteWorkloadSecret permanently removes one of a service's own secrets.
+// Without it the fetcher keeps delivering whatever is on the service's path.
+func (s *Server) DeleteWorkloadSecret(ctx context.Context, req *gen.DeleteWorkloadSecretRequest) (*gen.DeleteWorkloadSecretResponse, error) {
+	if err := s.requireLeader(); err != nil {
+		return nil, err
+	}
+	identity, err := types.ServiceIdentity(req.Workload, req.Service)
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	s.lifetimeMu.Lock()
+	defer s.lifetimeMu.Unlock()
+	state := s.peer.State()
+	// Held items keep everything until their purge.
+	if _, held := state.DeletedItems[req.Workload]; held {
+		return nil, status.Error(codes.FailedPrecondition, heldName(req.Workload))
+	}
+	if state.SecretRecords[req.Workload].Services[req.Service][req.Name] != types.SecretScopeWorkload {
+		return nil, status.Errorf(codes.NotFound, "%q has no secret %q", identity, req.Name)
+	}
+	for _, wl := range state.Workloads {
+		if wl.Phase != types.PhaseRemoving && wl.SecretOwnerName() == req.Workload && declaresOwnSecret(wl, req.Service, req.Name) {
+			return nil, status.Errorf(codes.FailedPrecondition,
+				"a deployed workload still declares %q and could not restart without it; redeploy it without the secret, or remove it, first", req.Name)
+		}
+	}
+	bao, err := s.baoClient(ctx)
+	if err != nil {
+		return nil, status.Errorf(codes.Unavailable, "openbao: %v", err)
+	}
+	if err := bao.DeleteWorkloadSecret(ctx, identity, req.Name); err != nil {
+		return nil, status.Errorf(codes.Internal, "delete secret: %v", err)
+	}
+	if err := s.peer.ForgetSecrets(req.Workload, req.Service, []string{req.Name}); err != nil {
+		return nil, raftStatus(err, "forget secret: %v", err)
+	}
+	return &gen.DeleteWorkloadSecretResponse{}, nil
+}
+
+func declaresOwnSecret(wl types.Workload, service, name string) bool {
+	var declared []types.ServiceSecret
+	switch {
+	case wl.Container != nil:
+		declared = wl.Container.Secrets
+	case wl.Stack != nil:
+		declared = wl.Stack.Secrets
+	}
+	return slices.ContainsFunc(declared, func(s types.ServiceSecret) bool {
+		return s.Service == service && s.Name == name && s.EffectiveScope() == types.SecretScopeWorkload
+	})
+}
+
+// CheckWorkloadSecrets returns why workload secrets cannot be used right now,
+// or nil.
+func (s *Server) CheckWorkloadSecrets(ctx context.Context) error {
+	if err := s.workloadSecretsReady(); err != nil {
+		return err
+	}
+	bao, err := s.baoClient(ctx)
+	if err != nil {
+		return err
+	}
+	return bao.CheckWorkloadAccess(ctx)
+}

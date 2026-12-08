@@ -135,7 +135,27 @@ export interface MutationResult {
   error?: string;
 }
 
-export interface WorkloadSpec {
+export type SecretScope = "workload" | "global";
+
+export interface SecretDeclarations {
+  secrets?: { service?: string; name: string; scope?: SecretScope }[];
+  secret_owners?: Record<string, string>;
+}
+
+export interface StoredSecret {
+  service?: string;
+  name: string;
+}
+
+export interface DeletedItem {
+  name: string;
+  definition: boolean;
+  deletedAt: number; // unix seconds
+  purgeAt?: number;
+  secrets?: string[];
+}
+
+export interface WorkloadSpec extends SecretDeclarations {
   id: string;
   kind: "container" | "stack";
   name: string;
@@ -149,7 +169,7 @@ export interface WorkloadSpec {
   compose_yaml?: string;
 }
 
-export interface RunRequest {
+export interface RunRequest extends SecretDeclarations {
   name: string;
   image: string;
   command: string[];
@@ -161,7 +181,7 @@ export interface RunRequest {
 	restart_policy?: "always" | "on-failure" | "never";
 }
 
-export interface StackRequest {
+export interface StackRequest extends SecretDeclarations {
   name: string;
   compose_yaml: string;
   secret_refs?: Record<string, string>;
@@ -341,7 +361,7 @@ export interface Volume {
   mode?: number; // file perm bits; meaningful for secret/config
 }
 
-export interface WorkloadTemplate {
+export interface WorkloadTemplate extends SecretDeclarations {
   id: string;
   name: string;
   description: string;
@@ -358,7 +378,7 @@ export interface WorkloadTemplate {
   created_at: number; // unix seconds
 }
 
-export interface CreateTemplateRequest {
+export interface CreateTemplateRequest extends SecretDeclarations {
   name: string;
   description?: string;
   kind: "container" | "stack";
@@ -469,6 +489,8 @@ export interface OpenBaoStatus {
   authMount?: string;
   connected: boolean;
   error?: string;
+  workloadSecretsReady?: boolean;
+  workloadSecretsError?: string;
 }
 
 export interface SetOpenBaoConfigRequest {
@@ -829,6 +851,17 @@ export const api = {
     request<Registry>("POST", `/api/registries/${id}/update`, req),
   deleteRegistry: (id: string) =>
     request<{ accepted: boolean }>("POST", `/api/registries/${id}/delete`),
+  listWorkloadSecrets: (workload: string) =>
+    request<StoredSecret[]>("GET", `/api/workload-secrets/${encodeURIComponent(workload)}`),
+  setWorkloadSecret: (req: StoredSecret & { workload: string; value: string }) =>
+    request<{ accepted: boolean }>("POST", "/api/workload-secrets/set", req),
+  deleteWorkloadSecret: (req: StoredSecret & { workload: string }) =>
+    request<{ accepted: boolean }>("POST", "/api/workload-secrets/delete", req),
+  listDeleted: () => request<DeletedItem[]>("GET", "/api/deleted"),
+  restoreDeleted: (name: string) =>
+    request<{ accepted: boolean }>("POST", `/api/deleted/${encodeURIComponent(name)}/restore`),
+  deleteDeleted: (name: string) =>
+    request<{ purgeAt: number }>("POST", `/api/deleted/${encodeURIComponent(name)}/delete`),
   listTemplates: () => request<WorkloadTemplate[]>("GET", "/api/templates"),
   createTemplate: (req: CreateTemplateRequest) =>
     request<WorkloadTemplate>("POST", "/api/templates", req),

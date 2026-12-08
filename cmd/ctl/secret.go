@@ -12,7 +12,7 @@ import (
 
 func secretCmd(server string, args []string) {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "Usage: ctl secret <list|create|delete|set> [flags]")
+		fmt.Fprintln(os.Stderr, "Usage: ctl secret <list|create|delete|set|unset> [flags]")
 		os.Exit(1)
 	}
 	sub, rest := args[0], args[1:]
@@ -25,6 +25,8 @@ func secretCmd(server string, args []string) {
 		secretDeleteCmd(server, rest)
 	case "set":
 		secretSetCmd(server, rest)
+	case "unset":
+		secretUnsetCmd(server, rest)
 	default:
 		fmt.Fprintf(os.Stderr, "ctl secret: unknown subcommand %q\n", sub)
 		os.Exit(1)
@@ -177,4 +179,31 @@ func secretSetCmd(server string, args []string) {
 		die("set secret: %v", err)
 	}
 	fmt.Printf("secret %s set for %s; running instances pick it up when redeployed\n", *name, *workload)
+}
+
+// secretUnsetCmd permanently removes a workload's own secret.
+func secretUnsetCmd(server string, args []string) {
+	fs := flag.NewFlagSet("secret unset", flag.ExitOnError)
+	workload := fs.String("workload", "", "container or stack name (required)")
+	service := fs.String("service", "", "compose service (stacks only)")
+	name := fs.String("name", "", "secret name (required)")
+	fs.Usage = func() {
+		fmt.Fprintln(os.Stderr, "Usage: ctl secret unset --workload NAME [--service SERVICE] --name SECRET")
+		fs.PrintDefaults()
+	}
+	_ = fs.Parse(args)
+	if *workload == "" || *name == "" {
+		fs.Usage()
+		os.Exit(1)
+	}
+	conn, client := dial(server)
+	defer conn.Close()
+	c, cancel := reqCtx()
+	defer cancel()
+	if _, err := client.DeleteWorkloadSecret(c, &gen.DeleteWorkloadSecretRequest{
+		Workload: *workload, Service: *service, Name: *name,
+	}); err != nil {
+		die("unset secret: %v", err)
+	}
+	fmt.Printf("secret %s deleted from %s\n", *name, *workload)
 }

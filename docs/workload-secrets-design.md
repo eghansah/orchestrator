@@ -64,8 +64,11 @@ must be visible in OpenBao's audit log.
 - Replicas share their parent's secrets; removing one changes nothing.
 - The cluster records the names (never values) written for each workload, since
   `orch-control` may not list those paths.
-- Known gaps: secrets set for a name that is never deployed have nothing to
-  delete them yet. A container and a stack with the same name share one entry,
+- One value can be deleted on its own (console, or `ctl secret unset`). This is
+  immediate and permanent. It is refused while a deployed workload declares it,
+  or while the name is in Deleted items. Removing a declaration alone does not
+  stop delivery: the fetcher writes everything on the path.
+- Known gap: a container and a stack with the same name share one entry,
   which moves to Deleted items only when both are gone.
 
 ## OpenBao layout
@@ -194,7 +197,11 @@ unreadable to a non-root app; confirmed 2026-12-08.
       block, stale global copies, replicas. `ctl deleted` and `/api/deleted`.
       Checked live with the real policy, with the retention shortened to a minute
       to watch a purge. Replicas were checked on one node only.
-   6. API and web console.
+   6. **Done 2026-12-08.** API and web console: secret fields in definitions and
+      both submit forms, deleting a value, the Deleted items page, and OpenBao
+      readiness on the Secrets page. Checked in headless Chrome against a real
+      OpenBao: a container and a stack submitted from the forms read their files.
+      Not checked in the browser: Redeploy, Save as definition.
    7. Installer runs the setup script, export/import, user docs.
 
    Only workloads using the new declaration use the fetcher; existing mounts and
@@ -232,6 +239,9 @@ ctl secret set --workload shop --service db --name PASS --value-file -
 ctl stack --name shop -f compose.yml --workload-secret db:PASS \
   --global-secret db:shared-key --secret-owner db=999
 ```
+
+In the console, use the **Secrets** section of a definition or submit form.
+`ctl secret unset --workload web --name DB_PASS` deletes one value.
 
 Deleted definitions and kept secrets:
 

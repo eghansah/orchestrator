@@ -13,6 +13,7 @@ import Modal from "@cloudscape-design/components/modal";
 import Select from "@cloudscape-design/components/select";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import Table from "../components/SortedTable";
+import WorkloadSecrets, { emptySecretForm, saveSecretValues, toDeclarations, toSecretForm } from "../components/WorkloadSecrets";
 import Textarea from "@cloudscape-design/components/textarea";
 import { ClusterState, CreateTemplateRequest, Volume, WorkloadTemplate, api, formatAge } from "../api";
 import {
@@ -77,6 +78,8 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
   const [containerConfigVolumeRows, setContainerConfigVolumeRows] = useState<SecretVolumeEntry[]>([]);
   const [otherVolumes, setOtherVolumes] = useState<Volume[]>([]); // non-secret volumes preserved from the loaded template
   const [saving, setSaving] = useState(false);
+  const [secrets, setSecrets] = useState(emptySecretForm());
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const [deleteTarget, setDeleteTarget] = useState<WorkloadTemplate | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -112,6 +115,8 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
     setContainerSecretVolumeRows([]);
     setContainerConfigVolumeRows([]);
     setOtherVolumes([]);
+    setSecrets(emptySecretForm());
+    setSaveError(null);
     setEditTarget(null);
     setShowNew(true);
   }
@@ -126,6 +131,8 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
       image: t.image ?? "",
       insecure_registry: t.insecure_registry ?? false,
     });
+    setSecrets(toSecretForm(t));
+    setSaveError(null);
     setSecretRefRows(refsToEntries(t.secret_refs));
     setConfigRefRows(refsToEntries(t.config_refs));
     setSecretMountRows(mountsToEntries(t.secret_mounts));
@@ -138,13 +145,13 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
   }
 
   async function handleSave() {
-    if (!form.name) { addFlash("error", "Name is required"); return; }
-    if (!Number.isInteger(form.replicas) || (form.replicas ?? 0) < 1) { addFlash("error", "Replicas must be at least 1"); return; }
+    if (!form.name) { setSaveError("Name is required"); return; }
+    if (!Number.isInteger(form.replicas) || (form.replicas ?? 0) < 1) { setSaveError("Replicas must be at least 1"); return; }
     if (isStack) {
       const mountErr = validateMountEntries(secretMountRows);
-      if (mountErr) { addFlash("error", mountErr); return; }
+      if (mountErr) { setSaveError(mountErr); return; }
       const configMountErr = validateConfigMountEntries(configMountRows);
-      if (configMountErr) { addFlash("error", configMountErr); return; }
+      if (configMountErr) { setSaveError(configMountErr); return; }
     }
     const payload: CreateTemplateRequest = {
       ...form,
@@ -152,22 +159,31 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
       config_refs: entriesToRefs(configRefRows),
       secret_mounts: isStack ? entriesToMounts(secretMountRows) : undefined,
       config_mounts: isStack ? entriesToConfigMounts(configMountRows) : undefined,
+      ...toDeclarations(secrets, isStack),
       volumes: isStack ? undefined : entriesToConfigVolumes(containerConfigVolumeRows, entriesToSecretVolumes(containerSecretVolumeRows, otherVolumes) ?? []),
     };
     setSaving(true);
+    setSaveError(null);
     try {
+      let saved: WorkloadTemplate;
       if (editTarget) {
-        const updated = await api.updateTemplate(editTarget.id, payload);
-        setTemplates((ts) => ts.map((t) => (t.id === editTarget.id ? updated : t)));
-        addFlash("success", `Definition "${updated.name}" updated`);
+        saved = await api.updateTemplate(editTarget.id, payload);
+        setTemplates((ts) => ts.map((t) => (t.id === editTarget.id ? saved : t)));
       } else {
-        const created = await api.createTemplate(payload);
-        setTemplates((ts) => [...ts, created]);
-        addFlash("success", `Definition "${created.name}" created`);
+        saved = await api.createTemplate(payload);
+        setTemplates((ts) => [...ts, saved]);
+        setEditTarget(saved); // a retry below must update, not create again
       }
+      try {
+        await saveSecretValues(saved.name, secrets, isStack);
+      } catch (e) {
+        setSaveError(`The definition was saved, but not every secret value: ${String(e)}`);
+        return;
+      }
+      addFlash("success", `Definition "${saved.name}" ${editTarget ? "updated" : "created"}`);
       setShowNew(false);
     } catch (e) {
-      addFlash("error", String(e));
+      setSaveError(String(e));
     } finally {
       setSaving(false);
     }
@@ -519,6 +535,7 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
             </FormField>
             </SpaceBetween>
           )}
+          <WorkloadSecrets workload={form.name} isStack={isStack} form={secrets} onChange={setSecrets} />
           <Checkbox
             checked={form.insecure_registry ?? false}
             onChange={(e) => setForm((f) => ({ ...f, insecure_registry: e.detail.checked }))}
@@ -528,6 +545,7 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
               Allow pulling from a plain-HTTP or self-signed registry (passes --insecure-registry to nerdctl)
             </Box>
           </Checkbox>
+          {saveError && <Alert type="error">{saveError}</Alert>}
         </SpaceBetween>
       </Modal>
 
@@ -547,8 +565,8 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
       >
         {deleteTarget && (
           <Box>
-            Move definition <strong>{deleteTarget.name}</strong> to Deleted items? Its name stays reserved. To
-            restore it, run <code>ctl deleted restore {deleteTarget.name}</code>.
+            Move definition <strong>{deleteTarget.name}</strong> to Deleted items? Its name stays reserved, and
+            you can restore it from the Deleted items page.
           </Box>
         )}
       </Modal>
