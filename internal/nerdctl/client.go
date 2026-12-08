@@ -1494,6 +1494,10 @@ func (c *Client) waitForComposeNetworks(ctx context.Context, stackName string) e
 		}
 		var remaining []string
 		for _, network := range networks {
+			// Listed by nerdctl but built in, so it cannot inspect them.
+			if network.Name == "host" || network.Name == "none" {
+				continue
+			}
 			detail, err := c.InspectNetwork(ctx, network.Name)
 			if err != nil {
 				// A network may disappear between list and inspect. Retry the
