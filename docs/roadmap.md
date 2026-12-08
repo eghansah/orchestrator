@@ -9,6 +9,14 @@ Status legend: 🟢 designed (doc exists) · 🟡 sketched (notes only) · 🔴 
 
 ---
 
+## 🟢 Per-service workload secrets
+
+One OpenBao AppRole and path per service, fetched into `/run/secrets` by a
+small init binary, so values no longer pass through the leader.
+
+- **Design:** [`workload-secrets-design.md`](workload-secrets-design.md)
+- **Status:** in progress; the orchestrator does not use it yet.
+
 ## 🟢 Control-plane and worker roles in one binary
 
 Run the same `orchestrator` binary as control plane, worker, or both. Keep Raft
