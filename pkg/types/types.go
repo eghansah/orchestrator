@@ -65,6 +65,12 @@ type ContainerSpec struct {
 	InsecureRegistry bool              `yaml:"insecure_registry,omitempty"` // pass --insecure-registry to nerdctl (plain-HTTP or self-signed registries)
 	RestartPolicy    RestartPolicy     `yaml:"restart_policy,omitempty"`    // what the reconciler does when the container exits; "" = always
 	Relocatable      bool              `yaml:"relocatable,omitempty"`       // may move to another node despite declaring volumes (see Workload.HasVolumes)
+
+	// Secrets declares per-service secret files; SecretOwners gives each
+	// service's "uid[:gid]" when the image does not (key "" for a container).
+	// Both stay out of the JSON when empty so SpecHash is unchanged.
+	Secrets      []ServiceSecret   `yaml:"secrets,omitempty" json:",omitempty"`
+	SecretOwners map[string]string `yaml:"secret_owners,omitempty" json:",omitempty"`
 }
 
 // RestartPolicy says what the reconciler does when a container exits. It is
@@ -118,6 +124,10 @@ type ComposeStackSpec struct {
 	Replicas         int                  `yaml:"replicas,omitempty"`          // desired replica count; 0 or 1 = single instance
 	InsecureRegistry bool                 `yaml:"insecure_registry,omitempty"` // pass --insecure-registry to nerdctl (plain-HTTP or self-signed registries)
 	Relocatable      bool                 `yaml:"relocatable,omitempty"`       // may move to another node despite declaring volumes (see Workload.HasVolumes)
+
+	// See ContainerSpec.Secrets.
+	Secrets      []ServiceSecret   `yaml:"secrets,omitempty" json:",omitempty"`
+	SecretOwners map[string]string `yaml:"secret_owners,omitempty" json:",omitempty"`
 }
 
 // ComposeSecretMount declares that Service should get SecretName mounted as a

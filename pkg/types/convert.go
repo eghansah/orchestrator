@@ -108,7 +108,26 @@ func ContainerSpecToProto(s ContainerSpec) *gen.ContainerSpec {
 		InsecureRegistry: s.InsecureRegistry,
 		RestartPolicy:    string(s.RestartPolicy),
 		Relocatable:      s.Relocatable,
+		Secrets:          serviceSecretsToProto(s.Secrets),
+		SecretOwners:     s.SecretOwners,
 	}
+}
+
+func serviceSecretsToProto(in []ServiceSecret) []*gen.ServiceSecret {
+	var out []*gen.ServiceSecret
+	for _, s := range in {
+		out = append(out, &gen.ServiceSecret{Service: s.Service, Name: s.Name, Scope: string(s.Scope)})
+	}
+	return out
+}
+
+// serviceSecretsFromProto returns nil for no entries, which SpecHash relies on.
+func serviceSecretsFromProto(in []*gen.ServiceSecret) []ServiceSecret {
+	var out []ServiceSecret
+	for _, s := range in {
+		out = append(out, ServiceSecret{Service: s.Service, Name: s.Name, Scope: SecretScope(s.Scope)})
+	}
+	return out
 }
 
 func ContainerSpecFromProto(ps *gen.ContainerSpec) ContainerSpec {
@@ -135,6 +154,8 @@ func ContainerSpecFromProto(ps *gen.ContainerSpec) ContainerSpec {
 		InsecureRegistry: ps.InsecureRegistry,
 		RestartPolicy:    RestartPolicy(ps.RestartPolicy),
 		Relocatable:      ps.Relocatable,
+		Secrets:          serviceSecretsFromProto(ps.Secrets),
+		SecretOwners:     ps.SecretOwners,
 	}
 }
 
@@ -157,6 +178,8 @@ func ComposeStackSpecToProto(s ComposeStackSpec) *gen.ComposeStackSpec {
 		Relocatable:      s.Relocatable,
 		SecretMounts:     mounts,
 		ConfigMounts:     configMounts,
+		Secrets:          serviceSecretsToProto(s.Secrets),
+		SecretOwners:     s.SecretOwners,
 	}
 }
 
@@ -179,6 +202,8 @@ func ComposeStackSpecFromProto(ps *gen.ComposeStackSpec) ComposeStackSpec {
 		Relocatable:      ps.Relocatable,
 		SecretMounts:     mounts,
 		ConfigMounts:     configMounts,
+		Secrets:          serviceSecretsFromProto(ps.Secrets),
+		SecretOwners:     ps.SecretOwners,
 	}
 }
 
