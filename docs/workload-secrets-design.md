@@ -1,0 +1,159 @@
+# Per-service workload secrets
+
+Date: 2026-12-08. Status: in progress (see Build order).
+
+## Goal
+
+Least privilege and auditability: each service gets its own OpenBao identity
+that can read only its own path, and workload secret values stop passing through
+the leader and the placement RPC at start time.
+
+**Not a goal:** hiding secrets from the orchestrator. It mints each service's
+login and decides which image runs under it, so it can always reach them
+indirectly. It has no *direct* read access to workload secrets, and indirect use
+must be visible in OpenBao's audit log.
+
+## Decisions
+
+- Two kinds of secret:
+  - **Workload secrets** are created in the workload definition, per service.
+    The orchestrator can write them but not read them.
+  - **Global secrets** are created on the Secrets page and shared. A workload
+    declares the ones it needs.
+- Global secrets are delivered by copying (option A): the orchestrator reads the
+  value and writes it to the service's path before each start. It therefore
+  keeps direct read access to global secrets, as today. Rejected: a policy per
+  global secret (admin step each time), and letting every service read all of
+  them.
+- Env vars carry only non-sensitive values (the config store, `--config`).
+  Secrets are delivered only as files; `--secret ENV=name` is retired.
+- The leader mints a fresh `secret_id` for every start. Nothing is stored.
+
+## Declaring secrets
+
+- A definition stores secret **names** and whether each is workload or global.
+  Values go straight to OpenBao: never into Raft, definitions, exports or the
+  spec hash. They pass through the leader only when written.
+- One service cannot declare a workload and a global secret with the same name.
+- Files are always `/run/secrets/<NAME>`, mode 0400. Custom target and mode are
+  not supported.
+- A definition (template) is one-to-one with its workload: same name, and
+  Redeploy updates it in place. Its secrets are entered once, in the definition.
+
+### Lifetime
+
+- Removing a running workload that has a definition **keeps** its secrets, so it
+  can be deployed again.
+- Deleting the definition, or removing a workload that has none, deletes its
+  secrets and role. The confirmation lists them.
+- A global secret that a service no longer declares has its copy deleted before
+  the next start, because the fetcher writes everything on the path.
+
+## OpenBao layout
+
+| Item | Value |
+|---|---|
+| Auth mount for services | `approle-workloads` (separate from the orchestrator's own `approle`) |
+| Role name | the service identity |
+| Service path | `<kv>/orchestrator-workloads/<identity>/<NAME>`, field `value` |
+| Global secrets | `<kv>/orchestrator/<NAME>`, unchanged |
+| Service policy | `orch-workload`: one templated policy, read and list on its own path |
+| Orchestrator policy | `orch-control`: manage roles, mint wrapped `secret_id`s, write but not read |
+
+An admin creates the mount and both policies with
+`scripts/openbao-workload-setup.sh`. The orchestrator cannot write policies.
+
+The service prefix is deliberately outside `orchestrator/*`, so the existing
+read grant on global secrets does not cover it.
+
+### Service identity
+
+- Container: its name. Compose service: `<stack>.<service>`.
+- Each part must match `[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?`.
+- AppRole role names are **case-insensitive**: `Billing` and `billing` are the
+  same role. Uppercase is therefore rejected, not folded.
+- Dots are reserved as the stack/service separator.
+- Identities must be unique across the cluster. Deleting them as described
+  under Lifetime means a reused name inherits nothing.
+
+### Role parameters
+
+`orch-control` pins them, so the orchestrator must send exactly these, **as
+strings** (a numeric constraint never matches a JSON number):
+
+```json
+{"token_policies": ["orch-workload"], "secret_id_num_uses": "1",
+ "secret_id_ttl": "300s", "token_ttl": "300s", "token_max_ttl": "300s"}
+```
+
+The `secret_id` endpoint requires response wrapping (`X-Vault-Wrap-TTL`, at
+most 300s).
+
+## Delivery
+
+1. Leader ensures the role exists, copies the declared global secrets to the
+   service path, reads `role_id` and mints a wrapped `secret_id`.
+2. Both go to the target node in the placement request. They are never written
+   to Raft and never part of the spec hash.
+3. The agent writes them to a tmpfs credential directory and runs
+   `secret-fetcher` in its own short-lived container, as container root.
+4. The fetcher deletes the credential files, unwraps, logs in over TLS with
+   only the OpenBao CA trusted, reads every key, writes
+   `/run/secrets/<NAME>` (0400, owned by the app's UID/GID), revokes its token.
+5. The agent starts the app with that directory mounted read-only. The app never
+   sees a credential.
+
+The agent orders these steps itself; no compose `depends_on` is involved.
+
+A service that declares no secrets gets no identity and no fetcher run. For one
+that does, the agent passes the declared names as `-require A,B`: the fetcher
+still writes everything on the path, and fails naming any declared secret that
+is not stored. With nothing declared and nothing stored it succeeds.
+
+### Rootless ownership
+
+The output directory stays owned by container root (the orchestrator's host
+user) with mode 0755; only the files are chowned to the app user. A directory
+owned by a subordinate UID could not be cleaned up from the host. The host-side
+parent directory stays 0700.
+
+The app UID/GID must be numeric and known before start (image config or spec).
+
+The current delivery (files owned by the orchestrator user, mode 0400) is
+unreadable to a non-root app; confirmed 2026-12-08.
+
+### Failure and restart
+
+- The fetcher retries briefly only while OpenBao is unreachable or sealed.
+  Anything else fails; the reconciler retries with a new `secret_id`.
+- Every re-stage needs the leader. After a node reboot, services with secrets
+  wait for the leader and an unsealed OpenBao.
+- Rotation is: write the new value, restage, restart. A changed global value
+  reaches each service at its next restart.
+
+## Build order
+
+1. **Done.** Prototype the policies against OpenBao 2.7.3.
+2. **Done.** `cmd/secret-fetcher` and `scripts/openbao-workload-setup.sh`,
+   checked end to end against OpenBao 2.7.3 over TLS. The ownership model was
+   checked with rootless nerdctl. Not yet run: the fetcher inside a container.
+3. **Orchestrator integration.** Identity validation, workload secrets in
+   definitions (API, ctl, web UI), global copies, `baoclient` role and wrap
+   calls, placement fields, agent init step, fetcher image, cleanup. Workload
+   secrets are protected as soon as this ships. Existing secrets become global
+   secrets, so no values need migrating; custom mount targets must be changed.
+4. **Retire** `--secret ENV=name` and plaintext placement, after services that
+   use them have moved to files.
+5. **Later.** Node CIDR binding; control-plane/worker split so workers hold no
+   orchestrator credential; runtime access for services that need live rotation.
+
+## Open items for step 3
+
+- The connection test must also check the `orch-control` permissions and say
+  when the setup script has not been run.
+- Renaming a definition that has workload secrets: block it, since the values
+  cannot be read to move them.
+- Workloads submitted without a definition need the same secret fields.
+- With the control-plane/worker split, the assignment cache must not persist
+  the wrapped `secret_id`.
+- Audit alerting: a service login with no matching placement.
