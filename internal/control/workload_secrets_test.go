@@ -64,6 +64,26 @@ func (n *secretsNode) PlaceWorkload(_ context.Context, req *gen.PlaceWorkloadReq
 	return &gen.PlaceWorkloadResponse{Accepted: true}, nil
 }
 
+// secretsWorker registers a node that can deliver workload secrets.
+func (c *cluster) secretsWorker(ev *events) *secretsNode {
+	c.t.Helper()
+	node := &secretsNode{events: ev}
+	cert, err := tlsutil.LoadOrCreate(c.t.TempDir(), "worker")
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	srv := grpc.NewServer(grpc.Creds(credentials.NewTLS(tlsutil.ServerTLSConfig(cert))))
+	gen.RegisterNodeServiceServer(srv, node)
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	go func() { _ = srv.Serve(lis) }()
+	c.t.Cleanup(srv.Stop)
+	c.setNode(types.Node{ID: "worker", Address: lis.Addr().String(), Status: types.NodeHealthy, TLSCert: tlsutil.CertDER(cert)})
+	return node
+}
+
 func (c *cluster) useFakeOpenBao(ev *events) {
 	c.t.Helper()
 	bao := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -77,6 +97,21 @@ func (c *cluster) useFakeOpenBao(ev *events) {
 		case p == "auth/approle-workloads/role/web/secret-id" && r.Header.Get("X-Vault-Wrap-TTL") != "":
 			ev.add("mint")
 			reply(map[string]any{"wrap_info": map[string]string{"token": "WRAP-TOKEN"}})
+		case strings.HasPrefix(p, "auth/approle-workloads/role/shop."):
+			service, op, _ := strings.Cut(strings.TrimPrefix(p, "auth/approle-workloads/role/"), "/")
+			switch op {
+			case "":
+				ev.add("role " + service)
+				w.WriteHeader(http.StatusNoContent)
+			case "role-id":
+				reply(map[string]any{"data": map[string]string{"role_id": "ROLE-" + service}})
+			default:
+				ev.add("mint " + service)
+				reply(map[string]any{"wrap_info": map[string]string{"token": "WRAP-" + service}})
+			}
+		case p == "secret/data/orchestrator-workloads/shop.db/shared":
+			ev.add("copy shop.db")
+			reply(map[string]any{})
 		case p == "secret/data/orchestrator/shared":
 			reply(map[string]any{"data": map[string]any{"data": map[string]string{"value": "v"}}})
 		case p == "secret/data/orchestrator-workloads/web/shared":
@@ -110,20 +145,7 @@ func submitWeb(c *cluster) (*gen.SubmitResponse, error) {
 func TestPlacementPreparesThenMintsThenPlaces(t *testing.T) {
 	c := newCluster(t)
 	ev := &events{}
-	node := &secretsNode{events: ev}
-	cert, err := tlsutil.LoadOrCreate(t.TempDir(), "worker")
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := grpc.NewServer(grpc.Creds(credentials.NewTLS(tlsutil.ServerTLSConfig(cert))))
-	gen.RegisterNodeServiceServer(srv, node)
-	lis, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	go func() { _ = srv.Serve(lis) }()
-	t.Cleanup(srv.Stop)
-	c.setNode(types.Node{ID: "worker", Address: lis.Addr().String(), Status: types.NodeHealthy, TLSCert: tlsutil.CertDER(cert)})
+	node := c.secretsWorker(ev)
 	c.useFakeOpenBao(ev)
 
 	resp, err := submitWeb(c)
@@ -144,6 +166,37 @@ func TestPlacementPreparesThenMintsThenPlaces(t *testing.T) {
 	}
 	if strings.Contains(string(stored), "WRAP-TOKEN") || strings.Contains(string(stored), "ROLE-ID") {
 		t.Fatal("credential stored in cluster state")
+	}
+}
+
+func TestStackGetsOneLoginPerDeclaringService(t *testing.T) {
+	c := newCluster(t)
+	ev := &events{}
+	node := c.secretsWorker(ev)
+	c.useFakeOpenBao(ev)
+
+	resp, err := c.ctrl.SubmitStack(context.Background(), &gen.SubmitStackRequest{Spec: &gen.ComposeStackSpec{
+		Name:        "shop",
+		ComposeYaml: "services:\n  api: {image: a}\n  db: {image: b}\n  web: {image: c}\n",
+		Secrets: []*gen.ServiceSecret{
+			{Service: "db", Name: "shared", Scope: "global"}, {Service: "api", Name: "KEY"},
+		},
+	}})
+	if err != nil || !resp.Accepted {
+		t.Fatalf("submit: %v %v", resp, err)
+	}
+	want := []string{"prepare", "role shop.api", "role shop.db", "copy shop.db", "mint shop.api", "mint shop.db", "place"}
+	if !slices.Equal(ev.all(), want) {
+		t.Fatalf("order = %v, want %v", ev.all(), want)
+	}
+	if len(node.fetch.Logins) != 2 {
+		t.Fatalf("logins = %v", node.fetch.Logins)
+	}
+	for i, service := range []string{"api", "db"} {
+		l := node.fetch.Logins[i]
+		if l.Service != service || l.Identity != "shop."+service || l.WrapToken != "WRAP-shop."+service {
+			t.Errorf("login %d = %v", i, l)
+		}
 	}
 }
 
@@ -174,9 +227,9 @@ func TestSubmitRefusesUndeliverableSecrets(t *testing.T) {
 		t.Errorf("unconfigured: %v", err)
 	}
 	_, err = c.ctrl.SubmitStack(context.Background(), &gen.SubmitStackRequest{Spec: &gen.ComposeStackSpec{
-		Name: "shop", ComposeYaml: "services: {}", Secrets: []*gen.ServiceSecret{{Service: "api", Name: "A"}}}})
-	if status.Code(err) != codes.Unimplemented {
-		t.Errorf("stack: %v", err)
+		Name: "shop", ComposeYaml: "services: {web: {image: nginx}}", Secrets: []*gen.ServiceSecret{{Service: "api", Name: "A"}}}})
+	if status.Code(err) != codes.InvalidArgument {
+		t.Errorf("unknown service: %v", err)
 	}
 	_, err = c.ctrl.SubmitContainer(context.Background(), &gen.SubmitContainerRequest{Spec: &gen.ContainerSpec{
 		Name: "Web", Image: "nginx", Secrets: []*gen.ServiceSecret{{Name: "A"}}}})

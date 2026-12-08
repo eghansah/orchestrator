@@ -22,7 +22,7 @@ func secretsFake(t *testing.T, imageUser, secretsOnContainer string) (*Client, s
 echo "$@" >> "` + log + `"
 case "$*" in
   *"image inspect"*) echo '[{"Config":{"User":"` + imageUser + `"}}]' ;;
-  *" inspect "*)     echo '[{"Config":{"Labels":{"orchestrator.secrets":"` + secretsOnContainer + `"}},"State":{}}]' ;;
+  *" inspect "*)     echo '[{"Config":{"Labels":{"orchestrator.secrets":"` + secretsOnContainer + `","orchestrator.secrets-dir":"'"$XDG_RUNTIME_DIR"'/orchestrator/fetched/web/out"}},"State":{}}]' ;;
 esac
 `
 	bin := filepath.Join(dir, "nerdctl")

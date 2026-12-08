@@ -344,14 +344,20 @@ func (a *Agent) PrepareWorkload(ctx context.Context, req *gen.PrepareWorkloadReq
 		return nil, status.Error(codes.InvalidArgument, "workload is required")
 	}
 	wl := types.WorkloadFromProto(req.Workload)
-	if wl.Container == nil {
-		return &gen.PrepareWorkloadResponse{Reason: "workload secrets are only available for containers"}, nil
+	if wl.Container == nil && wl.Stack == nil {
+		return nil, status.Error(codes.InvalidArgument, "workload has no spec")
 	}
 	var registryCABundle string
 	if a.peer != nil {
 		registryCABundle = types.RegistryTrustBundle(a.peer.State().TrustedCAs)
 	}
-	if err := a.nc.PrepareSecrets(ctx, *wl.Container, registryCABundle); err != nil {
+	var err error
+	if wl.Container != nil {
+		err = a.nc.PrepareSecrets(ctx, *wl.Container, registryCABundle)
+	} else {
+		err = a.nc.PrepareStackSecrets(ctx, *wl.Stack, registryCABundle)
+	}
+	if err != nil {
 		return &gen.PrepareWorkloadResponse{Reason: err.Error()}, nil
 	}
 	return &gen.PrepareWorkloadResponse{Accepted: true}, nil
@@ -381,7 +387,7 @@ func (a *Agent) PlaceWorkload(ctx context.Context, req *gen.PlaceWorkloadRequest
 		if wl.Stack == nil {
 			return nil, status.Error(codes.InvalidArgument, "stack spec is required")
 		}
-		runErr = a.nc.ComposeUp(ctx, wl.ID, *wl.Stack, wl.PortAllocations, registryCABundle, wl.ResolvedSecretFiles)
+		runErr = a.nc.ComposeUpWithSecrets(ctx, wl.ID, wl.SpecHash, *wl.Stack, wl.PortAllocations, registryCABundle, wl.ResolvedSecretFiles, wl.SecretFetch)
 	default:
 		return nil, status.Error(codes.InvalidArgument, "unknown workload kind")
 	}

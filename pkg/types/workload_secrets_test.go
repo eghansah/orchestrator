@@ -74,7 +74,7 @@ func TestValidateWorkloadSecrets(t *testing.T) {
 	for name, wl := range map[string]Workload{
 		"no secrets, any name": container(ContainerSpec{Name: "My.App"}),
 		"container":            container(ContainerSpec{Name: "web", Secrets: one, SecretOwners: map[string]string{"": "1000"}}),
-		"stack":                stack(ComposeStackSpec{Name: "shop", Secrets: []ServiceSecret{{Service: "api", Name: "A"}, {Service: "db", Name: "A"}}}),
+		"stack":                stack(ComposeStackSpec{Name: "shop", ComposeYAML: "services: {api: {image: a}, db: {image: b}}", Secrets: []ServiceSecret{{Service: "api", Name: "A"}, {Service: "db", Name: "A"}}}),
 		"unrelated volume":     container(ContainerSpec{Name: "web", Secrets: one, Volumes: []VolumeMount{{Source: "/data", Target: "/data"}}}),
 	} {
 		if err := ValidateWorkloadSecrets(wl); err != nil {
@@ -95,7 +95,7 @@ func TestValidateWorkloadSecrets(t *testing.T) {
 		"named owner":           {container(ContainerSpec{Name: "web", Secrets: one, SecretOwners: map[string]string{"": "nginx"}}), "numeric"},
 		"owner, no secrets":     {container(ContainerSpec{Name: "web", SecretOwners: map[string]string{"": "1"}}), "declares no secrets"},
 		"old secret volume":     {container(ContainerSpec{Name: "web", Secrets: one, Volumes: []VolumeMount{{Type: VolumeTypeSecret, Source: "k"}}}), "clashes"},
-		"old stack mount":       {stack(ComposeStackSpec{Name: "shop", Secrets: []ServiceSecret{{Service: "api", Name: "A"}}, SecretMounts: []ComposeSecretMount{{Service: "api", SecretName: "k"}}}), "clashes"},
+		"old stack mount":       {stack(ComposeStackSpec{Name: "shop", ComposeYAML: "services: {api: {image: a}}", Secrets: []ServiceSecret{{Service: "api", Name: "A"}}, SecretMounts: []ComposeSecretMount{{Service: "api", SecretName: "k"}}}), "clashes"},
 	} {
 		if err := ValidateWorkloadSecrets(tc.wl); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want %q", name, err, tc.want)

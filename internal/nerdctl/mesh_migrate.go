@@ -442,6 +442,11 @@ func (c *Client) composeUpExisting(ctx context.Context, stackName, workloadID st
 	if err != nil {
 		return fmt.Errorf("no materialized compose file for stack %q: %w", stackName, err)
 	}
+	// `compose up` would create a missing secret directory and start the
+	// service without its secrets. Only a placement can fetch them again.
+	if err := checkComposeSecretFiles(string(data)); err != nil {
+		return err
+	}
 	if workloadID != "" {
 		if labeled := injectServiceLabel(string(data), workloadIDLabel, workloadID); labeled != string(data) {
 			if err := os.WriteFile(composeFile, []byte(labeled), 0o600); err != nil {
