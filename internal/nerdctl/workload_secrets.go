@@ -6,12 +6,12 @@ package nerdctl
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -37,7 +37,7 @@ func fetchedRoot(container string) string {
 }
 
 // PrepareSecrets does what must happen before a one-time credential is minted:
-// pull both images and check the app's user is known.
+// pull both images.
 func (c *Client) PrepareSecrets(ctx context.Context, spec types.ContainerSpec, registryCABundle string) error {
 	if c.fetcherImage == "" {
 		return errors.New("this node has no secret-fetcher image: the orchestrator was built without it, or its local registry is disabled")
@@ -45,11 +45,7 @@ func (c *Client) PrepareSecrets(ctx context.Context, spec types.ContainerSpec, r
 	if err := c.Pull(ctx, c.fetcherImage, true); err != nil {
 		return fmt.Errorf("pull secret-fetcher image: %w", err)
 	}
-	if err := c.ensureImage(ctx, spec.Image, spec.InsecureRegistry, registryCABundle); err != nil {
-		return err
-	}
-	_, _, err := c.secretOwner(ctx, spec)
-	return err
+	return c.ensureImage(ctx, spec.Image, spec.InsecureRegistry, registryCABundle)
 }
 
 func (c *Client) ensureImage(ctx context.Context, image string, insecure bool, registryCABundle string) error {
@@ -71,59 +67,17 @@ func (c *Client) ensureImage(ctx context.Context, image string, insecure bool, r
 	return nil
 }
 
-// secretOwner returns who should own the secret files: the definition's value
-// if given, otherwise the image's user.
-func (c *Client) secretOwner(ctx context.Context, spec types.ContainerSpec) (uid, gid int, err error) {
-	if owner := spec.SecretOwners[""]; owner != "" {
-		return types.ParseSecretOwner(owner)
-	}
-	return c.imageOwner(ctx, spec.Image)
-}
-
-func (c *Client) imageOwner(ctx context.Context, image string) (uid, gid int, err error) {
-	out, err := c.run(ctx, "image", "inspect", "--", image)
-	if err != nil {
-		return 0, 0, fmt.Errorf("inspect %s: %w", image, err)
-	}
-	var images []struct {
-		Config struct {
-			User string
-		}
-	}
-	if err := json.Unmarshal(out, &images); err != nil || len(images) == 0 {
-		return 0, 0, fmt.Errorf("inspect %s: unreadable output", image)
-	}
-	return userOwner("image "+image, images[0].Config.User)
-}
-
-// userOwner turns a configured user into numeric ids. Names are refused: they
-// only resolve inside the image.
-func userOwner(source, user string) (uid, gid int, err error) {
-	if user == "" || user == "root" {
-		return 0, 0, nil
-	}
-	uid, gid, err = types.ParseSecretOwner(user)
-	if err != nil {
-		return 0, 0, fmt.Errorf("%s runs as %q; give the secret file owner as a numeric uid[:gid]", source, user)
-	}
-	return uid, gid, nil
-}
-
 // fetchSecrets runs the fetcher for one container and returns the directory to
 // mount at /run/secrets.
 func (c *Client) fetchSecrets(ctx context.Context, workloadID string, spec types.ContainerSpec, fetch *types.SecretFetch) (string, error) {
 	if fetch == nil || len(fetch.Logins) != 1 {
 		return "", errors.New("container declares secrets but the placement carried no login for them")
 	}
-	uid, gid, err := c.secretOwner(ctx, spec)
-	if err != nil {
-		return "", err
-	}
-	return c.runFetcher(ctx, "orch-fetch-"+workloadID, fetchedRoot(spec.Name), fetch, fetch.Logins[0], uid, gid)
+	return c.runFetcher(ctx, "orch-fetch-"+workloadID, fetchedRoot(spec.Name), fetch, fetch.Logins[0], spec.SecretOwners[""])
 }
 
 // runFetcher fills root/out with one service's secrets, replacing root.
-func (c *Client) runFetcher(ctx context.Context, name, root string, fetch *types.SecretFetch, login types.SecretLogin, uid, gid int) (outDir string, err error) {
+func (c *Client) runFetcher(ctx context.Context, name, root string, fetch *types.SecretFetch, login types.SecretLogin, owner string) (outDir string, err error) {
 	if c.fetcherImage == "" {
 		return "", errors.New("this node has no secret-fetcher image")
 	}
@@ -132,6 +86,14 @@ func (c *Client) runFetcher(ctx context.Context, name, root string, fetch *types
 	}
 	if err := verifyTmpfs(root); err != nil {
 		return "", err
+	}
+	args := fetcherArgs(name, c.fetcherImage, filepath.Join(root, "creds"), filepath.Join(root, "out"), fetch, login)
+	if owner != "" {
+		uid, gid, err := types.ParseSecretOwner(owner)
+		if err != nil {
+			return "", err
+		}
+		args = append(args, "-uid", strconv.Itoa(uid), "-gid", strconv.Itoa(gid))
 	}
 	outDir, credsDir := filepath.Join(root, "out"), filepath.Join(root, "creds")
 	defer func() {
@@ -152,7 +114,7 @@ func (c *Client) runFetcher(ctx context.Context, name, root string, fetch *types
 	}
 
 	_, _ = c.run(ctx, "rm", "-f", "--", name) // left over from an interrupted start
-	if _, err := c.run(ctx, fetcherArgs(name, c.fetcherImage, credsDir, outDir, fetch, login, uid, gid)...); err != nil {
+	if _, err := c.run(ctx, args...); err != nil {
 		return "", fmt.Errorf("fetch secrets for %s: %w", login.Identity, err)
 	}
 	return outDir, nil
@@ -160,7 +122,7 @@ func (c *Client) runFetcher(ctx context.Context, name, root string, fetch *types
 
 // fetcherArgs builds the fetcher's `nerdctl run`. Credentials travel only in
 // files: arguments and environment are visible to `nerdctl inspect`.
-func fetcherArgs(name, image, credsDir, outDir string, fetch *types.SecretFetch, login types.SecretLogin, uid, gid int) []string {
+func fetcherArgs(name, image, credsDir, outDir string, fetch *types.SecretFetch, login types.SecretLogin) []string {
 	return []string{
 		"run", "--rm", "--name", name, "--pull", "never",
 		"--user", "0:0", "--read-only",
@@ -175,9 +137,23 @@ func fetcherArgs(name, image, credsDir, outDir string, fetch *types.SecretFetch,
 		"-kv-mount", fetch.KVMount,
 		"-service", login.Identity,
 		"-require", strings.Join(login.Require, ","),
-		"-uid", strconv.Itoa(uid),
-		"-gid", strconv.Itoa(gid),
 	}
+}
+
+// secretVolumes returns the bind mounts that expose a fetched directory. The
+// whole directory goes to /run/secrets when any secret uses the default path;
+// a secret with a target gets just its own file there.
+func secretVolumes(dir string, secrets []types.ServiceSecret) []string {
+	var out []string
+	if slices.ContainsFunc(secrets, func(s types.ServiceSecret) bool { return s.Target == "" }) {
+		out = append(out, dir+":/run/secrets:ro")
+	}
+	for _, s := range secrets {
+		if s.Target != "" {
+			out = append(out, filepath.Join(dir, s.Name)+":"+s.Target+":ro")
+		}
+	}
+	return out
 }
 
 func secretNames(secrets []types.ServiceSecret) string {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -29,12 +30,24 @@ const (
 	SecretScopeGlobal   SecretScope = "global"   // created on the Secrets page and shared
 )
 
-// ServiceSecret declares that a service gets the file /run/secrets/<Name>.
-// Only the name is stored; the value lives in OpenBao.
+// ServiceSecret declares that a service gets the file /run/secrets/<Name>, or
+// the file at Target when set. Only the name is stored; the value lives in
+// OpenBao. Name is the file name the service sees; a global secret stored under
+// another name gives that name in Global.
 type ServiceSecret struct {
 	Service string      `yaml:"service,omitempty" json:",omitempty"` // compose service; empty for a single container
 	Name    string      `yaml:"name"`
 	Scope   SecretScope `yaml:"scope,omitempty" json:",omitempty"`
+	Target  string      `yaml:"target,omitempty" json:",omitempty"` // absolute container path; empty means /run/secrets/<Name>
+	Global  string      `yaml:"global,omitempty" json:",omitempty"` // global secret copied as Name; empty means Name
+}
+
+// GlobalName is the global secret that a global-scope declaration reads.
+func (s ServiceSecret) GlobalName() string {
+	if s.Global != "" {
+		return s.Global
+	}
+	return s.Name
 }
 
 // EffectiveScope returns the scope with "" resolved to the default.
@@ -110,6 +123,12 @@ func ValidateWorkloadSecrets(w Workload) error {
 		if scope := s.EffectiveScope(); scope != SecretScopeWorkload && scope != SecretScopeGlobal {
 			return fmt.Errorf("secret %q: unknown scope %q; valid: workload|global", s.Name, scope)
 		}
+		if s.Global != "" && s.EffectiveScope() != SecretScopeGlobal {
+			return fmt.Errorf("secret %q: only a global secret can be given another file name", s.Name)
+		}
+		if err := checkSecretTarget(s); err != nil {
+			return err
+		}
 		if _, err := w.SecretIdentity(s.Service); err != nil {
 			return err
 		}
@@ -134,6 +153,21 @@ func ValidateWorkloadSecrets(w Workload) error {
 		}
 	}
 	return checkLegacySecretMounts(w, services)
+}
+
+// checkSecretTarget validates a custom target path. A target under /run/secrets
+// is refused: that is where the default files go, so leave it empty instead.
+func checkSecretTarget(s ServiceSecret) error {
+	if s.Target == "" {
+		return nil
+	}
+	if !path.IsAbs(s.Target) || path.Clean(s.Target) != s.Target || strings.ContainsAny(s.Target, ":,\n") {
+		return fmt.Errorf("secret %q: target %q must be a clean absolute path, such as /etc/app/key.pem", s.Name, s.Target)
+	}
+	if s.Target == "/" || underRunSecrets(s.Target) {
+		return fmt.Errorf("secret %q: target %q is not allowed; leave it empty to use /run/secrets/%s", s.Name, s.Target, s.Name)
+	}
+	return nil
 }
 
 // checkLegacySecretMounts refuses an old-style secret mount under /run/secrets

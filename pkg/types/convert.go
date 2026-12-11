@@ -118,7 +118,7 @@ func ContainerSpecToProto(s ContainerSpec) *gen.ContainerSpec {
 func serviceSecretsToProto(in []ServiceSecret) []*gen.ServiceSecret {
 	var out []*gen.ServiceSecret
 	for _, s := range in {
-		out = append(out, &gen.ServiceSecret{Service: s.Service, Name: s.Name, Scope: string(s.Scope)})
+		out = append(out, &gen.ServiceSecret{Service: s.Service, Name: s.Name, Scope: string(s.Scope), Target: s.Target, Global: s.Global})
 	}
 	return out
 }
@@ -127,7 +127,7 @@ func serviceSecretsToProto(in []ServiceSecret) []*gen.ServiceSecret {
 func serviceSecretsFromProto(in []*gen.ServiceSecret) []ServiceSecret {
 	var out []ServiceSecret
 	for _, s := range in {
-		out = append(out, ServiceSecret{Service: s.Service, Name: s.Name, Scope: SecretScope(s.Scope)})
+		out = append(out, ServiceSecret{Service: s.Service, Name: s.Name, Scope: SecretScope(s.Scope), Target: s.Target, Global: s.Global})
 	}
 	return out
 }

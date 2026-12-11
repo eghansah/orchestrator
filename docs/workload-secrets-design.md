@@ -35,8 +35,10 @@ must be visible in OpenBao's audit log.
   Values go straight to OpenBao: never into Raft, definitions, exports or the
   spec hash. They pass through the leader only when written.
 - One service cannot declare a workload and a global secret with the same name.
-- Files are always `/run/secrets/<NAME>`, mode 0400. Custom target and mode are
-  not supported.
+- Files are `/run/secrets/<NAME>` by default, mode 0444. A declaration may give
+  an absolute `target` path instead (not under `/run/secrets`): that one file is
+  bind-mounted there. The directory is mounted at `/run/secrets` only when some
+  secret of the service uses the default path. Custom mode is not supported.
 - A definition (template) is one-to-one with its workload: same name, and
   Redeploy updates it in place. Its secrets are entered once, in the definition.
 
@@ -121,7 +123,7 @@ most 300s).
    `secret-fetcher` in its own short-lived container, as container root.
 4. The fetcher deletes the credential files, unwraps, logs in over TLS with
    only the OpenBao CA trusted, reads every key, writes
-   `/run/secrets/<NAME>` (0400, owned by the app's UID/GID), revokes its token.
+   `/run/secrets/<NAME>` (0444, or 0400 and owned by the declared UID/GID), revokes its token.
 5. The agent starts the app with that directory mounted read-only. The app never
    sees a credential.
 
@@ -141,23 +143,21 @@ is not stored. With nothing declared and nothing stored it succeeds.
   therefore leaves healthy services alone: healing a stack fetches only for
   services that are not running. A changed stack spec replaces every declaring
   service (a label carries the spec hash).
-- The file owner is the definition's value, else the compose `user:`, else the
-  image's user. With `${VAR}` or `build:`, the definition must give it.
+- The file owner, if any, is per service and comes from the definition only.
 - A declaring service may not mount anything else under `/run/secrets`,
   including compose's own `secrets:`.
 
 ### Rootless ownership
 
 The output directory stays owned by container root (the orchestrator's host
-user) with mode 0755; only the files are chowned to the app user. A directory
-owned by a subordinate UID could not be cleaned up from the host. The host-side
-parent directory stays 0700.
+user) with mode 0755. A directory owned by a subordinate UID could not be
+cleaned up from the host. The host-side parent directory stays 0700.
 
-The app UID/GID must be numeric and known before start (image config or a
-definition field); an image that only names its user is refused.
-
-The current delivery (files owned by the orchestrator user, mode 0400) is
-unreadable to a non-root app; confirmed 2026-12-08.
+Files are mode 0444, so an app reads them whatever user it runs as, including
+one its entrypoint switches to. The cost: every process in that container can
+read them. Other services cannot, as each has only its own directory mounted.
+When the definition names an owner (numeric UID[:GID], as seen inside the
+container), the files are chowned to it and are mode 0400.
 
 ### Failure and restart
 

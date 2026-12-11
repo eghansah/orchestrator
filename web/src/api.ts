@@ -138,7 +138,7 @@ export interface MutationResult {
 export type SecretScope = "workload" | "global";
 
 export interface SecretDeclarations {
-  secrets?: { service?: string; name: string; scope?: SecretScope }[];
+  secrets?: { service?: string; name: string; scope?: SecretScope; target?: string; global?: string }[];
   secret_owners?: Record<string, string>;
 }
 
