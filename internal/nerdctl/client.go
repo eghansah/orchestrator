@@ -1508,11 +1508,12 @@ func (c *Client) ComposeDown(ctx context.Context, stackName string) error {
 			}
 		}
 	}
-	// nerdctl can return from compose down while its project network is still
-	// being deleted. A new compose up using the same project name can then fail
-	// because that network still exists. Keep the teardown record and files
-	// until the network is gone, so a removal retry remains possible.
-	if err := c.waitForComposeNetworks(ctx, stackName); err != nil {
+	// A project network can outlive both paths above: the label-based cleanup
+	// removes only containers, and compose down skips networks it could not
+	// delete or that the saved file no longer declares. A later compose up of
+	// the same project can then fail, so keep the teardown record and files
+	// until the networks are gone, leaving a removal retry possible.
+	if err := c.removeComposeNetworks(ctx, stackName); err != nil {
 		return err
 	}
 	if err := os.RemoveAll(dir); err != nil {
@@ -1527,14 +1528,16 @@ func (c *Client) ComposeDown(ctx context.Context, stackName string) error {
 	return nil
 }
 
-// waitForComposeNetworks waits only for networks owned by this Compose project.
-// Shared and external networks do not carry the project's Compose label.
-func (c *Client) waitForComposeNetworks(ctx context.Context, stackName string) error {
+// removeComposeNetworks removes the networks owned by this Compose project and
+// returns once none is listed. Shared and external networks do not carry the
+// project's Compose label.
+func (c *Client) removeComposeNetworks(ctx context.Context, stackName string) error {
 	const maxWait = 30 * time.Second
 	deadline := time.NewTimer(maxWait)
 	defer deadline.Stop()
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
+	var rmErr error
 	for {
 		networks, err := c.ListNetworks(ctx)
 		if err != nil {
@@ -1559,11 +1562,14 @@ func (c *Client) waitForComposeNetworks(ctx context.Context, stackName string) e
 		if len(remaining) == 0 {
 			return nil
 		}
+		// A failure (still in use, or already being deleted) is retried on the
+		// next tick and reported only if the network never goes away.
+		_, rmErr = c.run(ctx, append([]string{"network", "rm", "--"}, remaining...)...)
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("wait for stack %q networks %v: %w", stackName, remaining, ctx.Err())
+			return fmt.Errorf("remove stack %q networks %v: %w", stackName, remaining, errors.Join(ctx.Err(), rmErr))
 		case <-deadline.C:
-			return fmt.Errorf("timed out waiting for stack %q networks %v to disappear", stackName, remaining)
+			return errors.Join(fmt.Errorf("timed out removing stack %q networks %v", stackName, remaining), rmErr)
 		case <-ticker.C:
 		}
 	}

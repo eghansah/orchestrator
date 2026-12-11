@@ -170,3 +170,31 @@ esac
 		t.Fatal("failed removal deleted files needed for retry")
 	}
 }
+
+// With no compose file there is no `compose down` to delete the networks, so
+// the fallback must remove them itself.
+func TestComposeDownWithoutComposeFileRemovesNetworks(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "nerdctl")
+	removed := filepath.Join(dir, "removed")
+	script := `#!/bin/sh
+case " $* " in
+  *" network ls "*) [ -f "` + removed + `" ] || echo '{"Name":"shop_default"}' ;;
+  *" network inspect -- shop_default "*) echo '[{"Name":"shop_default","Labels":{"com.docker.compose.project":"shop"}}]' ;;
+  *" network rm -- shop_default "*) : > "` + removed + `" ;;
+esac
+`
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	c := &Client{binary: bin, namespace: "test", dataDir: dir}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := c.ComposeDown(ctx, "shop"); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(removed) {
+		t.Fatal("project network was not removed")
+	}
+}
