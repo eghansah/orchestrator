@@ -177,6 +177,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/workloads/run", a(s.handleRun))
 	mux.Handle("POST /api/workloads/stack", a(s.handleStack))
 	mux.Handle("POST /api/workloads/{id}/remove", a(s.handleRemove))
+	mux.Handle("POST /api/workloads/{id}/save-definition", a(s.handleSaveDefinition))
 	mux.Handle("POST /api/nodes/{id}/drain", a(s.handleDrain))
 	mux.Handle("GET /api/ingress", a(s.handleListIngress))
 	mux.Handle("POST /api/ingress", a(s.handleCreateIngress))
@@ -212,6 +213,12 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/registries", a(s.handleCreateRegistry))
 	mux.Handle("POST /api/registries/{id}/update", a(s.handleUpdateRegistry))
 	mux.Handle("POST /api/registries/{id}/delete", a(s.handleDeleteRegistry))
+	mux.Handle("GET /api/workload-secrets/{workload}", a(s.handleListWorkloadSecrets))
+	mux.Handle("POST /api/workload-secrets/set", a(s.handleSetWorkloadSecret))
+	mux.Handle("POST /api/workload-secrets/delete", a(s.handleDeleteWorkloadSecret))
+	mux.Handle("GET /api/deleted", a(s.handleListDeleted))
+	mux.Handle("POST /api/deleted/{name}/restore", a(s.handleRestoreDeleted))
+	mux.Handle("POST /api/deleted/{name}/delete", a(s.handleDeleteDeleted))
 	mux.Handle("GET /api/templates", a(s.handleListTemplates))
 	mux.Handle("POST /api/templates", a(s.handleCreateTemplate))
 	mux.Handle("POST /api/templates/{id}/update", a(s.handleUpdateTemplate))
@@ -659,6 +666,7 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		SecretRefs    map[string]string `json:"secret_refs,omitempty"`
 		RestartPolicy string            `json:"restart_policy,omitempty"`
 		Relocatable   bool              `json:"relocatable,omitempty"`
+		secretDeclJSON
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -691,6 +699,8 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 			SecretRefs:    req.SecretRefs,
 			RestartPolicy: req.RestartPolicy,
 			Relocatable:   req.Relocatable,
+			Secrets:       req.protoSecrets(),
+			SecretOwners:  req.SecretOwners,
 		},
 	})
 	if err != nil {
@@ -710,6 +720,7 @@ func (s *Server) handleStack(w http.ResponseWriter, r *http.Request) {
 		SecretMounts []secretMountJSON `json:"secret_mounts,omitempty"`
 		ConfigMounts []configMountJSON `json:"config_mounts,omitempty"`
 		Relocatable  bool              `json:"relocatable,omitempty"`
+		secretDeclJSON
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -737,6 +748,8 @@ func (s *Server) handleStack(w http.ResponseWriter, r *http.Request) {
 			SecretMounts: secretMounts,
 			ConfigMounts: configMounts,
 			Relocatable:  req.Relocatable,
+			Secrets:      req.protoSecrets(),
+			SecretOwners: req.SecretOwners,
 		},
 	})
 	if err != nil {
@@ -2466,6 +2479,7 @@ type templateRequestJSON struct {
 	ConfigRefs       map[string]string `json:"config_refs,omitempty"` // env_var_name → config_name; resolved at placement
 	SecretMounts     []secretMountJSON `json:"secret_mounts,omitempty"`
 	ConfigMounts     []configMountJSON `json:"config_mounts,omitempty"`
+	secretDeclJSON
 }
 
 // volumeJSON mirrors types.VolumeMount. Type "secret" mounts a secret as a
@@ -2511,6 +2525,7 @@ type templateJSON struct {
 	SecretMounts     []secretMountJSON `json:"secret_mounts,omitempty"`
 	ConfigMounts     []configMountJSON `json:"config_mounts,omitempty"`
 	CreatedAt        int64             `json:"created_at"`
+	secretDeclJSON
 }
 
 func templateToJSON(t types.WorkloadTemplate) templateJSON {
@@ -2528,6 +2543,7 @@ func templateToJSON(t types.WorkloadTemplate) templateJSON {
 		out.Relocatable = t.Stack.Relocatable
 		out.SecretRefs = t.Stack.SecretRefs
 		out.ConfigRefs = t.Stack.ConfigRefs
+		out.secretDeclJSON = secretDecls(t.Stack.Secrets, t.Stack.SecretOwners)
 		for _, m := range t.Stack.SecretMounts {
 			out.SecretMounts = append(out.SecretMounts, secretMountJSON{
 				Service:    m.Service,
@@ -2548,6 +2564,7 @@ func templateToJSON(t types.WorkloadTemplate) templateJSON {
 		out.Relocatable = t.Container.Relocatable
 		out.SecretRefs = t.Container.SecretRefs
 		out.ConfigRefs = t.Container.ConfigRefs
+		out.secretDeclJSON = secretDecls(t.Container.Secrets, t.Container.SecretOwners)
 		for _, v := range t.Container.Volumes {
 			out.Volumes = append(out.Volumes, volumeJSON{
 				Source:   v.Source,
@@ -2582,6 +2599,8 @@ func templateFromRequest(req templateRequestJSON) (types.WorkloadTemplate, error
 			Relocatable:      req.Relocatable,
 			SecretRefs:       req.SecretRefs,
 			ConfigRefs:       req.ConfigRefs,
+			Secrets:          req.secrets(),
+			SecretOwners:     req.SecretOwners,
 		}
 		for _, m := range req.SecretMounts {
 			stack.SecretMounts = append(stack.SecretMounts, types.ComposeSecretMount{
@@ -2609,6 +2628,8 @@ func templateFromRequest(req templateRequestJSON) (types.WorkloadTemplate, error
 			Relocatable:      req.Relocatable,
 			SecretRefs:       req.SecretRefs,
 			ConfigRefs:       req.ConfigRefs,
+			Secrets:          req.secrets(),
+			SecretOwners:     req.SecretOwners,
 		}
 		if err := spec.RestartPolicy.Validate(); err != nil {
 			return t, err
@@ -2629,7 +2650,7 @@ func templateFromRequest(req templateRequestJSON) (types.WorkloadTemplate, error
 	default:
 		return t, fmt.Errorf("kind must be \"container\" or \"stack\"")
 	}
-	return t, nil
+	return t, checkTemplateSecrets(t)
 }
 
 func (s *Server) handleListTemplates(w http.ResponseWriter, _ *http.Request) {
@@ -2679,7 +2700,9 @@ func (s *Server) handleUpdateTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req templateRequestJSON
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	var sent map[string]json.RawMessage // which settings the client mentioned
+	body, err := io.ReadAll(r.Body)
+	if err != nil || json.Unmarshal(body, &req) != nil || json.Unmarshal(body, &sent) != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
@@ -2688,6 +2711,7 @@ func (s *Server) handleUpdateTemplate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	keepUnsentSettings(&t, state.Templates[id], sent)
 	t.ID = id
 	t.CreatedAt = state.Templates[id].CreatedAt
 	if err := s.peer.ApplyTemplate(t); err != nil {
@@ -2699,7 +2723,8 @@ func (s *Server) handleUpdateTemplate(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDeleteTemplate(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if err := s.peer.RemoveTemplate(id); err != nil {
+	// Moves to Deleted items; see handleDeleteDeleted for removing it for good.
+	if err := s.peer.DeleteTemplate(id, time.Now()); err != nil {
 		writeError(w, raftHTTPStatus(err), err.Error())
 		return
 	}
@@ -2748,6 +2773,7 @@ func (s *Server) handleDeployTemplate(w http.ResponseWriter, r *http.Request) {
 			}
 			if rolling {
 				updated.Phase = types.PhasePending
+				updated.Rollout++ // replace every replica, changed or not
 				if err := s.peer.ApplyWorkload(updated); err != nil {
 					writeError(w, raftHTTPStatus(err), "start rolling redeploy: "+err.Error())
 					return
@@ -2859,6 +2885,10 @@ func (s *Server) handleImportTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	t := templateFromEntry(bundle.Template, id, createdAt)
+	if err := checkTemplateSecrets(t); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if err := s.peer.ApplyTemplate(t); err != nil {
 		writeError(w, raftHTTPStatus(err), err.Error())
 		return
@@ -3514,6 +3544,9 @@ type openBaoStatusJSON struct {
 	AuthMount          string `json:"authMount,omitempty"`
 	Connected          bool   `json:"connected"`
 	Error              string `json:"error,omitempty"`
+
+	WorkloadSecretsReady bool   `json:"workloadSecretsReady"`
+	WorkloadSecretsError string `json:"workloadSecretsError,omitempty"`
 }
 
 func (s *Server) handleOpenBaoStatus(w http.ResponseWriter, r *http.Request) {
@@ -3540,6 +3573,11 @@ func (s *Server) handleOpenBaoStatus(w http.ResponseWriter, r *http.Request) {
 		out.Error = err.Error()
 	} else {
 		out.Connected = true
+		if err := s.ctrl.CheckWorkloadSecrets(r.Context()); err != nil {
+			out.WorkloadSecretsError = err.Error()
+		} else {
+			out.WorkloadSecretsReady = true
+		}
 	}
 	writeJSON(w, out)
 }
@@ -3968,6 +4006,7 @@ type importReport struct {
 	Imported map[string]int `json:"imported"`
 	Skipped  []string       `json:"skipped,omitempty"`
 	Errors   []string       `json:"errors,omitempty"`
+	Notes    []string       `json:"notes,omitempty"` // what is left for the user to do
 }
 
 func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
@@ -4132,6 +4171,7 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 			report.Skipped = append(report.Skipped, "workload "+name+" already exists")
 			continue
 		}
+		_, wasHeld := s.peer.State().DeletedItems[name]
 		if overwrite {
 			failed := false
 			for _, id := range existingIDs {
@@ -4150,6 +4190,14 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 			}
 			if failed {
 				continue
+			}
+			// Removing a workload with no definition moves its secrets to
+			// Deleted items. This is a replacement, so they stay with it.
+			if _, held := s.peer.State().DeletedItems[name]; held && !wasHeld {
+				if _, err := s.ctrl.RestoreDeletedItem(ctx, &gen.RestoreDeletedItemRequest{Name: name}); err != nil {
+					report.Errors = append(report.Errors, "workload "+name+": its secrets are in Deleted items: "+err.Error())
+					continue
+				}
 			}
 		}
 		var resp *gen.SubmitResponse
@@ -4314,6 +4362,10 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 			id, createdAt = existing.ID, existing.CreatedAt
 		}
 		t := templateFromEntry(te, id, createdAt)
+		if err := checkTemplateSecrets(t); err != nil {
+			report.Errors = append(report.Errors, "template "+te.Name+": "+err.Error())
+			continue
+		}
 		if err := s.peer.ApplyTemplate(t); err != nil {
 			report.Errors = append(report.Errors, "template "+te.Name+": "+err.Error())
 			continue
@@ -4321,6 +4373,7 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 		report.Imported["templates"]++
 	}
 
+	report.Notes = s.missingSecretValues(b)
 	return report
 }
 

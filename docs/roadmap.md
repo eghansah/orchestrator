@@ -15,7 +15,9 @@ One OpenBao AppRole and path per service, fetched into `/run/secrets` by a
 small init binary, so values no longer pass through the leader.
 
 - **Design:** [`workload-secrets-design.md`](workload-secrets-design.md)
-- **Status:** in progress; the orchestrator does not use it yet.
+- **Status:** built for containers and compose stacks (`ctl`, web console,
+  installer, export/import); not yet in a release. Remaining: retire
+  `--secret ENV=name`. Later items are in the design doc.
 
 ## 🟢 Control-plane and worker roles in one binary
 

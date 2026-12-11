@@ -64,8 +64,8 @@ func main() {
 	flag.StringVar(&c.require, "require", "", "comma-separated secret names that must exist")
 	flag.StringVar(&c.credsDir, "creds", "/run/fetcher", "directory holding the credential files")
 	flag.StringVar(&c.outDir, "out", "/run/secrets", "directory to write secrets to")
-	flag.IntVar(&c.uid, "uid", -1, "owner of the secret files")
-	flag.IntVar(&c.gid, "gid", -1, "group of the secret files")
+	flag.IntVar(&c.uid, "uid", -1, "owner of the secret files, which then get mode 0400; omit for mode 0444")
+	flag.IntVar(&c.gid, "gid", -1, "group of the secret files; required with -uid")
 	flag.DurationVar(&c.retryFor, "retry-for", 30*time.Second, "how long to wait for OpenBao to be reachable and unsealed")
 	flag.Parse()
 
@@ -161,8 +161,8 @@ func (c config) validate() error {
 		return fmt.Errorf("invalid service identity %q", c.service)
 	case !mountRe.MatchString(c.authMount) || !mountRe.MatchString(c.kvMount):
 		return errors.New("invalid mount name")
-	case c.uid < 0 || c.gid < 0:
-		return errors.New("-uid and -gid are required")
+	case (c.uid < 0) != (c.gid < 0):
+		return errors.New("-uid and -gid go together")
 	}
 	for _, name := range c.required() {
 		if !secretNameRe.MatchString(name) {
@@ -201,7 +201,8 @@ func consumeCredentials(dir string) (roleID, wrapToken string, err error) {
 	return values[0], values[1], err
 }
 
-// writeSecret creates path atomically, with mode 0400 and the given owner.
+// writeSecret creates path atomically. With an owner only that user can read
+// it (0400); without one (uid -1) any user in the container can (0444).
 func writeSecret(path, value string, uid, gid int) (err error) {
 	f, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
 	if err != nil {
@@ -216,11 +217,18 @@ func writeSecret(path, value string, uid, gid int) (err error) {
 	if _, err = f.WriteString(value); err != nil {
 		return err
 	}
-	if err = f.Chown(uid, gid); err != nil {
+	// Mode first: changing it after giving the file away would need FOWNER.
+	mode := os.FileMode(0o444)
+	if uid >= 0 {
+		mode = 0o400
+	}
+	if err = f.Chmod(mode); err != nil {
 		return err
 	}
-	if err = f.Chmod(0o400); err != nil {
-		return err
+	if uid >= 0 {
+		if err = f.Chown(uid, gid); err != nil {
+			return err
+		}
 	}
 	if err = f.Sync(); err != nil {
 		return err

@@ -21,6 +21,8 @@ message ContainerSpec {
   map<string, string> config_refs = 12; // env_var_name → config_name; resolved at placement (plaintext, no OpenBao)
   string restart_policy = 13; // always (default when empty) | on-failure | never; enforced by the reconciler
   bool   relocatable    = 14; // may move to another node despite declaring volumes
+  repeated ServiceSecret secrets = 15; // per-service secret files
+  map<string, string> secret_owners = 16; // service ("" for a container) → "uid[:gid]"
 }
 
 message ComposeStackSpec {
@@ -33,6 +35,18 @@ message ComposeStackSpec {
   map<string, string> config_refs = 7; // env_var_name → config_name; resolved at placement (plaintext, no OpenBao)
   repeated ComposeConfigMount config_mounts = 8; // per-service file-mounted configs; resolved at placement
   bool relocatable = 9; // may move to another node despite declaring volumes
+  repeated ServiceSecret secrets = 10; // per-service secret files
+  map<string, string> secret_owners = 11; // service → "uid[:gid]"
+}
+
+// ServiceSecret declares that a service gets /run/secrets/<name>, or the file
+// at target when set. The value lives in OpenBao and is never part of this message.
+message ServiceSecret {
+  string service = 1; // compose service; empty for a single container
+  string name    = 2;
+  string scope   = 3; // "" or "workload" | "global"
+  string target  = 4; // absolute path in the container; empty means /run/secrets/<name>
+  string global  = 5; // global secret delivered as <name>; empty means <name>
 }
 
 // ComposeSecretMount declares that Service should get SecretName mounted as a
@@ -187,6 +201,24 @@ message Workload {
                                       // (fixes a pre-existing gap: ComposeStackSpec.ResolvedEnv never had a proto field,
                                       // so stack env-secrets never reached the target node's ComposeUp)
   string spec_hash = 11; // types.SpecHash of the committed workload; leader→agent placement only
+  SecretFetch secret_fetch = 12; // one-time logins for declared secrets; leader→agent only, never Raft-persisted
+}
+
+// SecretFetch tells the agent how to run secret-fetcher before a start.
+message SecretFetch {
+  string address   = 1; // OpenBao https address
+  string ca_bundle = 2; // the only CA the fetcher trusts
+  string kv_mount  = 3;
+  repeated SecretLogin logins = 4;
+}
+
+// SecretLogin is one service's one-time credential. Never log or store it.
+message SecretLogin {
+  string service    = 1; // empty for a single container
+  string identity   = 2;
+  string role_id    = 3;
+  string wrap_token = 4; // response-wrapped secret_id
+  repeated string require = 5; // declared secret names
 }
 
 enum WorkloadPhase {

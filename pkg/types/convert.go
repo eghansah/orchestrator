@@ -38,6 +38,7 @@ func WorkloadToProto(w Workload) *gen.Workload {
 			IsConfig:  rf.IsConfig,
 		})
 	}
+	pw.SecretFetch = secretFetchToProto(w.SecretFetch)
 	return pw
 }
 
@@ -78,6 +79,7 @@ func WorkloadFromProto(pw *gen.Workload) Workload {
 			IsConfig:  rf.IsConfig,
 		})
 	}
+	w.SecretFetch = secretFetchFromProto(pw.SecretFetch)
 	return w
 }
 
@@ -108,7 +110,26 @@ func ContainerSpecToProto(s ContainerSpec) *gen.ContainerSpec {
 		InsecureRegistry: s.InsecureRegistry,
 		RestartPolicy:    string(s.RestartPolicy),
 		Relocatable:      s.Relocatable,
+		Secrets:          serviceSecretsToProto(s.Secrets),
+		SecretOwners:     s.SecretOwners,
 	}
+}
+
+func serviceSecretsToProto(in []ServiceSecret) []*gen.ServiceSecret {
+	var out []*gen.ServiceSecret
+	for _, s := range in {
+		out = append(out, &gen.ServiceSecret{Service: s.Service, Name: s.Name, Scope: string(s.Scope), Target: s.Target, Global: s.Global})
+	}
+	return out
+}
+
+// serviceSecretsFromProto returns nil for no entries, which SpecHash relies on.
+func serviceSecretsFromProto(in []*gen.ServiceSecret) []ServiceSecret {
+	var out []ServiceSecret
+	for _, s := range in {
+		out = append(out, ServiceSecret{Service: s.Service, Name: s.Name, Scope: SecretScope(s.Scope), Target: s.Target, Global: s.Global})
+	}
+	return out
 }
 
 func ContainerSpecFromProto(ps *gen.ContainerSpec) ContainerSpec {
@@ -135,6 +156,8 @@ func ContainerSpecFromProto(ps *gen.ContainerSpec) ContainerSpec {
 		InsecureRegistry: ps.InsecureRegistry,
 		RestartPolicy:    RestartPolicy(ps.RestartPolicy),
 		Relocatable:      ps.Relocatable,
+		Secrets:          serviceSecretsFromProto(ps.Secrets),
+		SecretOwners:     ps.SecretOwners,
 	}
 }
 
@@ -157,6 +180,8 @@ func ComposeStackSpecToProto(s ComposeStackSpec) *gen.ComposeStackSpec {
 		Relocatable:      s.Relocatable,
 		SecretMounts:     mounts,
 		ConfigMounts:     configMounts,
+		Secrets:          serviceSecretsToProto(s.Secrets),
+		SecretOwners:     s.SecretOwners,
 	}
 }
 
@@ -179,6 +204,8 @@ func ComposeStackSpecFromProto(ps *gen.ComposeStackSpec) ComposeStackSpec {
 		Relocatable:      ps.Relocatable,
 		SecretMounts:     mounts,
 		ConfigMounts:     configMounts,
+		Secrets:          serviceSecretsFromProto(ps.Secrets),
+		SecretOwners:     ps.SecretOwners,
 	}
 }
 
@@ -560,4 +587,26 @@ func ActualWorkloadStateFromProto(ps *gen.ActualWorkloadState) ActualWorkloadSta
 		Stacks:     stacks,
 		ReportedAt: time.Unix(ps.ReportedAt, 0),
 	}
+}
+
+func secretFetchToProto(f *SecretFetch) *gen.SecretFetch {
+	if f == nil {
+		return nil
+	}
+	out := &gen.SecretFetch{Address: f.Address, CaBundle: f.CABundle, KvMount: f.KVMount}
+	for _, l := range f.Logins {
+		out.Logins = append(out.Logins, &gen.SecretLogin{Service: l.Service, Identity: l.Identity, RoleId: l.RoleID, WrapToken: l.WrapToken, Require: l.Require})
+	}
+	return out
+}
+
+func secretFetchFromProto(f *gen.SecretFetch) *SecretFetch {
+	if f == nil {
+		return nil
+	}
+	out := &SecretFetch{Address: f.Address, CABundle: f.CaBundle, KVMount: f.KvMount}
+	for _, l := range f.Logins {
+		out.Logins = append(out.Logins, SecretLogin{Service: l.Service, Identity: l.Identity, RoleID: l.RoleId, WrapToken: l.WrapToken, Require: l.Require})
+	}
+	return out
 }

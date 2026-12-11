@@ -237,3 +237,13 @@ func TestValidate(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteSecretWithoutOwnerIsReadableByAll(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "K")
+	must(t, writeSecret(path, "v", -1, -1))
+	info, err := os.Stat(path)
+	must(t, err)
+	if info.Mode().Perm() != 0o444 {
+		t.Fatalf("mode = %v", info.Mode())
+	}
+}

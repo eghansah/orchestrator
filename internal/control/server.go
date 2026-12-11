@@ -60,6 +60,14 @@ type Server struct {
 	// dependency). RunCronJobNow uses it to claim+execute outside the
 	// regular schedule.
 	cronScheduler *CronScheduler
+
+	// secretsReady replaces OpenBaoConfig.WorkloadSecretsReady in tests,
+	// whose OpenBao stand-in listens on loopback.
+	secretsReady func(types.OpenBaoConfig, string) error
+
+	// lifetimeMu keeps purging, restoring and writing secrets apart.
+	lifetimeMu    sync.Mutex
+	purgeWarnedAt time.Time
 }
 
 // SetCronScheduler wires up the running CronScheduler so RunCronJobNow can
@@ -179,6 +187,9 @@ func (s *Server) SubmitStack(ctx context.Context, req *gen.SubmitStackRequest) (
 
 // scheduleAndPlace picks a node, commits to Raft, then calls PlaceWorkload on the agent.
 func (s *Server) scheduleAndPlace(ctx context.Context, wl types.Workload) (*gen.SubmitResponse, error) {
+	if err := s.checkSubmittedSecrets(wl); err != nil {
+		return nil, err
+	}
 	s.submitMu.Lock()
 	if err := meshidx.NameConflict(s.peer.State(), wl); err != nil {
 		s.submitMu.Unlock()
@@ -543,6 +554,12 @@ func (s *Server) removeWorkloads(ctx context.Context, targets []types.Workload) 
 		if i == 0 && firstErr != nil {
 			break // keep the parent while any child remains
 		}
+		if err := s.keepRemovedSecrets(ctx, t); err != nil {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("keep secrets of %s: %w", t.ID, err)
+			}
+			continue // the record stays, so this is retried
+		}
 		if err := s.peer.RemoveWorkload(t.ID); err != nil && firstErr == nil {
 			firstErr = fmt.Errorf("remove %s from raft: %w", t.ID, err)
 		}
@@ -673,7 +690,15 @@ func (s *Server) placeOnNode(ctx context.Context, addr string, certDER []byte, w
 		return fmt.Errorf("dial %s: %w", addr, err)
 	}
 	defer conn.Close()
-	resp, err := gen.NewNodeServiceClient(conn).PlaceWorkload(ctx, &gen.PlaceWorkloadRequest{
+	node := gen.NewNodeServiceClient(conn)
+	// Every placement path comes through here, so declared secrets are
+	// prepared here and nowhere else.
+	if hasServiceSecrets(wl) {
+		if wl.SecretFetch, err = s.prepareSecrets(ctx, node, wl); err != nil {
+			return fmt.Errorf("workload secrets: %w", err)
+		}
+	}
+	resp, err := node.PlaceWorkload(ctx, &gen.PlaceWorkloadRequest{
 		Workload: types.WorkloadToProto(wl),
 	})
 	if err != nil {

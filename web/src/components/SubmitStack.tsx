@@ -8,8 +8,9 @@ import Input from "@cloudscape-design/components/input";
 import Modal from "@cloudscape-design/components/modal";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import Textarea from "@cloudscape-design/components/textarea";
+import WorkloadSecrets, { emptySecretForm, missingValue, saveSecretValues, toDeclarations } from "./WorkloadSecrets";
 import { api } from "../api";
-import { ConfigMountEntry, MountEntry, RefEntry, configMountsToEntries, entriesToConfigMounts, entriesToMounts, entriesToRefs, validateConfigMountEntries, validateMountEntries } from "../workloadRefs";
+import { ConfigMountEntry, RefEntry, entriesToConfigMounts, entriesToRefs, validateConfigMountEntries } from "../workloadRefs";
 
 // Returns true if the YAML contains port bindings that expose on all interfaces
 // (i.e. missing the 127.0.0.1: prefix), e.g. "8080:80" or "0.0.0.0:8080:80",
@@ -35,7 +36,6 @@ interface Props {
   visible: boolean;
   onDismiss: () => void;
   onSuccess: (workloadId: string) => void;
-  onError: (msg: string) => void;
 }
 
 const PLACEHOLDER_YAML = `services:
@@ -47,53 +47,59 @@ const PLACEHOLDER_YAML = `services:
 
 const empty = { name: "", compose_yaml: "" };
 
-export default function SubmitStack({ visible, onDismiss, onSuccess, onError }: Props) {
+export default function SubmitStack({ visible, onDismiss, onSuccess }: Props) {
+  // Errors must show inside the open form, not on the page behind it.
+  const [error, setError] = useState<string | null>(null);
   const [fields, setFields] = useState(empty);
   const [secretRefRows, setSecretRefRows] = useState<RefEntry[]>([]);
   const [configRefRows, setConfigRefRows] = useState<RefEntry[]>([]);
-  const [secretMountRows, setSecretMountRows] = useState<MountEntry[]>([]);
   const [configMountRows, setConfigMountRows] = useState<ConfigMountEntry[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [secrets, setSecrets] = useState(emptySecretForm());
 
   function set(key: keyof typeof empty) {
     return (value: string) => setFields((f) => ({ ...f, [key]: value }));
   }
 
   function reset() {
+    setError(null);
     setFields(empty);
+    setSecrets(emptySecretForm());
     setSecretRefRows([]);
     setConfigRefRows([]);
-    setSecretMountRows([]);
     setConfigMountRows([]);
   }
 
   async function handleSubmit() {
     if (!fields.name || !fields.compose_yaml.trim()) {
-      onError("Name and Compose YAML are required");
+      setError("Name and Compose YAML are required");
       return;
     }
-    const mountErr = validateMountEntries(secretMountRows);
-    if (mountErr) { onError(mountErr); return; }
     const configMountErr = validateConfigMountEntries(configMountRows);
-    if (configMountErr) { onError(configMountErr); return; }
+    if (configMountErr) { setError(configMountErr); return; }
     setSubmitting(true);
+    setError(null);
     try {
+      // Values must be in place before the workload is placed.
+      const missing = await missingValue(fields.name.trim(), secrets, true);
+      if (missing) { setError(`Secret "${missing}" needs a value`); return; }
+      await saveSecretValues(fields.name.trim(), secrets, true);
       const res = await api.submitStack({
         name: fields.name.trim(),
         compose_yaml: fields.compose_yaml,
         secret_refs: entriesToRefs(secretRefRows),
         config_refs: entriesToRefs(configRefRows),
-        secret_mounts: entriesToMounts(secretMountRows),
         config_mounts: entriesToConfigMounts(configMountRows),
+        ...toDeclarations(secrets, true),
       });
       if (!res.accepted) {
-        onError(`Rejected: ${res.reason}`);
+        setError(`Rejected: ${res.reason}`);
       } else {
         reset();
         onSuccess(res.workload_id ?? "");
       }
     } catch (e) {
-      onError(String(e));
+      setError(String(e));
     } finally {
       setSubmitting(false);
     }
@@ -132,7 +138,7 @@ export default function SubmitStack({ visible, onDismiss, onSuccess, onError }: 
             />
           </FormField>
           <FormField
-            label="Secret refs"
+            label="Secret env vars"
             description="Inject a secret as an env var: ENV_VAR → secret name (resolved from OpenBao at deploy time)"
           >
             <SpaceBetween size="xs">
@@ -181,41 +187,6 @@ export default function SubmitStack({ visible, onDismiss, onSuccess, onError }: 
               </Button>
             </SpaceBetween>
           </FormField>
-          <FormField
-            label="Secret mounts"
-            description="Mount a secret as a file: service → secret name → target path (default /run/secrets/<secret name>), resolved onto a tmpfs-backed staging dir at deploy time. Service is the service name as it appears under services: in the Compose YAML above (e.g. web) — the container the secret file gets mounted into."
-          >
-            <SpaceBetween size="xs">
-              {secretMountRows.map((row, i) => (
-                <SpaceBetween key={i} direction="horizontal" size="xs">
-                  <Input
-                    value={row.service}
-                    onChange={(e) => setSecretMountRows((rows) => rows.map((r, j) => (j === i ? { ...r, service: e.detail.value } : r)))}
-                    placeholder="service name, e.g. web"
-                  />
-                  <Input
-                    value={row.secretName}
-                    onChange={(e) => setSecretMountRows((rows) => rows.map((r, j) => (j === i ? { ...r, secretName: e.detail.value } : r)))}
-                    placeholder="secret_name"
-                  />
-                  <Input
-                    value={row.target}
-                    onChange={(e) => setSecretMountRows((rows) => rows.map((r, j) => (j === i ? { ...r, target: e.detail.value } : r)))}
-                    placeholder="/run/secrets/secret_name"
-                  />
-                  <Input
-                    value={row.mode}
-                    onChange={(e) => setSecretMountRows((rows) => rows.map((r, j) => (j === i ? { ...r, mode: e.detail.value } : r)))}
-                    placeholder="0400"
-                  />
-                  <Button iconName="close" variant="icon" onClick={() => setSecretMountRows((rows) => rows.filter((_, j) => j !== i))} />
-                </SpaceBetween>
-              ))}
-              <Button iconName="add-plus" onClick={() => setSecretMountRows((rows) => [...rows, { service: "", secretName: "", target: "", mode: "" }])}>
-                Add secret mount
-              </Button>
-            </SpaceBetween>
-          </FormField>
           <FormField label="Config file mounts" description="Mount a shared config value as a read-only file inside a Compose service. Defaults to /run/configs/<config name>; mode defaults to 0400.">
             <SpaceBetween size="xs">
               {configMountRows.map((row, i) => (
@@ -230,6 +201,7 @@ export default function SubmitStack({ visible, onDismiss, onSuccess, onError }: 
               <Button iconName="add-plus" onClick={() => setConfigMountRows((rows) => [...rows, { service: "", configName: "", target: "", mode: "" }])}>Add config file mount</Button>
             </SpaceBetween>
           </FormField>
+          <WorkloadSecrets workload={fields.name.trim()} isStack form={secrets} onChange={setSecrets} composeYaml={fields.compose_yaml} />
           {hasDirectHostBinding(fields.compose_yaml) && (
             <Alert type="warning" header="Direct host binding detected">
               One or more containers bind ports to all network interfaces (e.g.{" "}
@@ -239,6 +211,7 @@ export default function SubmitStack({ visible, onDismiss, onSuccess, onError }: 
               external access is intentional.
             </Alert>
           )}
+          {error && <Alert type="error">{error}</Alert>}
         </SpaceBetween>
       </Form>
     </Modal>

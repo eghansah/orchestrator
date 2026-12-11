@@ -334,6 +334,35 @@ func (a *Agent) ReportState(_ context.Context, req *gen.ReportStateRequest) (*ge
 	return &gen.ReportStateResponse{}, nil
 }
 
+// SetFetcherImage sets the image that runs secret-fetcher on this node.
+func (a *Agent) SetFetcherImage(image string) { a.nc.SetFetcherImage(image) }
+
+// PrepareWorkload pulls images and checks this node can deliver a workload's
+// declared secrets, before the leader mints one-time credentials.
+func (a *Agent) PrepareWorkload(ctx context.Context, req *gen.PrepareWorkloadRequest) (*gen.PrepareWorkloadResponse, error) {
+	if req.Workload == nil {
+		return nil, status.Error(codes.InvalidArgument, "workload is required")
+	}
+	wl := types.WorkloadFromProto(req.Workload)
+	if wl.Container == nil && wl.Stack == nil {
+		return nil, status.Error(codes.InvalidArgument, "workload has no spec")
+	}
+	var registryCABundle string
+	if a.peer != nil {
+		registryCABundle = types.RegistryTrustBundle(a.peer.State().TrustedCAs)
+	}
+	var err error
+	if wl.Container != nil {
+		err = a.nc.PrepareSecrets(ctx, *wl.Container, registryCABundle)
+	} else {
+		err = a.nc.PrepareStackSecrets(ctx, *wl.Stack, registryCABundle)
+	}
+	if err != nil {
+		return &gen.PrepareWorkloadResponse{Reason: err.Error()}, nil
+	}
+	return &gen.PrepareWorkloadResponse{Accepted: true}, nil
+}
+
 func (a *Agent) PlaceWorkload(ctx context.Context, req *gen.PlaceWorkloadRequest) (*gen.PlaceWorkloadResponse, error) {
 	if req.Workload == nil {
 		return nil, status.Error(codes.InvalidArgument, "workload is required")
@@ -353,12 +382,12 @@ func (a *Agent) PlaceWorkload(ctx context.Context, req *gen.PlaceWorkloadRequest
 		if wl.Container == nil {
 			return nil, status.Error(codes.InvalidArgument, "container spec is required")
 		}
-		runErr = a.nc.RunContainer(ctx, wl.ID, wl.SpecHash, *wl.Container, wl.PortAllocations, registryCABundle, wl.ResolvedSecretFiles)
+		runErr = a.nc.RunContainerWithSecrets(ctx, wl.ID, wl.SpecHash, *wl.Container, wl.PortAllocations, registryCABundle, wl.ResolvedSecretFiles, wl.SecretFetch)
 	case types.KindStack:
 		if wl.Stack == nil {
 			return nil, status.Error(codes.InvalidArgument, "stack spec is required")
 		}
-		runErr = a.nc.ComposeUp(ctx, wl.ID, *wl.Stack, wl.PortAllocations, registryCABundle, wl.ResolvedSecretFiles)
+		runErr = a.nc.ComposeUpWithSecrets(ctx, wl.ID, wl.SpecHash, *wl.Stack, wl.PortAllocations, registryCABundle, wl.ResolvedSecretFiles, wl.SecretFetch)
 	default:
 		return nil, status.Error(codes.InvalidArgument, "unknown workload kind")
 	}
@@ -367,6 +396,7 @@ func (a *Agent) PlaceWorkload(ctx context.Context, req *gen.PlaceWorkloadRequest
 		return &gen.PlaceWorkloadResponse{Accepted: false, Reason: runErr.Error()}, nil
 	}
 
+	wl.SecretFetch = nil // spent; do not keep credentials in memory
 	a.mu.Lock()
 	a.workloads[wl.ID] = wl
 	a.mu.Unlock()

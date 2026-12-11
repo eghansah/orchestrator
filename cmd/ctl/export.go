@@ -75,6 +75,7 @@ func importCmd(webBase string, args []string) {
 		Imported map[string]int `json:"imported"`
 		Skipped  []string       `json:"skipped"`
 		Errors   []string       `json:"errors"`
+		Notes    []string       `json:"notes"`
 	}
 	if err := json.Unmarshal(respData, &report); err != nil {
 		// Print raw response if it's not the expected JSON.
@@ -92,6 +93,12 @@ func importCmd(webBase string, args []string) {
 		fmt.Println("Skipped:")
 		for _, s := range report.Skipped {
 			fmt.Println("  •", s)
+		}
+	}
+	if len(report.Notes) > 0 {
+		fmt.Println("Still to do:")
+		for _, n := range report.Notes {
+			fmt.Println("  •", n)
 		}
 	}
 	if len(report.Errors) > 0 {

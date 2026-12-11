@@ -114,6 +114,7 @@ type config struct {
 	meshrouterdImageDigest string // manifest digest of the embedded meshrouterd image
 	nettestImageTag        string // repo:tag for the nettest connectivity-probe image
 	nettestImageDigest     string // manifest digest of the embedded nettest image
+	fetcherImageTag        string // repo:tag for the secret-fetcher image
 }
 
 func parseFlags() config {
@@ -305,6 +306,13 @@ func main() {
 			cfg.nettestImageTag = nettestTag
 			cfg.nettestImageDigest = dig
 		}
+		// The secret-fetcher image delivers per-service workload secrets.
+		fetcherTag := "secret-fetcher:" + sanitizeImageTag(version)
+		if dig, err := reg.Load(localregistry.SecretFetcherTar, fetcherTag); err != nil {
+			slog.Warn("local registry: failed to load secret-fetcher image", "err", err)
+		} else if dig != "" {
+			cfg.fetcherImageTag = fetcherTag
+		}
 		regSrv := &http.Server{Addr: cfg.registryAddr, Handler: reg.Handler()}
 		go func() {
 			slog.Info("local registry listening", "addr", cfg.registryAddr, "images", reg.ImageCount())
@@ -356,6 +364,9 @@ func main() {
 	nettestImage := ""
 	if cfg.nettestImageTag != "" {
 		nettestImage = cfg.registryAddr + "/" + cfg.nettestImageTag
+	}
+	if cfg.fetcherImageTag != "" {
+		ag.SetFetcherImage(cfg.registryAddr + "/" + cfg.fetcherImageTag)
 	}
 	ctrl := control.New(peer, cfg.nodeID, cfg.grpcAddr, tlsCert, ag, cfg.dataDir, nettestImage)
 

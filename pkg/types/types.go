@@ -65,6 +65,12 @@ type ContainerSpec struct {
 	InsecureRegistry bool              `yaml:"insecure_registry,omitempty"` // pass --insecure-registry to nerdctl (plain-HTTP or self-signed registries)
 	RestartPolicy    RestartPolicy     `yaml:"restart_policy,omitempty"`    // what the reconciler does when the container exits; "" = always
 	Relocatable      bool              `yaml:"relocatable,omitempty"`       // may move to another node despite declaring volumes (see Workload.HasVolumes)
+
+	// Secrets declares per-service secret files; SecretOwners gives each
+	// service's "uid[:gid]" when the image does not (key "" for a container).
+	// Both stay out of the JSON when empty so SpecHash is unchanged.
+	Secrets      []ServiceSecret   `yaml:"secrets,omitempty" json:",omitempty"`
+	SecretOwners map[string]string `yaml:"secret_owners,omitempty" json:",omitempty"`
 }
 
 // RestartPolicy says what the reconciler does when a container exits. It is
@@ -118,6 +124,10 @@ type ComposeStackSpec struct {
 	Replicas         int                  `yaml:"replicas,omitempty"`          // desired replica count; 0 or 1 = single instance
 	InsecureRegistry bool                 `yaml:"insecure_registry,omitempty"` // pass --insecure-registry to nerdctl (plain-HTTP or self-signed registries)
 	Relocatable      bool                 `yaml:"relocatable,omitempty"`       // may move to another node despite declaring volumes (see Workload.HasVolumes)
+
+	// See ContainerSpec.Secrets.
+	Secrets      []ServiceSecret   `yaml:"secrets,omitempty" json:",omitempty"`
+	SecretOwners map[string]string `yaml:"secret_owners,omitempty" json:",omitempty"`
 }
 
 // ComposeSecretMount declares that Service should get SecretName mounted as a
@@ -215,6 +225,10 @@ type Workload struct {
 	PlacedAt        time.Time        // last successful placement; actual-state reports older than this are ignored
 	PortAllocations []PortAllocation // auto-assigned host ports (containers only)
 	GroupName       string           // non-empty on replica instances; equals the parent workload name
+	// Rollout counts redeploys of a replicated parent. Replicas carry their
+	// parent's, so a redeploy replaces them even when the spec is unchanged,
+	// picking up new secret and config values.
+	Rollout uint64
 
 	// ResolvedSecretFiles carries plaintext for Type==secret VolumeMount/
 	// ComposeSecretMount entries, populated at placement time. Present only
@@ -224,6 +238,10 @@ type Workload struct {
 	// SpecHash is SpecHash(w) of the committed workload, set by the leader
 	// on the placement payload only; never Raft-persisted.
 	SpecHash string `json:"-"`
+
+	// SecretFetch holds one-time logins for declared secrets, set on the
+	// placement payload only.
+	SecretFetch *SecretFetch `json:"-"`
 }
 
 // ReplicaCount is the desired number of instances: Replicas when above one,

@@ -22,7 +22,10 @@ func runContainerCmd(server string, args []string) {
 	replicas := fs.Int("replicas", 1, "number of instances to run across nodes")
 	restart := fs.String("restart", "always", "what to do when the container exits: `always|on-failure|never`")
 	relocatable := fs.Bool("relocatable", false, "allow moving to another node when its node is lost, even with volumes")
-	var ports, envs, volumes, labels, secrets, configs stringList
+	var ports, envs, volumes, labels, secrets, configs, workloadSecrets, globalSecrets stringList
+	fs.Var(&workloadSecrets, "workload-secret", "mount this workload's own secret at /run/secrets/`NAME` (repeatable); set it with \"ctl secret set\"")
+	fs.Var(&globalSecrets, "global-secret", "mount a global secret, as `[FILE=]NAME`, at /run/secrets/FILE (repeatable)")
+	secretOwner := fs.String("secret-owner", "", "make the secret files readable only by numeric `UID[:GID]`; default is any user in the container")
 	fs.Var(&ports, "p", "container port to expose `PORT[/PROTO]` (repeatable); host port is auto-assigned")
 	fs.Var(&envs, "e", "environment variable `KEY=VALUE` (repeatable)")
 	fs.Var(&volumes, "v", "volume `SOURCE:TARGET[:ro]` (repeatable)")
@@ -99,6 +102,8 @@ func runContainerCmd(server string, args []string) {
 			Replicas:      int32(*replicas),
 			RestartPolicy: *restart,
 			Relocatable:   *relocatable,
+			Secrets:       serviceSecrets(workloadSecrets, globalSecrets),
+			SecretOwners:  secretOwners(*secretOwner),
 		},
 	})
 	if err != nil {
@@ -116,7 +121,10 @@ func runStackCmd(server string, args []string) {
 	file := fs.String("f", "", "path to compose file (required)")
 	replicas := fs.Int("replicas", 1, "number of stack instances to run across nodes")
 	relocatable := fs.Bool("relocatable", false, "allow moving to another node when its node is lost, even with volumes")
-	var secrets, secretMounts, configs stringList
+	var secrets, secretMounts, configs, workloadSecrets, globalSecrets, owners stringList
+	fs.Var(&workloadSecrets, "workload-secret", "mount a service's own secret at /run/secrets/NAME, as `SERVICE:NAME` (repeatable); set it with \"ctl secret set\"")
+	fs.Var(&globalSecrets, "global-secret", "mount a global secret into a service, as `SERVICE:[FILE=]NAME` (repeatable)")
+	fs.Var(&owners, "secret-owner", "make a service's secret files readable only by one user, as `SERVICE=UID[:GID]` (repeatable)")
 	fs.Var(&secrets, "secret", "inject secret as env var `ENV_VAR=secret_name` (repeatable)")
 	fs.Var(&secretMounts, "secret-mount", "mount secret as a file `SERVICE:secret_name[:target[:mode]]` (repeatable)")
 	fs.Var(&configs, "config", "inject config value as env var `ENV_VAR=config_name` (repeatable)")
@@ -140,6 +148,15 @@ func runStackCmd(server string, args []string) {
 		die("read %s: %v", *file, err)
 	}
 
+	declared, err := stackSecrets(workloadSecrets, globalSecrets)
+	if err != nil {
+		die("%v", err)
+	}
+	secretOwnersByService, err := stackSecretOwners(owners)
+	if err != nil {
+		die("%v", err)
+	}
+
 	conn, client := dial(server)
 	defer conn.Close()
 	c, cancel := reqCtx()
@@ -154,6 +171,8 @@ func runStackCmd(server string, args []string) {
 			SecretMounts: parseSecretMounts(secretMounts),
 			ConfigRefs:   parseConfigRefs(configs),
 			Relocatable:  *relocatable,
+			Secrets:      declared,
+			SecretOwners: secretOwnersByService,
 		},
 	})
 	if err != nil {
@@ -301,4 +320,68 @@ func parseConfigRefs(refs []string) map[string]string {
 		}
 	}
 	return m
+}
+
+// serviceSecrets builds a container's declarations from --workload-secret and
+// --global-secret.
+func serviceSecrets(workload, global []string) []*gen.ServiceSecret {
+	var out []*gen.ServiceSecret
+	for _, name := range workload {
+		out = append(out, &gen.ServiceSecret{Name: name})
+	}
+	for _, name := range global {
+		out = append(out, globalSecret("", name))
+	}
+	return out
+}
+
+func secretOwners(owner string) map[string]string {
+	if owner == "" {
+		return nil
+	}
+	return map[string]string{"": owner}
+}
+
+// globalSecret declares a global secret from [FILE=]NAME, where FILE is the
+// file name the service sees.
+func globalSecret(service, entry string) *gen.ServiceSecret {
+	s := &gen.ServiceSecret{Service: service, Name: entry, Scope: "global"}
+	if file, name, ok := strings.Cut(entry, "="); ok && file != name {
+		s.Name, s.Global = file, name
+	}
+	return s
+}
+
+// stackSecrets builds a stack's declarations from SERVICE:NAME entries.
+func stackSecrets(workload, global []string) ([]*gen.ServiceSecret, error) {
+	var out []*gen.ServiceSecret
+	for scope, entries := range [][]string{workload, global} {
+		for _, entry := range entries {
+			service, name, ok := strings.Cut(entry, ":")
+			if !ok || service == "" || name == "" {
+				return nil, fmt.Errorf("invalid secret %q: expected SERVICE:NAME", entry)
+			}
+			s := &gen.ServiceSecret{Service: service, Name: name}
+			if scope == 1 {
+				s = globalSecret(service, name)
+			}
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+func stackSecretOwners(entries []string) (map[string]string, error) {
+	var out map[string]string
+	for _, entry := range entries {
+		service, owner, ok := strings.Cut(entry, "=")
+		if !ok || service == "" || owner == "" {
+			return nil, fmt.Errorf("invalid --secret-owner %q: expected SERVICE=UID[:GID]", entry)
+		}
+		if out == nil {
+			out = map[string]string{}
+		}
+		out[service] = owner
+	}
+	return out, nil
 }

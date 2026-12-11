@@ -13,22 +13,19 @@ import Modal from "@cloudscape-design/components/modal";
 import Select from "@cloudscape-design/components/select";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import Table from "../components/SortedTable";
+import WorkloadSecrets, { emptySecretForm, fileName, legacyMountRows, saveSecretValues, toDeclarations, toSecretForm } from "../components/WorkloadSecrets";
 import Textarea from "@cloudscape-design/components/textarea";
 import { ClusterState, CreateTemplateRequest, Volume, WorkloadTemplate, api, formatAge } from "../api";
 import {
-  MountEntry,
   ConfigMountEntry,
   RefEntry,
   SecretVolumeEntry,
-  entriesToMounts,
   entriesToConfigMounts,
   entriesToConfigVolumes,
   entriesToRefs,
   entriesToSecretVolumes,
-  mountsToEntries,
   configMountsToEntries,
   refsToEntries,
-  validateMountEntries,
   volumesToSecretEntries,
   volumesToConfigEntries,
   validateConfigMountEntries,
@@ -71,12 +68,13 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
   const [form, setForm] = useState<CreateTemplateRequest>(emptyForm());
   const [secretRefRows, setSecretRefRows] = useState<RefEntry[]>([]);
   const [configRefRows, setConfigRefRows] = useState<RefEntry[]>([]);
-  const [secretMountRows, setSecretMountRows] = useState<MountEntry[]>([]);
   const [configMountRows, setConfigMountRows] = useState<ConfigMountEntry[]>([]);
   const [containerSecretVolumeRows, setContainerSecretVolumeRows] = useState<SecretVolumeEntry[]>([]);
   const [containerConfigVolumeRows, setContainerConfigVolumeRows] = useState<SecretVolumeEntry[]>([]);
   const [otherVolumes, setOtherVolumes] = useState<Volume[]>([]); // non-secret volumes preserved from the loaded template
   const [saving, setSaving] = useState(false);
+  const [secrets, setSecrets] = useState(emptySecretForm());
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const [deleteTarget, setDeleteTarget] = useState<WorkloadTemplate | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -107,11 +105,12 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
     setForm(emptyForm());
     setSecretRefRows([]);
     setConfigRefRows([]);
-    setSecretMountRows([]);
     setConfigMountRows([]);
     setContainerSecretVolumeRows([]);
     setContainerConfigVolumeRows([]);
     setOtherVolumes([]);
+    setSecrets(emptySecretForm());
+    setSaveError(null);
     setEditTarget(null);
     setShowNew(true);
   }
@@ -126,9 +125,12 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
       image: t.image ?? "",
       insecure_registry: t.insecure_registry ?? false,
     });
+    // Old-style secret mounts are now rows of the Secrets list; saving drops the old field.
+    const declared = toSecretForm(t);
+    setSecrets({ ...declared, rows: [...declared.rows, ...legacyMountRows(t.secret_mounts).filter((m) => !declared.rows.some((r) => r.service === m.service && fileName(r) === fileName(m)))] });
+    setSaveError(null);
     setSecretRefRows(refsToEntries(t.secret_refs));
     setConfigRefRows(refsToEntries(t.config_refs));
-    setSecretMountRows(mountsToEntries(t.secret_mounts));
     setConfigMountRows(configMountsToEntries(t.config_mounts));
     setContainerSecretVolumeRows(volumesToSecretEntries(t.volumes));
     setContainerConfigVolumeRows(volumesToConfigEntries(t.volumes));
@@ -138,36 +140,42 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
   }
 
   async function handleSave() {
-    if (!form.name) { addFlash("error", "Name is required"); return; }
-    if (!Number.isInteger(form.replicas) || (form.replicas ?? 0) < 1) { addFlash("error", "Replicas must be at least 1"); return; }
+    if (!form.name) { setSaveError("Name is required"); return; }
+    if (!Number.isInteger(form.replicas) || (form.replicas ?? 0) < 1) { setSaveError("Replicas must be at least 1"); return; }
     if (isStack) {
-      const mountErr = validateMountEntries(secretMountRows);
-      if (mountErr) { addFlash("error", mountErr); return; }
       const configMountErr = validateConfigMountEntries(configMountRows);
-      if (configMountErr) { addFlash("error", configMountErr); return; }
+      if (configMountErr) { setSaveError(configMountErr); return; }
     }
     const payload: CreateTemplateRequest = {
       ...form,
       secret_refs: entriesToRefs(secretRefRows),
       config_refs: entriesToRefs(configRefRows),
-      secret_mounts: isStack ? entriesToMounts(secretMountRows) : undefined,
       config_mounts: isStack ? entriesToConfigMounts(configMountRows) : undefined,
+      ...toDeclarations(secrets, isStack),
       volumes: isStack ? undefined : entriesToConfigVolumes(containerConfigVolumeRows, entriesToSecretVolumes(containerSecretVolumeRows, otherVolumes) ?? []),
     };
     setSaving(true);
+    setSaveError(null);
     try {
+      let saved: WorkloadTemplate;
       if (editTarget) {
-        const updated = await api.updateTemplate(editTarget.id, payload);
-        setTemplates((ts) => ts.map((t) => (t.id === editTarget.id ? updated : t)));
-        addFlash("success", `Definition "${updated.name}" updated`);
+        saved = await api.updateTemplate(editTarget.id, payload);
+        setTemplates((ts) => ts.map((t) => (t.id === editTarget.id ? saved : t)));
       } else {
-        const created = await api.createTemplate(payload);
-        setTemplates((ts) => [...ts, created]);
-        addFlash("success", `Definition "${created.name}" created`);
+        saved = await api.createTemplate(payload);
+        setTemplates((ts) => [...ts, saved]);
+        setEditTarget(saved); // a retry below must update, not create again
       }
+      try {
+        await saveSecretValues(saved.name, secrets, isStack);
+      } catch (e) {
+        setSaveError(`The definition was saved, but not every secret value: ${String(e)}`);
+        return;
+      }
+      addFlash("success", `Definition "${saved.name}" ${editTarget ? "updated" : "created"}`);
       setShowNew(false);
     } catch (e) {
-      addFlash("error", String(e));
+      setSaveError(String(e));
     } finally {
       setSaving(false);
     }
@@ -179,7 +187,7 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
     try {
       await api.deleteTemplate(deleteTarget.id);
       setTemplates((ts) => ts.filter((t) => t.id !== deleteTarget.id));
-      addFlash("success", `Definition "${deleteTarget.name}" deleted`);
+      addFlash("success", `Definition "${deleteTarget.name}" moved to Deleted items`);
       setDeleteTarget(null);
     } catch (e) {
       addFlash("error", String(e));
@@ -371,7 +379,7 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
             </SpaceBetween>
           )}
           <FormField
-            label="Secret refs"
+            label="Secret env vars"
             description="Inject a secret as an env var: ENV_VAR → secret name (resolved from OpenBao at deploy time)"
           >
             <SpaceBetween size="xs">
@@ -422,41 +430,6 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
           </FormField>
           {isStack ? (
             <SpaceBetween size="m">
-            <FormField
-              label="Secret mounts"
-              description="Mount a secret as a file: service → secret name → target path (default /run/secrets/<secret name>), resolved onto a tmpfs-backed staging dir at deploy time. Service is the service name as it appears under services: in the Compose YAML above (e.g. web) — the container the secret file gets mounted into."
-            >
-              <SpaceBetween size="xs">
-                {secretMountRows.map((row, i) => (
-                  <SpaceBetween key={i} direction="horizontal" size="xs">
-                    <Input
-                      value={row.service}
-                      onChange={(e) => setSecretMountRows((rows) => rows.map((r, j) => (j === i ? { ...r, service: e.detail.value } : r)))}
-                      placeholder="service name, e.g. web"
-                    />
-                    <Input
-                      value={row.secretName}
-                      onChange={(e) => setSecretMountRows((rows) => rows.map((r, j) => (j === i ? { ...r, secretName: e.detail.value } : r)))}
-                      placeholder="secret_name"
-                    />
-                    <Input
-                      value={row.target}
-                      onChange={(e) => setSecretMountRows((rows) => rows.map((r, j) => (j === i ? { ...r, target: e.detail.value } : r)))}
-                      placeholder="/run/secrets/secret_name"
-                    />
-                    <Input
-                      value={row.mode}
-                      onChange={(e) => setSecretMountRows((rows) => rows.map((r, j) => (j === i ? { ...r, mode: e.detail.value } : r)))}
-                      placeholder="0400"
-                    />
-                    <Button iconName="close" variant="icon" onClick={() => setSecretMountRows((rows) => rows.filter((_, j) => j !== i))} />
-                  </SpaceBetween>
-                ))}
-                <Button iconName="add-plus" onClick={() => setSecretMountRows((rows) => [...rows, { service: "", secretName: "", target: "", mode: "" }])}>
-                  Add secret mount
-                </Button>
-              </SpaceBetween>
-            </FormField>
             <FormField label="Config file mounts" description="Mount a shared config value as a read-only file in a Compose service. Defaults to /run/configs/<config name>; mode defaults to 0400.">
               <SpaceBetween size="xs">
                 {configMountRows.map((row, i) => (
@@ -519,6 +492,7 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
             </FormField>
             </SpaceBetween>
           )}
+          <WorkloadSecrets workload={form.name} isStack={isStack} form={secrets} onChange={setSecrets} composeYaml={form.compose_yaml} />
           <Checkbox
             checked={form.insecure_registry ?? false}
             onChange={(e) => setForm((f) => ({ ...f, insecure_registry: e.detail.checked }))}
@@ -528,6 +502,7 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
               Allow pulling from a plain-HTTP or self-signed registry (passes --insecure-registry to nerdctl)
             </Box>
           </Checkbox>
+          {saveError && <Alert type="error">{saveError}</Alert>}
         </SpaceBetween>
       </Modal>
 
@@ -546,7 +521,10 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
         }
       >
         {deleteTarget && (
-          <Box>Delete definition <strong>{deleteTarget.name}</strong>? This cannot be undone.</Box>
+          <Box>
+            Move definition <strong>{deleteTarget.name}</strong> to Deleted items? Its name stays reserved, and
+            you can restore it from the Deleted items page.
+          </Box>
         )}
       </Modal>
     </ContentLayout>
