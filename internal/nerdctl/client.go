@@ -677,7 +677,7 @@ func (c *Client) RunContainerWithSecrets(ctx context.Context, workloadID, specHa
 		if err != nil {
 			return err
 		}
-		secretMounts = append(secretMounts, dir+":/run/secrets:ro")
+		secretMounts = append(secretMounts, secretVolumes(dir, spec.Secrets)...)
 	}
 
 	args := buildRunArgs(workloadID, spec, portAllocations, dnsIP, dnsPort, meshNet, secretMounts)
@@ -1375,7 +1375,7 @@ func (c *Client) ComposeUpWithSecrets(ctx context.Context, workloadID, specHash 
 	}
 	// Fetched before anything is started: a service that cannot get its secrets
 	// fails the whole stack.
-	composeYAML, err = c.mountStackSecrets(ctx, workloadID, specHash, spec, composeYAML, registryCABundle, fetch)
+	composeYAML, err = c.mountStackSecrets(ctx, workloadID, specHash, spec, composeYAML, fetch)
 	if err != nil {
 		return err
 	}

@@ -16,7 +16,9 @@ import (
 type serviceSecretJSON struct {
 	Service string `json:"service,omitempty"`
 	Name    string `json:"name"`
-	Scope   string `json:"scope,omitempty"` // "workload" (default) or "global"
+	Scope   string `json:"scope,omitempty"`  // "workload" (default) or "global"
+	Target  string `json:"target,omitempty"` // container path; empty means /run/secrets/<name>
+	Global  string `json:"global,omitempty"` // global secret delivered as Name; empty means Name
 }
 
 // secretDeclJSON is the secret part of a definition or submission.
@@ -28,7 +30,7 @@ type secretDeclJSON struct {
 func secretDecls(secrets []types.ServiceSecret, owners map[string]string) secretDeclJSON {
 	out := secretDeclJSON{SecretOwners: owners}
 	for _, s := range secrets {
-		out.Secrets = append(out.Secrets, serviceSecretJSON{Service: s.Service, Name: s.Name, Scope: string(s.EffectiveScope())})
+		out.Secrets = append(out.Secrets, serviceSecretJSON{Service: s.Service, Name: s.Name, Scope: string(s.EffectiveScope()), Target: s.Target, Global: s.Global})
 	}
 	return out
 }
@@ -36,7 +38,7 @@ func secretDecls(secrets []types.ServiceSecret, owners map[string]string) secret
 func (d secretDeclJSON) secrets() []types.ServiceSecret {
 	var out []types.ServiceSecret
 	for _, s := range d.Secrets {
-		out = append(out, types.ServiceSecret{Service: s.Service, Name: s.Name, Scope: types.SecretScope(s.Scope)})
+		out = append(out, types.ServiceSecret{Service: s.Service, Name: s.Name, Scope: types.SecretScope(s.Scope), Target: s.Target, Global: s.Global})
 	}
 	return out
 }
@@ -44,7 +46,7 @@ func (d secretDeclJSON) secrets() []types.ServiceSecret {
 func (d secretDeclJSON) protoSecrets() []*gen.ServiceSecret {
 	var out []*gen.ServiceSecret
 	for _, s := range d.Secrets {
-		out = append(out, &gen.ServiceSecret{Service: s.Service, Name: s.Name, Scope: s.Scope})
+		out = append(out, &gen.ServiceSecret{Service: s.Service, Name: s.Name, Scope: s.Scope, Target: s.Target, Global: s.Global})
 	}
 	return out
 }

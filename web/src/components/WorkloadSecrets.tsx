@@ -1,5 +1,9 @@
 import { useEffect, useState } from "react";
 import Alert from "@cloudscape-design/components/alert";
+import Autosuggest from "@cloudscape-design/components/autosuggest";
+import ColumnLayout from "@cloudscape-design/components/column-layout";
+import Container from "@cloudscape-design/components/container";
+import Header from "@cloudscape-design/components/header";
 import Box from "@cloudscape-design/components/box";
 import Button from "@cloudscape-design/components/button";
 import FormField from "@cloudscape-design/components/form-field";
@@ -7,13 +11,15 @@ import Input from "@cloudscape-design/components/input";
 import Select from "@cloudscape-design/components/select";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import Textarea from "@cloudscape-design/components/textarea";
-import { api, SecretDeclarations, SecretScope, StoredSecret } from "../api";
+import { api, SecretDeclarations, SecretMount, SecretScope, StoredSecret } from "../api";
 import "../pages/secrets.css";
 
 export interface SecretRow {
   service: string;
-  name: string;
+  name: string; // for a global secret, its name on the Secrets page
+  alias: string; // global only: file name the service sees; blank means name
   scope: SecretScope;
+  target: string; // container path; blank means /run/secrets/<name>
   value: string; // typed here, sent once, never read back
 }
 
@@ -24,9 +30,55 @@ export interface SecretForm {
 
 export const emptySecretForm = (): SecretForm => ({ rows: [], owners: {} });
 
+// fileName is the name of the file a row's service sees.
+export const fileName = (r: SecretRow) => (r.scope === "global" && r.alias.trim()) || r.name.trim();
+
+// composeServices lists the names under the top-level "services:" key. It only
+// feeds suggestions, so a layout it cannot read just suggests nothing.
+function composeServices(yaml: string): string[] {
+  const out: string[] = [];
+  let inside = false;
+  let indent = 0;
+  for (const line of yaml.split("\n")) {
+    if (!line.trim() || line.trim().startsWith("#")) continue;
+    const depth = line.length - line.trimStart().length;
+    if (depth === 0) {
+      inside = /^services:\s*(#.*)?$/.test(line);
+    } else if (inside) {
+      indent ||= depth;
+      const key = depth === indent && line.trim().match(/^["']?([\w.-]+)["']?\s*:/);
+      if (key) out.push(key[1]);
+    }
+  }
+  return out;
+}
+
+// legacyMountRows turns old-style stack secret mounts into rows of this form.
+export function legacyMountRows(mounts?: SecretMount[]): SecretRow[] {
+  return (mounts ?? []).map((m) => {
+    // A mount elsewhere in /run/secrets is just another file name.
+    const renamed = m.target?.match(/^\/run\/secrets\/([^/]+)$/)?.[1];
+    return {
+      service: m.service,
+      name: m.secret_name,
+      alias: renamed && renamed !== m.secret_name ? renamed : "",
+      scope: "global" as SecretScope,
+      target: m.target && !renamed ? m.target : "",
+      value: "",
+    };
+  });
+}
+
 export function toSecretForm(d: SecretDeclarations): SecretForm {
   return {
-    rows: (d.secrets ?? []).map((s) => ({ service: s.service ?? "", name: s.name, scope: s.scope ?? "workload", value: "" })),
+    rows: (d.secrets ?? []).map((s) => ({
+      service: s.service ?? "",
+      name: s.global || s.name,
+      alias: s.global ? s.name : "",
+      scope: s.scope ?? "workload",
+      target: s.target ?? "",
+      value: "",
+    })),
     owners: { ...(d.secret_owners ?? {}) },
   };
 }
@@ -34,7 +86,13 @@ export function toSecretForm(d: SecretDeclarations): SecretForm {
 // Rows without a name are ignored, like other empty rows in these forms.
 export function toDeclarations(form: SecretForm, isStack: boolean): SecretDeclarations {
   const rows = form.rows.filter((r) => r.name.trim());
-  const secrets = rows.map((r) => ({ service: isStack ? r.service.trim() : "", name: r.name.trim(), scope: r.scope }));
+  const secrets = rows.map((r) => ({
+    service: isStack ? r.service.trim() : "",
+    name: fileName(r),
+    global: fileName(r) !== r.name.trim() ? r.name.trim() : undefined,
+    scope: r.scope,
+    target: r.target.trim() || undefined,
+  }));
   const owners: Record<string, string> = {};
   for (const [service, owner] of Object.entries(form.owners)) {
     if (owner.trim() && secrets.some((s) => s.service === service)) owners[service] = owner.trim();
@@ -74,9 +132,10 @@ interface Props {
   isStack: boolean;
   form: SecretForm;
   onChange: (form: SecretForm) => void;
+  composeYaml?: string; // suggests service names
 }
 
-export default function WorkloadSecrets({ workload, isStack, form, onChange }: Props) {
+export default function WorkloadSecrets({ workload, isStack, form, onChange, composeYaml = "" }: Props) {
   const [stored, setStored] = useState<StoredSecret[]>([]);
   const [globals, setGlobals] = useState<string[]>([]);
   const [notReady, setNotReady] = useState<string | null>(null);
@@ -115,6 +174,7 @@ export default function WorkloadSecrets({ workload, isStack, form, onChange }: P
   const undeclared = stored.filter(
     (s) => !form.rows.some((r) => r.scope === "workload" && serviceOf(r) === (s.service ?? "") && r.name.trim() === s.name),
   );
+  const composeNames = isStack ? composeServices(composeYaml) : [];
   const services = [...new Set(form.rows.filter((r) => r.name.trim()).map(serviceOf))].filter((s) => !isStack || s);
 
   function setRow(i: number, change: Partial<SecretRow>) {
@@ -136,62 +196,103 @@ export default function WorkloadSecrets({ workload, isStack, form, onChange }: P
   return (
     <FormField
       label="Secrets"
-      description="Each one appears as a read-only file at /run/secrets/<name>. Values go to OpenBao and cannot be read back."
+      description="Each one appears as a read-only file, at /run/secrets/<name> unless you give a mount path. Values go to OpenBao and cannot be read back."
       stretch
     >
       <SpaceBetween size="s">
         {used && notReady && <Alert type="warning" header="Secrets cannot be delivered yet">{notReady}</Alert>}
         {form.rows.map((row, i) => (
-          <SpaceBetween key={i} size="xxs">
-            <SpaceBetween direction="horizontal" size="xs">
-              {isStack && (
-                <Input value={row.service} onChange={(e) => setRow(i, { service: e.detail.value })} placeholder="service name" ariaLabel="Service" />
-              )}
-              <Select
-                options={SCOPES}
-                selectedOption={SCOPES.find((o) => o.value === row.scope) ?? SCOPES[0]}
-                onChange={(e) => setRow(i, { scope: e.detail.selectedOption.value as SecretScope, name: "", value: "" })}
-                ariaLabel="Source"
-              />
-              {row.scope === "global" ? (
-                <Select
-                  options={globals.map((n) => ({ value: n, label: n }))}
-                  selectedOption={row.name ? { value: row.name, label: row.name } : null}
-                  onChange={(e) => setRow(i, { name: e.detail.selectedOption.value ?? "" })}
-                  placeholder="Choose a secret"
-                  empty="No global secrets yet"
-                  ariaLabel="Global secret"
-                />
-              ) : (
-                <Input value={row.name} onChange={(e) => setRow(i, { name: e.detail.value })} placeholder="NAME" ariaLabel="Secret name" />
-              )}
-              <Button iconName="close" variant="icon" ariaLabel="Remove row" onClick={() => onChange({ ...form, rows: form.rows.filter((_, j) => j !== i) })} />
-            </SpaceBetween>
-            {row.scope === "workload" && (
-              <>
-                <div className={shown ? undefined : "secret-value-masked"}>
-                  <Textarea
-                    rows={2}
-                    spellcheck={false}
-                    value={row.value}
-                    onChange={(e) => setRow(i, { value: e.detail.value })}
-                    placeholder={isStored(row) ? "A value is stored. Leave blank to keep it." : "Value"}
-                    ariaLabel="Secret value"
+          <Container
+            key={i}
+            header={
+              <Header
+                variant="h3"
+                actions={
+                  <Button iconName="remove" onClick={() => onChange({ ...form, rows: form.rows.filter((_, j) => j !== i) })}>
+                    Remove
+                  </Button>
+                }
+              >
+                {fileName(row) || "New secret"}
+              </Header>
+            }
+          >
+            <SpaceBetween size="m">
+              <ColumnLayout columns={isStack ? 3 : 2}>
+                {isStack && (
+                  <FormField label="Service" description="From the Compose file">
+                    <Autosuggest
+                      value={row.service}
+                      onChange={(e) => setRow(i, { service: e.detail.value })}
+                      options={composeNames.map((n) => ({ value: n }))}
+                      enteredTextLabel={(v) => `Use "${v}"`}
+                      empty="No services found in the Compose file"
+                      placeholder="Choose a service"
+                    />
+                  </FormField>
+                )}
+                <FormField label="Source" description="Where the value comes from">
+                  <Select
+                    options={SCOPES}
+                    selectedOption={SCOPES.find((o) => o.value === row.scope) ?? SCOPES[0]}
+                    onChange={(e) => setRow(i, { scope: e.detail.selectedOption.value as SecretScope, name: "", alias: "", value: "" })}
                   />
-                </div>
-                {isStored(row) && (
-                  <div>
+                </FormField>
+                {row.scope === "global" ? (
+                  <FormField label="Global secret" description="From the Secrets page">
+                    <Select
+                      options={globals.map((n) => ({ value: n, label: n }))}
+                      selectedOption={row.name ? { value: row.name, label: row.name } : null}
+                      onChange={(e) => setRow(i, { name: e.detail.selectedOption.value ?? "" })}
+                      placeholder="Choose a secret"
+                      empty="No global secrets yet"
+                    />
+                  </FormField>
+                ) : (
+                  <FormField label="Name" description="Also the file name">
+                    <Input value={row.name} onChange={(e) => setRow(i, { name: e.detail.value })} placeholder="DB_PASSWORD" />
+                  </FormField>
+                )}
+              </ColumnLayout>
+              <ColumnLayout columns={row.scope === "global" ? 2 : 1}>
+                {row.scope === "global" && (
+                  <FormField label={<>File name <i>- optional</i></>} description="The name your service expects, if different">
+                    <Input value={row.alias} onChange={(e) => setRow(i, { alias: e.detail.value })} placeholder={row.name || "Same as the global secret"} />
+                  </FormField>
+                )}
+                <FormField label={<>Mount path <i>- optional</i></>} description="To put the file outside /run/secrets">
+                  <Input value={row.target} onChange={(e) => setRow(i, { target: e.detail.value })} placeholder={`/run/secrets/${fileName(row) || "NAME"}`} />
+                </FormField>
+              </ColumnLayout>
+              {row.scope === "workload" && (
+                <FormField label="Value" stretch>
+                  <div className={shown ? undefined : "secret-value-masked"}>
+                    <Textarea
+                      rows={2}
+                      spellcheck={false}
+                      value={row.value}
+                      onChange={(e) => setRow(i, { value: e.detail.value })}
+                      placeholder={isStored(row) ? "A value is stored. Leave blank to keep it." : "Value"}
+                    />
+                  </div>
+                  {isStored(row) && (
                     <Button variant="inline-link" onClick={() => setDoomed({ service: serviceOf(row), name: row.name.trim() })}>
                       Delete stored value
                     </Button>
-                  </div>
-                )}
-              </>
-            )}
-          </SpaceBetween>
+                  )}
+                </FormField>
+              )}
+            </SpaceBetween>
+          </Container>
         ))}
         <SpaceBetween direction="horizontal" size="xs">
-          <Button iconName="add-plus" onClick={() => onChange({ ...form, rows: [...form.rows, { service: "", name: "", scope: "workload", value: "" }] })}>
+          <Button
+            iconName="add-plus"
+            onClick={() => {
+              const service = composeNames.length === 1 ? composeNames[0] : "";
+              onChange({ ...form, rows: [...form.rows, { service, name: "", alias: "", scope: "workload", target: "", value: "" }] });
+            }}
+          >
             Add secret
           </Button>
           {used && <Button variant="inline-link" onClick={() => setShown((v) => !v)}>{shown ? "Hide values" : "Show values"}</Button>}
@@ -200,8 +301,8 @@ export default function WorkloadSecrets({ workload, isStack, form, onChange }: P
         {services.map((service) => (
           <FormField
             key={service}
-            label={service ? `File owner for ${service}` : "File owner"}
-            constraintText="Numeric uid or uid:gid. Leave blank to use the user set by the image or Compose file; required if that user is a name."
+            label={<>{service ? `File owner for ${service}` : "File owner"} <i>- optional</i></>}
+            constraintText="Leave blank to let any user in the container read the files. Give a numeric uid or uid:gid to restrict them to that user."
           >
             <Input value={form.owners[service] ?? ""} onChange={(e) => onChange({ ...form, owners: { ...form.owners, [service]: e.detail.value } })} placeholder="1000" />
           </FormField>

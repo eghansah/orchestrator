@@ -91,7 +91,7 @@ func writeOldSecret(t *testing.T, service, name string) {
 func TestMountStackSecretsPerService(t *testing.T) {
 	tmpfsRuntimeDir(t)
 	c, log := stackFake(t, "none")
-	out, err := c.mountStackSecrets(context.Background(), "wl1", "h1", stackSpec, stackYAML, "", stackFetch)
+	out, err := c.mountStackSecrets(context.Background(), "wl1", "h1", stackSpec, stackYAML, stackFetch)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,10 +109,9 @@ func TestMountStackSecretsPerService(t *testing.T) {
 		t.Error(err)
 	}
 	ran := calls(t, log)
-	// api runs as its compose user, db as its image's.
-	for _, want := range []string{"-service shop.api -require KEY -uid 1000", "-service shop.db -require PASS -uid 0"} {
+	for _, want := range []string{"-service shop.api -require KEY", "-service shop.db -require PASS"} {
 		if !strings.Contains(ran, want) {
-			t.Errorf("missing %q in:\n%s", want, ran)
+			t.Errorf("fetcher run lacks %q", want)
 		}
 	}
 	if err := os.RemoveAll(fetchedStackRoot("shop")); err != nil {
@@ -128,7 +127,7 @@ func TestMountStackSecretsLeavesRunningServicesAlone(t *testing.T) {
 	c, log := stackFake(t, "none", "api")
 	writeOldSecret(t, "api", "KEY")
 	writeOldSecret(t, "db", "PASS")
-	if _, err := c.mountStackSecrets(context.Background(), "wl1", "h1", stackSpec, stackYAML, "", stackFetch); err != nil {
+	if _, err := c.mountStackSecrets(context.Background(), "wl1", "h1", stackSpec, stackYAML, stackFetch); err != nil {
 		t.Fatal(err)
 	}
 	if api, db := mountedSecret(t, "api", "KEY"), mountedSecret(t, "db", "PASS"); api != "old" || db != "new" {
@@ -139,7 +138,7 @@ func TestMountStackSecretsLeavesRunningServicesAlone(t *testing.T) {
 	}
 
 	// A changed stack replaces the running service's files too.
-	if _, err := c.mountStackSecrets(context.Background(), "wl1", "h2", stackSpec, stackYAML, "", stackFetch); err != nil {
+	if _, err := c.mountStackSecrets(context.Background(), "wl1", "h2", stackSpec, stackYAML, stackFetch); err != nil {
 		t.Fatal(err)
 	}
 	if got := mountedSecret(t, "api", "KEY"); got != "new" {

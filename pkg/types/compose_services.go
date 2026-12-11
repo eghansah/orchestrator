@@ -12,7 +12,6 @@ import (
 // ComposeService is what secret delivery needs to know about one service.
 type ComposeService struct {
 	Image string
-	User  string   // the service's `user:`; empty means the image's
 	Binds []string // container paths the compose file itself mounts something at
 }
 
@@ -31,9 +30,6 @@ func ComposeServices(composeYAML string) (map[string]ComposeService, error) {
 	for name, svc := range doc.Services {
 		var s ComposeService
 		s.Image, _ = svc["image"].(string)
-		if user, ok := svc["user"]; ok && user != nil {
-			s.User = fmt.Sprint(user)
-		}
 		volumes, _ := svc["volumes"].([]any)
 		for _, v := range volumes {
 			switch v := v.(type) {

@@ -13,23 +13,19 @@ import Modal from "@cloudscape-design/components/modal";
 import Select from "@cloudscape-design/components/select";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import Table from "../components/SortedTable";
-import WorkloadSecrets, { emptySecretForm, saveSecretValues, toDeclarations, toSecretForm } from "../components/WorkloadSecrets";
+import WorkloadSecrets, { emptySecretForm, fileName, legacyMountRows, saveSecretValues, toDeclarations, toSecretForm } from "../components/WorkloadSecrets";
 import Textarea from "@cloudscape-design/components/textarea";
 import { ClusterState, CreateTemplateRequest, Volume, WorkloadTemplate, api, formatAge } from "../api";
 import {
-  MountEntry,
   ConfigMountEntry,
   RefEntry,
   SecretVolumeEntry,
-  entriesToMounts,
   entriesToConfigMounts,
   entriesToConfigVolumes,
   entriesToRefs,
   entriesToSecretVolumes,
-  mountsToEntries,
   configMountsToEntries,
   refsToEntries,
-  validateMountEntries,
   volumesToSecretEntries,
   volumesToConfigEntries,
   validateConfigMountEntries,
@@ -72,7 +68,6 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
   const [form, setForm] = useState<CreateTemplateRequest>(emptyForm());
   const [secretRefRows, setSecretRefRows] = useState<RefEntry[]>([]);
   const [configRefRows, setConfigRefRows] = useState<RefEntry[]>([]);
-  const [secretMountRows, setSecretMountRows] = useState<MountEntry[]>([]);
   const [configMountRows, setConfigMountRows] = useState<ConfigMountEntry[]>([]);
   const [containerSecretVolumeRows, setContainerSecretVolumeRows] = useState<SecretVolumeEntry[]>([]);
   const [containerConfigVolumeRows, setContainerConfigVolumeRows] = useState<SecretVolumeEntry[]>([]);
@@ -110,7 +105,6 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
     setForm(emptyForm());
     setSecretRefRows([]);
     setConfigRefRows([]);
-    setSecretMountRows([]);
     setConfigMountRows([]);
     setContainerSecretVolumeRows([]);
     setContainerConfigVolumeRows([]);
@@ -131,11 +125,12 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
       image: t.image ?? "",
       insecure_registry: t.insecure_registry ?? false,
     });
-    setSecrets(toSecretForm(t));
+    // Old-style secret mounts are now rows of the Secrets list; saving drops the old field.
+    const declared = toSecretForm(t);
+    setSecrets({ ...declared, rows: [...declared.rows, ...legacyMountRows(t.secret_mounts).filter((m) => !declared.rows.some((r) => r.service === m.service && fileName(r) === fileName(m)))] });
     setSaveError(null);
     setSecretRefRows(refsToEntries(t.secret_refs));
     setConfigRefRows(refsToEntries(t.config_refs));
-    setSecretMountRows(mountsToEntries(t.secret_mounts));
     setConfigMountRows(configMountsToEntries(t.config_mounts));
     setContainerSecretVolumeRows(volumesToSecretEntries(t.volumes));
     setContainerConfigVolumeRows(volumesToConfigEntries(t.volumes));
@@ -148,8 +143,6 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
     if (!form.name) { setSaveError("Name is required"); return; }
     if (!Number.isInteger(form.replicas) || (form.replicas ?? 0) < 1) { setSaveError("Replicas must be at least 1"); return; }
     if (isStack) {
-      const mountErr = validateMountEntries(secretMountRows);
-      if (mountErr) { setSaveError(mountErr); return; }
       const configMountErr = validateConfigMountEntries(configMountRows);
       if (configMountErr) { setSaveError(configMountErr); return; }
     }
@@ -157,7 +150,6 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
       ...form,
       secret_refs: entriesToRefs(secretRefRows),
       config_refs: entriesToRefs(configRefRows),
-      secret_mounts: isStack ? entriesToMounts(secretMountRows) : undefined,
       config_mounts: isStack ? entriesToConfigMounts(configMountRows) : undefined,
       ...toDeclarations(secrets, isStack),
       volumes: isStack ? undefined : entriesToConfigVolumes(containerConfigVolumeRows, entriesToSecretVolumes(containerSecretVolumeRows, otherVolumes) ?? []),
@@ -387,7 +379,7 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
             </SpaceBetween>
           )}
           <FormField
-            label="Secret refs"
+            label="Secret env vars"
             description="Inject a secret as an env var: ENV_VAR → secret name (resolved from OpenBao at deploy time)"
           >
             <SpaceBetween size="xs">
@@ -438,41 +430,6 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
           </FormField>
           {isStack ? (
             <SpaceBetween size="m">
-            <FormField
-              label="Secret mounts"
-              description="Mount a secret as a file: service → secret name → target path (default /run/secrets/<secret name>), resolved onto a tmpfs-backed staging dir at deploy time. Service is the service name as it appears under services: in the Compose YAML above (e.g. web) — the container the secret file gets mounted into."
-            >
-              <SpaceBetween size="xs">
-                {secretMountRows.map((row, i) => (
-                  <SpaceBetween key={i} direction="horizontal" size="xs">
-                    <Input
-                      value={row.service}
-                      onChange={(e) => setSecretMountRows((rows) => rows.map((r, j) => (j === i ? { ...r, service: e.detail.value } : r)))}
-                      placeholder="service name, e.g. web"
-                    />
-                    <Input
-                      value={row.secretName}
-                      onChange={(e) => setSecretMountRows((rows) => rows.map((r, j) => (j === i ? { ...r, secretName: e.detail.value } : r)))}
-                      placeholder="secret_name"
-                    />
-                    <Input
-                      value={row.target}
-                      onChange={(e) => setSecretMountRows((rows) => rows.map((r, j) => (j === i ? { ...r, target: e.detail.value } : r)))}
-                      placeholder="/run/secrets/secret_name"
-                    />
-                    <Input
-                      value={row.mode}
-                      onChange={(e) => setSecretMountRows((rows) => rows.map((r, j) => (j === i ? { ...r, mode: e.detail.value } : r)))}
-                      placeholder="0400"
-                    />
-                    <Button iconName="close" variant="icon" onClick={() => setSecretMountRows((rows) => rows.filter((_, j) => j !== i))} />
-                  </SpaceBetween>
-                ))}
-                <Button iconName="add-plus" onClick={() => setSecretMountRows((rows) => [...rows, { service: "", secretName: "", target: "", mode: "" }])}>
-                  Add secret mount
-                </Button>
-              </SpaceBetween>
-            </FormField>
             <FormField label="Config file mounts" description="Mount a shared config value as a read-only file in a Compose service. Defaults to /run/configs/<config name>; mode defaults to 0400.">
               <SpaceBetween size="xs">
                 {configMountRows.map((row, i) => (
@@ -535,7 +492,7 @@ export default function Templates({ state, loading, error, refetch, onNavigate }
             </FormField>
             </SpaceBetween>
           )}
-          <WorkloadSecrets workload={form.name} isStack={isStack} form={secrets} onChange={setSecrets} />
+          <WorkloadSecrets workload={form.name} isStack={isStack} form={secrets} onChange={setSecrets} composeYaml={form.compose_yaml} />
           <Checkbox
             checked={form.insecure_registry ?? false}
             onChange={(e) => setForm((f) => ({ ...f, insecure_registry: e.detail.checked }))}

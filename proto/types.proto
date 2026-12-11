@@ -39,12 +39,14 @@ message ComposeStackSpec {
   map<string, string> secret_owners = 11; // service → "uid[:gid]"
 }
 
-// ServiceSecret declares that a service gets /run/secrets/<name>. The value
-// lives in OpenBao and is never part of this message.
+// ServiceSecret declares that a service gets /run/secrets/<name>, or the file
+// at target when set. The value lives in OpenBao and is never part of this message.
 message ServiceSecret {
   string service = 1; // compose service; empty for a single container
   string name    = 2;
   string scope   = 3; // "" or "workload" | "global"
+  string target  = 4; // absolute path in the container; empty means /run/secrets/<name>
+  string global  = 5; // global secret delivered as <name>; empty means <name>
 }
 
 // ComposeSecretMount declares that Service should get SecretName mounted as a

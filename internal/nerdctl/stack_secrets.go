@@ -45,43 +45,31 @@ func (c *Client) PrepareStackSecrets(ctx context.Context, spec types.ComposeStac
 		return err
 	}
 	for name := range secretsByService(spec) {
-		if _, _, err := c.serviceOwner(ctx, spec, name, services, registryCABundle); err != nil {
+		svc, ok := services[name]
+		if !ok {
+			return fmt.Errorf("secrets declared for service %q, which the compose file does not have", name)
+		}
+		// ${VAR} and build: are left to compose.
+		if svc.Image == "" || strings.Contains(svc.Image, "$") {
+			continue
+		}
+		if err := c.ensureImage(ctx, svc.Image, spec.InsecureRegistry, registryCABundle); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// serviceOwner returns who should own a service's secret files: the
-// definition's value, else the compose `user:`, else the image's user.
-func (c *Client) serviceOwner(ctx context.Context, spec types.ComposeStackSpec, name string, services map[string]types.ComposeService, registryCABundle string) (uid, gid int, err error) {
-	svc, ok := services[name]
-	if !ok {
-		return 0, 0, fmt.Errorf("secrets declared for service %q, which the compose file does not have", name)
-	}
-	if owner := spec.SecretOwners[name]; owner != "" {
-		return types.ParseSecretOwner(owner)
-	}
-	// ${VAR} is only resolved by compose itself.
-	if svc.User != "" && !strings.Contains(svc.User, "$") {
-		return userOwner("service "+name, svc.User)
-	}
-	if svc.User != "" || svc.Image == "" || strings.Contains(svc.Image, "$") {
-		return 0, 0, fmt.Errorf("service %q: cannot tell which user it runs as; give the secret file owner as a numeric uid[:gid]", name)
-	}
-	if err := c.ensureImage(ctx, svc.Image, spec.InsecureRegistry, registryCABundle); err != nil {
-		return 0, 0, err
-	}
-	return c.imageOwner(ctx, svc.Image)
-}
-
 // secretMount is one service's fetched directory and the files in it.
-type secretMount struct{ dir, names string }
+type secretMount struct {
+	dir, names string
+	volumes    []string
+}
 
 // mountStackSecrets fetches the secrets of every declaring service that is not
 // already running with them, and mounts each directory into its service. Files
 // are replaced only once every fetch has succeeded.
-func (c *Client) mountStackSecrets(ctx context.Context, workloadID, specHash string, spec types.ComposeStackSpec, composeYAML, registryCABundle string, fetch *types.SecretFetch) (string, error) {
+func (c *Client) mountStackSecrets(ctx context.Context, workloadID, specHash string, spec types.ComposeStackSpec, composeYAML string, fetch *types.SecretFetch) (string, error) {
 	declared := secretsByService(spec)
 	if len(declared) == 0 {
 		return composeYAML, nil
@@ -92,10 +80,6 @@ func (c *Client) mountStackSecrets(ctx context.Context, workloadID, specHash str
 	logins := map[string]types.SecretLogin{}
 	for _, l := range fetch.Logins {
 		logins[l.Service] = l
-	}
-	services, err := types.ComposeServices(spec.ComposeYAML)
-	if err != nil {
-		return "", err
 	}
 	running, err := c.servicesRunningSpec(ctx, spec.Name, specHash)
 	if err != nil {
@@ -114,7 +98,8 @@ func (c *Client) mountStackSecrets(ctx context.Context, workloadID, specHash str
 			return "", err // name also becomes a directory
 		}
 		serviceDir := filepath.Join(fetchedStackRoot(spec.Name), name)
-		mount := secretMount{dir: filepath.Join(serviceDir, "out"), names: secretNames(declared[name])}
+		outDir := filepath.Join(serviceDir, "out")
+		mount := secretMount{dir: outDir, names: secretNames(declared[name]), volumes: secretVolumes(outDir, declared[name])}
 		mounts[name] = mount
 		if running[name] && secretFilesPresent(mount.dir, mount.names) {
 			continue
@@ -123,12 +108,8 @@ func (c *Client) mountStackSecrets(ctx context.Context, workloadID, specHash str
 		if !ok {
 			return "", fmt.Errorf("service %q declares secrets but the placement carried no login for them", name)
 		}
-		uid, gid, err := c.serviceOwner(ctx, spec, name, services, registryCABundle)
-		if err != nil {
-			return "", err
-		}
 		fresh = append(fresh, serviceDir)
-		if _, err := c.runFetcher(ctx, "orch-fetch-"+workloadID+"-"+name, filepath.Join(serviceDir, "new"), fetch, login, uid, gid); err != nil {
+		if _, err := c.runFetcher(ctx, "orch-fetch-"+workloadID+"-"+name, filepath.Join(serviceDir, "new"), fetch, login, spec.SecretOwners[name]); err != nil {
 			return "", err
 		}
 	}
@@ -173,7 +154,7 @@ func (c *Client) servicesRunningSpec(ctx context.Context, stack, specHash string
 	return running, nil
 }
 
-// injectStackSecrets mounts each service's directory read-only at /run/secrets.
+// injectStackSecrets mounts each service's secrets read-only, see secretVolumes.
 // Unlike the other compose rewrites it fails rather than leave the file as it
 // was: a service must not start without its secrets.
 func injectStackSecrets(input, specHash string, mounts map[string]secretMount) (string, error) {
@@ -187,7 +168,11 @@ func injectStackSecrets(input, specHash string, mounts map[string]secretMount) (
 		if !ok {
 			return "", fmt.Errorf("add secret mounts: no service %q", name)
 		}
-		svc["volumes"] = append(svcVolumeEntries(svc), mount.dir+":/run/secrets:ro")
+		vols := svcVolumeEntries(svc)
+		for _, v := range mount.volumes {
+			vols = append(vols, v)
+		}
+		svc["volumes"] = vols
 		// The spec hash makes compose replace the container when the stack
 		// changes, so it picks up what was just fetched.
 		labels := map[string]string{secretsLabel: mount.names, secretsDirLabel: mount.dir, secretsSpecLabel: specHash}

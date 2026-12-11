@@ -51,26 +51,20 @@ func tmpfsRuntimeDir(t *testing.T) {
 var testFetch = &types.SecretFetch{Address: "https://bao:8200", CABundle: "CA", KVMount: "secret",
 	Logins: []types.SecretLogin{{Identity: "web", RoleID: "ROLE-ID", WrapToken: "WRAP-TOKEN", Require: []string{"A", "B"}}}}
 
-func TestSecretOwner(t *testing.T) {
-	for _, tc := range []struct {
-		imageUser, declared string
-		uid, gid            int
-		wantErr             bool
-	}{
-		{imageUser: ""},
-		{imageUser: "root"},
-		{imageUser: "101:102", uid: 101, gid: 102},
-		{imageUser: "nginx", wantErr: true},
-		{imageUser: "nginx", declared: "101", uid: 101, gid: 101},
-	} {
-		c, _ := secretsFake(t, tc.imageUser, "")
-		spec := types.ContainerSpec{Image: "img"}
-		if tc.declared != "" {
-			spec.SecretOwners = map[string]string{"": tc.declared}
+func TestFetcherOwnerOnlyWhenGiven(t *testing.T) {
+	for _, tc := range []struct{ owner, want string }{{"", ""}, {"101", "-uid 101 -gid 101"}} {
+		tmpfsRuntimeDir(t)
+		c, log := secretsFake(t, "nginx", "")
+		spec := types.ContainerSpec{Name: "web", Image: "img"}
+		if tc.owner != "" {
+			spec.SecretOwners = map[string]string{"": tc.owner}
 		}
-		uid, gid, err := c.secretOwner(context.Background(), spec)
-		if (err != nil) != tc.wantErr || uid != tc.uid || gid != tc.gid {
-			t.Errorf("%+v: got %d:%d %v", tc, uid, gid, err)
+		if _, err := c.fetchSecrets(context.Background(), "wl1", spec, testFetch); err != nil {
+			t.Fatal(err)
+		}
+		ran := calls(t, log)
+		if tc.want == "" && strings.Contains(ran, "-uid") || !strings.Contains(ran, tc.want) {
+			t.Errorf("owner %q: fetcher run:\n%s", tc.owner, ran)
 		}
 	}
 }
@@ -88,7 +82,7 @@ func TestFetchSecretsKeepsCredentialsOutOfArguments(t *testing.T) {
 			t.Errorf("%s appears in a command line", secret)
 		}
 	}
-	for _, want := range []string{"--cap-drop ALL --cap-add CHOWN", "--read-only", "-service web -require A,B -uid 1000 -gid 1000"} {
+	for _, want := range []string{"--cap-drop ALL --cap-add CHOWN", "--read-only", "-service web -require A,B"} {
 		if !strings.Contains(ran, want) {
 			t.Errorf("fetcher run lacks %q:\n%s", want, ran)
 		}

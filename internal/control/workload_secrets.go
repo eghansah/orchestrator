@@ -124,12 +124,12 @@ func (s *Server) prepareSecrets(ctx context.Context, node gen.NodeServiceClient,
 			if sec.EffectiveScope() != types.SecretScopeGlobal {
 				continue
 			}
-			path, ok := globals[sec.Name]
+			path, ok := globals[sec.GlobalName()]
 			if !ok {
-				return nil, fmt.Errorf("global secret %q not found", sec.Name)
+				return nil, fmt.Errorf("global secret %q not found", sec.GlobalName())
 			}
 			if err := bao.CopyGlobalSecret(ctx, path, identity, sec.Name); err != nil {
-				return nil, fmt.Errorf("copy global secret %q: %w", sec.Name, err)
+				return nil, fmt.Errorf("copy global secret %q: %w", sec.GlobalName(), err)
 			}
 		}
 		logins = append(logins, login)
