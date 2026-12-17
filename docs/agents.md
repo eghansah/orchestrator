@@ -46,6 +46,11 @@ first. Errors in the flags themselves are reported as plain text.
 failed. `ctl wait ID` does the same for an existing workload. `--timeout` defaults
 to 5 minutes. "Running" means the containers started; there is no health check.
 
+## Apps
+
+`ctl app list` and `ctl app releases NAME` show deployed apps and their release
+history. Nothing creates them yet; `ctl deploy` is still to come.
+
 ## MCP
 
 `ctl mcp` serves the cluster over the Model Context Protocol on stdio. For
@@ -67,7 +72,7 @@ Run `ctl --server node1:7946 login` first so that `ctl` can verify the server.
 
 | Tool | Available |
 |---|---|
-| `cluster_status`, `list_services`, `list_ingress`, `list_config`, `list_cron_jobs`, `wait_for_workload` | always |
+| `cluster_status`, `list_apps`, `list_releases`, `list_services`, `list_ingress`, `list_config`, `list_cron_jobs`, `wait_for_workload` | always |
 | `run_container`, `remove_workload` | with `ctl mcp --allow-writes` and the admin token |
 
 The write tools cannot mount host paths, set a container command or submit a

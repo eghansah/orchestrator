@@ -111,6 +111,10 @@ service ControlService {
   // ListCronFirings returns the bounded firing history for one cron job.
   rpc ListCronFirings(ListCronFiringsRequest) returns (ListCronFiringsResponse);
 
+  // Apps and their release history.
+  rpc ListApps(ListAppsRequest) returns (ListAppsResponse);
+  rpc ListReleases(ListReleasesRequest) returns (ListReleasesResponse);
+
   // SetOpenBaoConfig stores the OpenBao connection configuration in cluster state.
   rpc SetOpenBaoConfig(SetOpenBaoConfigRequest) returns (SetOpenBaoConfigResponse);
 
@@ -489,4 +493,37 @@ message RunNetworkTroubleshootResponse {
   // (<dataDir>/system/troubleshoot-<ts>.log), so it survives after this RPC
   // returns.
   string log_path = 3;
+}
+
+message ListAppsRequest {}
+
+message App {
+  string name       = 1;
+  int64  created_at = 2; // unix seconds
+  uint32 live       = 3; // release now serving; 0 = none
+  Release latest    = 4;
+}
+
+message ListAppsResponse {
+  repeated App apps = 1;
+}
+
+message ListReleasesRequest {
+  string app = 1;
+}
+
+// Release omits the manifest's environment variables.
+message Release {
+  uint32 number     = 1;
+  string status     = 2; // pending, deploying, live, failed or cancelled
+  string image      = 3; // pinned by digest
+  string commit     = 4;
+  string error      = 5;
+  int64  created_at = 6;
+  int64  updated_at = 7;
+  bool   current    = 8; // the release now serving
+}
+
+message ListReleasesResponse {
+  repeated Release releases = 1; // newest first
 }

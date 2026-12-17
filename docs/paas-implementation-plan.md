@@ -1,6 +1,6 @@
 # PaaS deployment: implementation plan
 
-Date: 2026-12-17. Status: phases 0 and 1 implemented; the rest is proposed.
+Date: 2026-12-17. Status: phases 0 to 2 implemented; the rest is proposed.
 Design: [`paas-design.md`](paas-design.md).
 
 The design's build order is mostly sound, but several things in the current code
@@ -111,6 +111,14 @@ Still open:
   without `relocatable`.
 
 #### 2. App and release records
+
+**Implemented 2026-12-17**, unit-tested. Records, pruning, digest pinning,
+`ctl app list|releases` and the MCP equivalents (protocol 3). Moved to later
+phases, so that nothing can leave a release pending with no one to run it:
+
+- The `Deploy` RPC, `GetRelease` and `ctl deploy cancel` go with the controller
+  in phase 3. `control.Server.CreateRelease` is ready for it.
+- Export and import of apps goes with ownership in phase 5.
 
 - **Packages:** `raft`, `pkg/types`, `proto`, `control`, `registry`,
   `pkg/export`.
