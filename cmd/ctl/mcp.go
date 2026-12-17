@@ -55,6 +55,8 @@ type mcpArgs struct {
 	Ports          []uint32 `json:"ports"`
 	Replicas       int32    `json:"replicas"`
 	TimeoutSeconds int      `json:"timeout_seconds"`
+	Compose        string   `json:"compose"`
+	Number         uint32   `json:"number"`
 }
 
 func object(required []string, props map[string]any) map[string]any {
@@ -105,6 +107,25 @@ func mcpTools(allowWrites bool) []mcpTool {
 				return c.ListReleases(ctx, &gen.ListReleasesRequest{App: a.Name})
 			},
 		},
+		{
+			Name: "wait_for_release", Description: "Wait until a release is live, failed or cancelled.",
+			InputSchema: object([]string{"name"}, map[string]any{
+				"name":            prop("string", "app name"),
+				"number":          prop("integer", "release number, default the newest"),
+				"timeout_seconds": prop("integer", "how long to wait, default 360"),
+			}),
+			Annotations: map[string]any{"readOnlyHint": true},
+			call: func(ctx context.Context, c gen.ControlServiceClient, a mcpArgs) (proto.Message, error) {
+				r, err := waitForRelease(ctx, c, a.Name, a.Number, waitPoll)
+				if err != nil {
+					return nil, fmt.Errorf("release of %s: %w (status %s)", a.Name, err, r.GetStatus())
+				}
+				if code, message := releaseOutcome(a.Name, r); code != 0 {
+					return nil, errors.New(message)
+				}
+				return r, nil
+			},
+		},
 		read("list_services", "Named TCP services and their system ports.", func(ctx context.Context, c gen.ControlServiceClient) (proto.Message, error) {
 			return c.ListService(ctx, &gen.ListServiceRequest{})
 		}),
@@ -137,6 +158,27 @@ func mcpTools(allowWrites bool) []mcpTool {
 		return tools
 	}
 	return append(tools,
+		mcpTool{
+			Name: "deploy_app", writes: true,
+			Description: "Deploy or update an app from the text of a Compose file: one service with image, environment, expose and deploy.replicas. Anything else is refused. Returns the release; follow it with wait_for_release.",
+			InputSchema: object([]string{"compose"}, map[string]any{"compose": prop("string", "Compose file contents, including the top-level name. Do not put secrets in it.")}),
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": true},
+			call: func(ctx context.Context, c gen.ControlServiceClient, a mcpArgs) (proto.Message, error) {
+				req, _, err := deployRequest([]byte(a.Compose))
+				if err != nil {
+					return nil, err
+				}
+				return c.Deploy(ctx, req)
+			},
+		},
+		mcpTool{
+			Name: "cancel_deploy", writes: true, Description: "Cancel an app's unfinished release. Nothing is rolled back.",
+			InputSchema: object([]string{"name"}, map[string]any{"name": prop("string", "app name")}),
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false},
+			call: func(ctx context.Context, c gen.ControlServiceClient, a mcpArgs) (proto.Message, error) {
+				return c.CancelRelease(ctx, &gen.CancelReleaseRequest{App: a.Name})
+			},
+		},
 		mcpTool{
 			Name: "run_container", writes: true,
 			Description: "Run a container from an image. Returns the workload ID; follow with wait_for_workload. Host volumes, commands and compose stacks are not available here.",
@@ -263,7 +305,12 @@ func callTool(tool mcpTool, raw json.RawMessage, client gen.ControlServiceClient
 		if args.TimeoutSeconds > 0 {
 			timeout = time.Duration(min(args.TimeoutSeconds, 3600)) * time.Second
 		}
-	case "run_container", "remove_workload":
+	case "wait_for_release":
+		timeout = defaultDeployWait
+		if args.TimeoutSeconds > 0 {
+			timeout = time.Duration(min(args.TimeoutSeconds, 3600)) * time.Second
+		}
+	case "run_container", "remove_workload", "deploy_app":
 		timeout = defaultWaitTimeout // placement and teardown happen during the call
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)

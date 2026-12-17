@@ -48,8 +48,8 @@ to 5 minutes. "Running" means the containers started; there is no health check.
 
 ## Apps
 
-`ctl app list` and `ctl app releases NAME` show deployed apps and their release
-history. Nothing creates them yet; `ctl deploy` is still to come.
+`ctl deploy` follows a release until it finishes, and exits 0 (live), 5
+(cancelled), 7 (failed) or 8 (still deploying at `--timeout`). See [apps.md](apps.md).
 
 ## MCP
 
@@ -72,8 +72,8 @@ Run `ctl --server node1:7946 login` first so that `ctl` can verify the server.
 
 | Tool | Available |
 |---|---|
-| `cluster_status`, `list_apps`, `list_releases`, `list_services`, `list_ingress`, `list_config`, `list_cron_jobs`, `wait_for_workload` | always |
-| `run_container`, `remove_workload` | with `ctl mcp --allow-writes` and the admin token |
+| `cluster_status`, `list_apps`, `list_releases`, `wait_for_release`, `list_services`, `list_ingress`, `list_config`, `list_cron_jobs`, `wait_for_workload` | always |
+| `deploy_app`, `cancel_deploy`, `run_container`, `remove_workload` | with `ctl mcp --allow-writes` and the admin token |
 
 The write tools cannot mount host paths, set a container command or submit a
 compose stack. That limits the tools, not the token: an agent that can also run

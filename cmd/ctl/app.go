@@ -11,7 +11,7 @@ import (
 
 func appCmd(server string, args []string) {
 	usage := func() {
-		fmt.Fprintln(os.Stderr, "Usage: ctl app <list|releases NAME>")
+		fmt.Fprintln(os.Stderr, "Usage: ctl app <list|releases NAME|cancel NAME>")
 		os.Exit(exitUsage)
 	}
 	if len(args) == 0 {
@@ -29,9 +29,28 @@ func appCmd(server string, args []string) {
 			usage()
 		}
 		appReleasesCmd(server, fs.Arg(0))
+	case "cancel":
+		fs := flag.NewFlagSet("app cancel", flag.ExitOnError)
+		_ = fs.Parse(args[1:])
+		if fs.NArg() != 1 {
+			usage()
+		}
+		appCancelCmd(server, fs.Arg(0))
 	default:
 		usage()
 	}
+}
+
+func appCancelCmd(server, name string) {
+	conn, client := dial(server)
+	defer conn.Close()
+	c, cancel := reqCtx()
+	defer cancel()
+	r, err := client.CancelRelease(c, &gen.CancelReleaseRequest{App: name})
+	if err != nil {
+		die("cancel deploy: %v", err)
+	}
+	report(r, "cancelled release %d of %s; nothing is rolled back\n", r.Number, name)
 }
 
 func appListCmd(server string) {

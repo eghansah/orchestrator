@@ -15,8 +15,7 @@ import (
 )
 
 // CreateRelease records a release of the app in manifest, with its image pinned
-// to the digest it has now. Nothing is deployed by it: the deploy controller,
-// not yet written, will carry out pending releases, so no RPC calls this yet.
+// to the digest it has now. The Deployer carries it out.
 func (s *Server) CreateRelease(ctx context.Context, manifest types.AppManifest, commit string) (types.Release, error) {
 	if err := s.requireLeader(); err != nil {
 		return types.Release{}, err

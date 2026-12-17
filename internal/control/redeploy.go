@@ -102,13 +102,21 @@ func (s *Server) RedeployKeepingData(ctx context.Context, next types.Workload) (
 	return resp, true, err
 }
 
+// nameFree checks wl's names against other workloads. submitMu must be held.
+func (s *Server) nameFree(wl types.Workload) error {
+	if err := meshidx.NameConflict(s.peer.State(), wl); err != nil {
+		return status.Error(codes.AlreadyExists, err.Error())
+	}
+	return nil
+}
+
 // writeRedeploy stores a changed spec under the same ID, checking its names
 // against other workloads as a submission does.
 func (s *Server) writeRedeploy(wl types.Workload) (types.Workload, error) {
 	s.submitMu.Lock()
 	defer s.submitMu.Unlock()
-	if err := meshidx.NameConflict(s.peer.State(), wl); err != nil {
-		return wl, status.Error(codes.AlreadyExists, err.Error())
+	if err := s.nameFree(wl); err != nil {
+		return wl, err
 	}
 	committed, err := s.peer.UpdateWorkload(wl)
 	if err != nil {

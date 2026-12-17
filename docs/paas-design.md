@@ -13,25 +13,32 @@ database if it needs one. The ideas come from Heroku and Railway.
 
 ## Manifest
 
-`app.yaml` in the application's repository:
+A [Compose](https://compose-spec.io) file in the application's repository,
+rather than a format of our own: it is widely known and the file still runs
+locally. What Compose lacks goes under the service's `x-orchestrator` key.
+[`apps.md`](apps.md) says what works today; this is the aim:
 
 ```yaml
 name: myshop
-build: { dockerfile: ./Dockerfile }   # or: image: ghcr.io/me/myshop:1.2
-port: 8080
-health: /healthz                      # optional
-replicas: 1                           # each replica needs its own node
-domain: shop.example.com
-databases:
-  - { name: db, type: postgres, version: "17" }
-env:
-  LOG_LEVEL: info
-secrets:
-  - SESSION_KEY                       # file at /run/secrets/SESSION_KEY (default)
-  - { name: API_KEY, as: env }        # env var API_KEY
+services:
+  web:
+    image: ghcr.io/me/myshop:1.2   # or: build: .
+    ports: ["8080"]
+    environment:
+      LOG_LEVEL: info
+    deploy: { replicas: 1 }        # each replica needs its own node
+    x-orchestrator:
+      health: /healthz
+      domain: shop.example.com
+      databases:
+        - { name: db, type: postgres, version: "17" }
+      secrets:
+        - SESSION_KEY              # file at /run/secrets/SESSION_KEY (default)
+        - { name: API_KEY, as: env }
 ```
 
-Env delivery of secrets is opt-in per secret; see
+Unsupported Compose settings are refused, never ignored. Env delivery of secrets
+is opt-in per secret; see
 [`workload-secrets-design.md`](workload-secrets-design.md#env-delivery-proposed).
 
 ## Model
@@ -99,7 +106,7 @@ explicitly.
 
 ## Build order
 
-1. `app.yaml`, `ctl deploy` with `image:`, releases, health check, rollout
+1. `ctl deploy` from a Compose file with an image, releases, health check, rollout
    timeout, rollback, domain wiring.
 2. Building from GitHub.
 3. Let's Encrypt.
