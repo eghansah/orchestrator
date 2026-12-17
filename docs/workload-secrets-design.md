@@ -1,6 +1,7 @@
 # Per-service workload secrets
 
-Date: 2026-12-08. Status: in progress (see Build order).
+Date: 2026-12-08. Status: file delivery released in v0.2.0; env delivery and retiring
+`--secret ENV=name` remain (see Build order).
 
 ## Goal
 

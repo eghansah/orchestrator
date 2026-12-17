@@ -10,6 +10,23 @@ A usermode-only distributed container runtime for Linux. Every node runs the sam
 - Internal service discovery: `api.svc.local` DNS + TCP proxy (`proxyd`)
 - mTLS between all nodes, bearer-token auth for operators
 - Web console on `127.0.0.1:7948` (local only unless you say otherwise)
+- Deploy an app from a Compose file, with releases, health checks and rollback
+
+## Install
+
+On Linux x86_64 with systemd:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/eghansah/orchestrator/main/scripts/get.sh | sudo bash
+```
+
+This downloads the [latest release](https://github.com/eghansah/orchestrator/releases/latest),
+and nerdctl and OpenBao from their own projects, checks them, and installs for a
+dedicated user. The orchestrator itself does not run as root. It is early
+software: the `sudo` path has not been tested on a clean machine.
+
+- [Setting up a public server](docs/server-setup.md): port 443, Tailscale, HAProxy
+- [Installer options and offline installs](docs/install.md)
 
 ## Companion daemons
 
@@ -22,7 +39,7 @@ Two lightweight sidecar processes run alongside the orchestrator on each node:
 
 Both are file-watching daemons — the orchestrator writes their config files and they reload automatically with zero downtime.
 
-## Quick start (single node)
+## Build from source (single node)
 
 ```bash
 # Build
@@ -62,7 +79,7 @@ export ORCHESTRATOR_TOKEN=$(cat ~/.local/share/orchestrator/admin-token)
 
 ## Multi-node cluster
 
-See **[docs/deploy.md](docs/deploy.md)** for a full step-by-step guide. For nodes with no internet access at all, see **[docs/install.md](docs/install.md)** instead.
+With the installer, see the multi-node walkthrough in **[docs/install.md](docs/install.md)**. To set nodes up by hand, see **[docs/deploy.md](docs/deploy.md)**.
 
 ## CLI quick reference
 
@@ -90,8 +107,11 @@ ctl service list
 
 | Document | Contents |
 |---|---|
-| [docs/deploy.md](docs/deploy.md) | Step-by-step cluster deployment including proxyd and ingressd |
-| [docs/install.md](docs/install.md) | Air-gapped install: build an offline bundle, run install.sh on nodes with no internet access |
+| [docs/server-setup.md](docs/server-setup.md) | A public server: firewall, Tailscale, port 443, certificates |
+| [docs/install.md](docs/install.md) | One-command and offline installs, installer options, multi-node |
+| [docs/deploy.md](docs/deploy.md) | Manual cluster deployment including proxyd and ingressd |
+| [docs/apps.md](docs/apps.md) | Deploying an app from a Compose file |
+| [docs/agents.md](docs/agents.md) | Scripts and AI agents |
 | [docs/production.md](docs/production.md) | Full flag reference, security, operations playbook, troubleshooting |
 
 ## Requirements
