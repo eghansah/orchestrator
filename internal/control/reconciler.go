@@ -203,7 +203,7 @@ func (r *Reconciler) reconcileReplicas(ctx context.Context, parent types.Workloa
 		child := replicaChild(parent, i, group)
 		child.NodeID = nodeID
 		child.Phase = types.PhasePending
-		if err := r.ctrl.peer.ApplyWorkload(child); err != nil {
+		if _, err := r.ctrl.peer.CreateWorkload(child); err != nil {
 			slog.Warn("reconciler: apply replica child failed",
 				"workload", parent.ID, "replica", i, "err", err)
 			continue
@@ -231,7 +231,7 @@ func (r *Reconciler) reconcileReplicas(ctx context.Context, parent types.Workloa
 	}
 	if parent.Phase != phase {
 		parent.Phase = phase
-		if err := r.ctrl.peer.ApplyWorkload(parent); err != nil {
+		if _, err := r.ctrl.peer.UpdateWorkload(parent); err != nil {
 			slog.Warn("reconciler: apply parent phase failed", "workload", parent.ID, "err", err)
 		}
 	}
@@ -243,12 +243,35 @@ func (r *Reconciler) reconcileReplicas(ctx context.Context, parent types.Workloa
 			if replicaMatches(parent, child, i, group) {
 				continue
 			}
-			if err := r.ctrl.removeWorkloads(ctx, []types.Workload{child}); err != nil {
+			if desired := replicaChild(parent, i, group); hasVolumes(child) || hasVolumes(desired) {
+				if err := r.replaceInPlace(ctx, child, desired); err != nil {
+					slog.Warn("reconciler: rolling replica update failed", "workload", child.ID, "err", err)
+				}
+			} else if err := r.ctrl.removeWorkloads(ctx, []types.Workload{child}); err != nil {
 				slog.Warn("reconciler: rolling replica removal failed", "workload", child.ID, "err", err)
 			}
 			break
 		}
 	}
+}
+
+// replaceInPlace rolls a replica that keeps data on its node: it stops the old
+// containers, leaving named volumes, and writes the new spec to the same
+// record. Removing the record would let the replacement start on another node
+// with empty volumes.
+func (r *Reconciler) replaceInPlace(ctx context.Context, child, desired types.Workload) error {
+	node, ok := r.ctrl.peer.State().Nodes[child.NodeID]
+	if !ok {
+		return fmt.Errorf("its node %q is not in the cluster", child.NodeID)
+	}
+	if err := r.ctrl.removeFromNode(ctx, node.Address, node.TLSCert, child); err != nil {
+		return fmt.Errorf("stop on node %s: %w", child.NodeID, err)
+	}
+	desired.NodeID = child.NodeID
+	desired.Phase = types.PhasePending
+	desired.Revision = child.Revision
+	_, err := r.ctrl.peer.UpdateWorkload(desired)
+	return err
 }
 
 func replicaMatches(parent, child types.Workload, index int, group string) bool {
@@ -301,15 +324,11 @@ func (r *Reconciler) tryPlace(ctx context.Context, wl types.Workload, excluded m
 	wl.NodeID = nodeID
 	wl.Phase = types.PhaseScheduled
 	wl.ScheduledAt = time.Now()
-	if err := r.ctrl.peer.ApplyWorkload(wl); err != nil {
+	// Refused if the workload changed since this cycle read it; the next cycle
+	// acts on the newer one.
+	committed, err := r.ctrl.peer.UpdateWorkload(wl)
+	if err != nil {
 		slog.Warn("reconciler: apply scheduled failed", "workload", wl.ID, "err", err)
-		return
-	}
-
-	// Read back so we have FSM-assigned port allocations.
-	committed, ok := r.ctrl.peer.State().Workloads[wl.ID]
-	if !ok {
-		slog.Warn("reconciler: workload vanished after apply", "workload", wl.ID)
 		return
 	}
 
@@ -321,14 +340,14 @@ func (r *Reconciler) tryPlace(ctx context.Context, wl types.Workload, excluded m
 	if err != nil {
 		slog.Warn("reconciler: resolve config failed", "workload", wl.ID, "err", err)
 		committed.Phase = types.PhaseFailed
-		_ = r.ctrl.peer.ApplyWorkload(committed)
+		_, _ = r.ctrl.peer.UpdateWorkload(committed)
 		return
 	}
 	placed, err = r.ctrl.resolveSecrets(ctx, placed)
 	if err != nil {
 		slog.Warn("reconciler: resolve secrets failed", "workload", wl.ID, "err", err)
 		committed.Phase = types.PhaseFailed
-		_ = r.ctrl.peer.ApplyWorkload(committed)
+		_, _ = r.ctrl.peer.UpdateWorkload(committed)
 		return
 	}
 
@@ -336,13 +355,13 @@ func (r *Reconciler) tryPlace(ctx context.Context, wl types.Workload, excluded m
 	if err := r.ctrl.placeOnNode(ctx, addr, certDER, placed); err != nil {
 		slog.Warn("reconciler: place failed", "workload", wl.ID, "node", nodeID, "err", err)
 		committed.Phase = types.PhaseFailed
-		_ = r.ctrl.peer.ApplyWorkload(committed)
+		_, _ = r.ctrl.peer.UpdateWorkload(committed)
 		return
 	}
 
 	committed.Phase = types.PhaseRunning
 	committed.PlacedAt = time.Now()
-	if err := r.ctrl.peer.ApplyWorkload(committed); err != nil {
+	if _, err := r.ctrl.peer.UpdateWorkload(committed); err != nil {
 		slog.Warn("reconciler: apply running failed", "workload", wl.ID, "err", err)
 		return
 	}
@@ -354,7 +373,11 @@ func (r *Reconciler) assignedNode(wl types.Workload, excluded map[string]bool) (
 		return "", "", nil, fmt.Errorf("no usable assignment")
 	}
 	n, ok := r.ctrl.peer.State().Nodes[wl.NodeID]
-	if !ok || n.Status != types.NodeHealthy {
+	// A drained node that still reports keeps its volumes' workloads: a
+	// restart there must not become a move to an empty volume.
+	keeps := ok && n.Status == types.NodeDraining && hasVolumes(wl) &&
+		!r.silentFor(r.actual.AllStates(), wl.NodeID, staleReportAge)
+	if !ok || (n.Status != types.NodeHealthy && !keeps) {
 		return "", "", nil, fmt.Errorf("assigned node %q not healthy", wl.NodeID)
 	}
 	return n.ID, n.Address, n.TLSCert, nil
@@ -405,16 +428,16 @@ func (r *Reconciler) silentFor(actual map[string]types.ActualWorkloadState, node
 // other than its assigned one. A workload on an unreachable node is
 // ambiguous — it may still be running there — so it moves only if it was
 // never assigned, is a replica (losing one is what replicas are for), or its
-// node was drained or is lost (nodeLost). Workloads that declare volumes
-// additionally need Relocatable, since moving them abandons their data.
+// node was drained or is lost (nodeLost). Workloads that declare volumes,
+// replicas included, need Relocatable, since moving them abandons their data.
 func (r *Reconciler) mayRelocate(wl types.Workload, state internraft.ClusterState, actual map[string]types.ActualWorkloadState) (bool, string) {
 	switch {
 	case wl.NodeID == "":
 		return true, ""
-	case wl.GroupName != "":
-		return true, ""
 	case hasVolumes(wl) && !relocatable(wl):
 		return false, "it declares volumes; set relocatable to allow moving it"
+	case wl.GroupName != "":
+		return true, ""
 	}
 	if n, ok := state.Nodes[wl.NodeID]; ok && n.Status == types.NodeDraining {
 		return true, ""
@@ -515,7 +538,7 @@ func (r *Reconciler) checkScheduled(ctx context.Context, wl types.Workload, stat
 	if observedHealthy(wl, actual) {
 		wl.Phase = types.PhaseRunning
 		wl.PlacedAt = time.Now()
-		if err := r.ctrl.peer.ApplyWorkload(wl); err != nil {
+		if _, err := r.ctrl.peer.UpdateWorkload(wl); err != nil {
 			slog.Warn("reconciler: apply running failed", "workload", wl.ID, "err", err)
 			return
 		}
@@ -580,7 +603,7 @@ func (r *Reconciler) checkRunning(ctx context.Context, wl types.Workload, state 
 			slog.Info("reconciler: container exited; stopping workload per restart policy",
 				"workload", wl.ID, "node", wl.NodeID, "exit_code", c.ExitCode, "policy", wl.Container.RestartPolicy.Effective())
 			wl.Phase = types.PhaseStopped
-			_ = r.ctrl.peer.ApplyWorkload(wl)
+			_, _ = r.ctrl.peer.UpdateWorkload(wl)
 		case c.State == "created":
 			// Created but never started (e.g. the agent died mid-run).
 			r.tryPlace(ctx, wl, siblingNodes(state, wl))
@@ -613,7 +636,7 @@ func (r *Reconciler) markAbsent(wl types.Workload) {
 	slog.Warn("reconciler: running workload absent from actual state; marking failed",
 		"workload", wl.ID, "node", wl.NodeID)
 	wl.Phase = types.PhaseFailed
-	_ = r.ctrl.peer.ApplyWorkload(wl)
+	_, _ = r.ctrl.peer.UpdateWorkload(wl)
 }
 
 // reportedContainer returns wl's standalone container from a node report.
@@ -639,7 +662,7 @@ func (r *Reconciler) checkStopped(wl types.Workload, actual map[string]types.Act
 	if c, found := reportedContainer(wl, nodeState); found && c.State == types.StateRunning {
 		wl.Phase = types.PhaseRunning
 		wl.PlacedAt = time.Now()
-		_ = r.ctrl.peer.ApplyWorkload(wl)
+		_, _ = r.ctrl.peer.UpdateWorkload(wl)
 	}
 }
 

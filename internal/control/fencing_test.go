@@ -67,7 +67,17 @@ func TestFencing(t *testing.T) {
 			wl := withVolume(onNode("w", "a", types.PhaseFailed), false)
 			wl.GroupName = "grp"
 			return wl
+		}(), 0, false},
+		{"replica with volumes, relocatable, node removed", func(c *cluster) {}, func() types.Workload {
+			wl := withVolume(onNode("w", "a", types.PhaseFailed), true)
+			wl.GroupName = "grp"
+			return wl
 		}(), 0, true},
+		{"crashed on a drained node that still reports, relocatable volumes", func(c *cluster) {
+			c.setNode(types.Node{ID: "a", Address: "127.0.0.1:1", Status: types.NodeDraining})
+			c.rec = NewReconciler(c.ctrl, fixedActual{"a": {NodeID: "a", ReportedAt: time.Now()}})
+			c.rec.leaderSince = time.Now().Add(-time.Hour)
+		}, withVolume(onNode("w", "a", types.PhaseFailed), true), 0, false},
 	}
 	for _, tc := range cases {
 		c := newCluster(t)

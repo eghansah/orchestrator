@@ -235,6 +235,47 @@ func (p *Peer) ApplyWorkload(wl types.Workload) error {
 	return p.apply(cmdApplyWorkload, wl)
 }
 
+// ErrStaleWorkload means the workload changed, or was removed, since the
+// writer read it. Read it again before deciding what to do.
+var ErrStaleWorkload = errors.New("changed since it was read")
+
+type workloadWrite struct {
+	Workload types.Workload `json:"workload"`
+	Create   bool           `json:"create,omitempty"`
+}
+
+// CreateWorkload stores a new workload and returns it as committed.
+func (p *Peer) CreateWorkload(wl types.Workload) (types.Workload, error) {
+	return p.writeWorkload(workloadWrite{Workload: wl, Create: true})
+}
+
+// UpdateWorkload stores wl only if the stored workload is still at
+// wl.Revision, and returns it as committed.
+func (p *Peer) UpdateWorkload(wl types.Workload) (types.Workload, error) {
+	return p.writeWorkload(workloadWrite{Workload: wl})
+}
+
+func (p *Peer) writeWorkload(w workloadWrite) (types.Workload, error) {
+	// While an older member remains, write unchecked as before: it would stop
+	// on the checked command.
+	var err error
+	if p.RequireProtocol(commandProtocol[cmdWriteWorkload]) != nil {
+		err = p.ApplyWorkload(w.Workload)
+	} else {
+		err = p.apply(cmdWriteWorkload, w)
+	}
+	if err != nil {
+		return w.Workload, err
+	}
+	// Port allocations and the revision are assigned by the state machine.
+	// The leader is the only writer and has applied its own command.
+	committed, ok := p.State().Workloads[w.Workload.ID]
+	if !ok {
+		return w.Workload, fmt.Errorf("workload %s: %w", w.Workload.ID, ErrStaleWorkload)
+	}
+	return committed, nil
+}
+
 // RemoveWorkload removes a workload from the Raft log.
 func (p *Peer) RemoveWorkload(workloadID string) error {
 	return p.apply(cmdRemoveWorkload, workloadID)

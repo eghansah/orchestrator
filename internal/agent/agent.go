@@ -57,6 +57,9 @@ type Agent struct {
 	// after the other, the second finds the first's container and, with the
 	// same spec hash, leaves it alone.
 	placeLocks keyedMutex
+	// revisions is the newest revision acted on per workload, including
+	// removed ones, so that a late call cannot bring one back. Guarded by mu.
+	revisions map[string]uint64
 
 	meshStatus func() *meshd.Status // nil when the mesh is disabled
 
@@ -370,6 +373,9 @@ func (a *Agent) PlaceWorkload(ctx context.Context, req *gen.PlaceWorkloadRequest
 	wl := types.WorkloadFromProto(req.Workload)
 	unlock := a.placeLocks.lock(wl.ID)
 	defer unlock()
+	if reason := a.admitRevision(wl.ID, wl.Revision); reason != "" {
+		return &gen.PlaceWorkloadResponse{Reason: reason}, nil
+	}
 
 	var registryCABundle string
 	if a.peer != nil {
@@ -411,6 +417,9 @@ func (a *Agent) RemoveWorkload(ctx context.Context, req *gen.RemoveWorkloadReque
 
 	unlock := a.placeLocks.lock(req.WorkloadId)
 	defer unlock()
+	if reason := a.admitRevision(req.WorkloadId, req.Revision); reason != "" {
+		return &gen.RemoveWorkloadResponse{Reason: reason}, nil
+	}
 
 	// The map is only a cache: it is lost when the agent restarts while the
 	// runtime workload survives, so it supplies names when present but
@@ -440,6 +449,30 @@ func (a *Agent) RemoveWorkload(ctx context.Context, req *gen.RemoveWorkloadReque
 	delete(a.workloads, req.WorkloadId)
 	a.mu.Unlock()
 	return &gen.RemoveWorkloadResponse{Accepted: true}, nil
+}
+
+// admitRevision returns why a call for this revision of a workload is stale, or
+// "" after noting it. The newest revision comes from earlier calls and from
+// this node's copy of the cluster state, which also covers a restarted agent.
+// Calls without a revision (from an older leader) are not checked.
+func (a *Agent) admitRevision(id string, revision uint64) string {
+	if revision == 0 {
+		return ""
+	}
+	var stored uint64
+	if a.peer != nil {
+		stored = a.peer.State().Workloads[id].Revision
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if newest := max(stored, a.revisions[id]); revision < newest {
+		return fmt.Sprintf("stale request: revision %d, this node has seen %d", revision, newest)
+	}
+	if a.revisions == nil {
+		a.revisions = make(map[string]uint64)
+	}
+	a.revisions[id] = revision
+	return ""
 }
 
 // keyedMutex is a set of mutexes keyed by string, each freed once unused.

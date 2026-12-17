@@ -229,6 +229,9 @@ type Workload struct {
 	// parent's, so a redeploy replaces them even when the spec is unchanged,
 	// picking up new secret and config values.
 	Rollout uint64
+	// Revision is the Raft log index of the last checked write, 0 if there has
+	// been none. A writer that read an older revision is refused.
+	Revision uint64
 
 	// ResolvedSecretFiles carries plaintext for Type==secret VolumeMount/
 	// ComposeSecretMount entries, populated at placement time. Present only
@@ -291,7 +294,7 @@ type NodeResources struct {
 // ProtocolVersion is what this build understands of cluster state. Raise it
 // when adding a Raft command or a persisted field that an older node would
 // silently drop, and check Peer.RequireProtocol before writing it.
-const ProtocolVersion uint32 = 1
+const ProtocolVersion uint32 = 2
 
 // RevokedNode records a node removed from the cluster.
 type RevokedNode struct {

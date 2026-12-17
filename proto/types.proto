@@ -202,6 +202,7 @@ message Workload {
                                       // so stack env-secrets never reached the target node's ComposeUp)
   string spec_hash = 11; // types.SpecHash of the committed workload; leader→agent placement only
   SecretFetch secret_fetch = 12; // one-time logins for declared secrets; leader→agent only, never Raft-persisted
+  uint64 revision = 13; // agents refuse a placement older than one they have seen
 }
 
 // SecretFetch tells the agent how to run secret-fetcher before a start.
@@ -300,6 +301,7 @@ message RemoveWorkloadRequest {
   // workloads even when its in-memory placement map was lost on restart.
   string workload_name = 2;
   bool is_stack = 3;
+  uint64 revision = 4; // set by the control plane; ignored from clients
 }
 
 message RemoveWorkloadResponse {

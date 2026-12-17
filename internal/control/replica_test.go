@@ -26,6 +26,7 @@ type fakeNode struct {
 	placed     []string
 	removed    []string
 	failRemove bool
+	onPlace    func() // runs during a placement, like a slow image pull
 
 	cron     map[string]*gen.GetCronFiringResponse // GetCronFiring answers; absent = unknown
 	executed []string                              // ExecuteCronFiring firing IDs
@@ -61,7 +62,12 @@ func (n *fakeNode) executions() []string {
 func (n *fakeNode) PlaceWorkload(_ context.Context, req *gen.PlaceWorkloadRequest) (*gen.PlaceWorkloadResponse, error) {
 	n.mu.Lock()
 	n.placed = append(n.placed, req.Workload.Id)
+	onPlace := n.onPlace
+	n.onPlace = nil
 	n.mu.Unlock()
+	if onPlace != nil {
+		onPlace()
+	}
 	return &gen.PlaceWorkloadResponse{Accepted: true}, nil
 }
 
