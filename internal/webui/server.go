@@ -2796,6 +2796,26 @@ func (s *Server) handleDeployTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	next := types.Workload{Kind: t.Kind}
+	if t.Kind == types.KindContainer {
+		spec := *t.Container
+		spec.Name = t.Name
+		next.Container = &spec
+	} else {
+		spec := *t.Stack
+		spec.Name = t.Name
+		next.Stack = &spec
+	}
+	if resp, handled, err := s.ctrl.RedeployKeepingData(r.Context(), next); handled {
+		if err != nil {
+			st, _ := status.FromError(err)
+			writeError(w, grpcHTTPStatus(st.Code()), st.Message())
+			return
+		}
+		writeJSON(w, resp)
+		return
+	}
+
 	// A replicated workload keeps its parent identity. The reconciler replaces
 	// children one by one when their spec differs from the updated parent.
 	for _, wl := range state.Workloads {
@@ -4253,6 +4273,23 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 			continue
 		}
 		_, wasHeld := s.peer.State().DeletedItems[name]
+		if overwrite && len(existingIDs) > 0 {
+			next := types.Workload{Kind: types.KindContainer, Container: we.Container}
+			if we.Kind == "stack" {
+				next = types.Workload{Kind: types.KindStack, Stack: we.Stack}
+			}
+			if resp, handled, err := s.ctrl.RedeployKeepingData(ctx, next); handled {
+				switch {
+				case err != nil:
+					report.Errors = append(report.Errors, "workload "+name+": "+status.Convert(err).Message())
+				case !resp.Accepted:
+					report.Errors = append(report.Errors, "workload "+name+": "+resp.Reason)
+				default:
+					report.Imported["workloads"]++
+				}
+				continue
+			}
+		}
 		if overwrite {
 			failed := false
 			for _, id := range existingIDs {

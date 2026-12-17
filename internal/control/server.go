@@ -222,7 +222,12 @@ func (s *Server) scheduleAndPlace(ctx context.Context, wl types.Workload) (*gen.
 	if err != nil {
 		return nil, raftStatus(err, "apply workload: %v", err)
 	}
+	return s.placeStored(ctx, wl, nodeAddr, nodeCert)
+}
 
+// placeStored starts a workload already written as scheduled on the node at
+// nodeAddr, and records the outcome.
+func (s *Server) placeStored(ctx context.Context, wl types.Workload, nodeAddr string, nodeCert []byte) (*gen.SubmitResponse, error) {
 	// Build a placement copy with config refs resolved into env vars first —
 	// this is a pure Raft-state lookup, so it must succeed independent of
 	// OpenBao's availability, unlike the secret resolution below.
