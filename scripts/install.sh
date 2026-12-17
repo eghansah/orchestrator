@@ -44,6 +44,7 @@ DATA_ADDR=""
 REGISTRY_ADDR="127.0.0.1:5000"
 INGRESSD_HTTP="127.0.0.1:8080"
 INGRESSD_HTTPS="127.0.0.1:8443"
+INGRESSD_GIVEN=false
 MESH=false
 MESH_LISTEN_PORT=51820
 MESH_ENDPOINT=""
@@ -138,8 +139,8 @@ while [ $# -gt 0 ]; do
 	--dns-addr) DNS_ADDR="$2"; shift 2 ;;
 	--data-addr) DATA_ADDR="$2"; shift 2 ;;
 	--registry-addr) REGISTRY_ADDR="$2"; shift 2 ;;
-	--ingressd-http) INGRESSD_HTTP="$2"; shift 2 ;;
-	--ingressd-https) INGRESSD_HTTPS="$2"; shift 2 ;;
+	--ingressd-http) INGRESSD_HTTP="$2"; INGRESSD_GIVEN=true; shift 2 ;;
+	--ingressd-https) INGRESSD_HTTPS="$2"; INGRESSD_GIVEN=true; shift 2 ;;
 	--mesh) MESH=true; shift ;;
 	--mesh-listen-port) MESH_LISTEN_PORT="$2"; shift 2 ;;
 	--mesh-endpoint) MESH_ENDPOINT="$2"; shift 2 ;;
@@ -183,6 +184,14 @@ if ! $WEB_ADDR_GIVEN && [ -n "$(previous --web-addr)" ]; then
 	WEB_ADDR="$(previous --web-addr)"
 fi
 
+# Likewise for where apps are served.
+if ! $INGRESSD_GIVEN; then
+	INGRESSD_HTTP="$(previous --ingressd-http)"
+	INGRESSD_HTTP="${INGRESSD_HTTP:-127.0.0.1:8080}"
+	INGRESSD_HTTPS="$(previous --ingressd-https)"
+	INGRESSD_HTTPS="${INGRESSD_HTTPS:-127.0.0.1:8443}"
+fi
+
 # ask VAR "question" [default] — an answer may not contain spaces.
 ask() {
 	local reply
@@ -195,6 +204,46 @@ ask() {
 		esac
 	done
 	printf -v "$1" '%s' "$reply"
+}
+
+# addresses prints "ip interface" for each address this machine has, leaving
+# out container bridges.
+addresses() {
+	command -v ip >/dev/null 2>&1 || return 0
+	ip -o -4 addr show scope global 2>/dev/null |
+		awk '$2 !~ /^(docker|br-|veth|virbr|cni|nerdctl)/ { sub(/\/.*/, "", $4); print $4, $2 }'
+}
+
+# choose_address VAR "question" default "extra choice|value"... — offers the
+# extra choices, then this machine's addresses. An address may also be typed.
+choose_address() {
+	local var="$1" question="$2" default="$3" line reply i=0 picked=""
+	shift 3
+	local values=() labels=()
+	for line in "$@"; do
+		labels+=("${line%|*}")
+		values+=("${line#*|}")
+	done
+	while read -r line; do
+		[ -n "$line" ] || continue
+		values+=("${line%% *}")
+		labels+=("$(printf '%-16s %s' "${line%% *}" "${line#* }")")
+	done < <(addresses)
+	echo "$question:"
+	for i in "${!values[@]}"; do
+		printf '  %d) %s\n' "$((i + 1))" "${labels[$i]}"
+		[ "${values[$i]}" != "$default" ] || picked=$((i + 1))
+	done
+	while true; do
+		ask reply "Choose a number or type an address" "${picked:-${default:-1}}"
+		[[ "$reply" =~ ^[0-9]+$ ]] || break
+		if [ "$reply" -ge 1 ] && [ "$reply" -le "${#values[@]}" ]; then
+			reply="${values[$((reply - 1))]}"
+			break
+		fi
+		warn "choose 1 to ${#values[@]}"
+	done
+	printf -v "$var" '%s' "$reply"
 }
 
 # yes_no "question" y|n — succeeds for yes.
@@ -255,9 +304,27 @@ prompt_settings() {
 		printf '\n'
 		JOIN_TOKEN="${JOIN_TOKEN:-$(previous --join-token)}"
 	fi
+	if [ -n "$JOIN" ] && [ -z "$ADMIN_TOKEN" ] && [ ! -s "$DATA_DIR/admin-token" ]; then
+		read -r -s -p "The cluster's admin token: " ADMIN_TOKEN
+		printf '\n'
+	fi
 
 	if [ -z "$DATA_ADDR" ]; then
-		ask DATA_ADDR "This node's routable IP (Enter to auto-detect)" "$(previous --data-addr)"
+		default="$(previous --data-addr)"
+		if [ "$(addresses | wc -l)" -gt 1 ]; then
+			choose_address DATA_ADDR "This node's IP, which other nodes use to reach it" "$default"
+		else
+			DATA_ADDR="$default" # one address or none: the node detects it
+		fi
+	fi
+	if ! $INGRESSD_GIVEN; then
+		local host
+		default="$(previous --ingressd-https)"
+		default="${default%:*}"
+		choose_address host "Where apps are served (ports ${INGRESSD_HTTP##*:} and ${INGRESSD_HTTPS##*:})" "${default:-127.0.0.1}" \
+			"this server only, behind your own proxy|127.0.0.1" "every interface|0.0.0.0"
+		INGRESSD_HTTP="$host:${INGRESSD_HTTP##*:}"
+		INGRESSD_HTTPS="$host:${INGRESSD_HTTPS##*:}"
 	fi
 
 	if ! $MESH; then
@@ -713,7 +780,7 @@ if $DRY_RUN; then
 	exit 0
 fi
 
-DETECTED_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+DETECTED_IP="${DATA_ADDR:-$(hostname -I 2>/dev/null | awk '{print $1}')}"
 GRPC_PORT="${GRPC_ADDR##*:}"
 WEB_PORT="${WEB_ADDR##*:}"
 WEB_SCHEME=http
@@ -741,8 +808,10 @@ Check status:
   $HOME/.local/bin/ctl --server ${DETECTED_IP:-<this-node-ip>}:${GRPC_PORT} status
 
 To add another node, on that machine run:
-  ./install.sh --node-id nodeN --grpc-addr <nodeN-ip>:${GRPC_PORT} --raft-addr <nodeN-ip>:${RAFT_ADDR##*:} \\
-    --join ${DETECTED_IP:-<this-node-ip>}:${GRPC_PORT} --join-token \$(cat $DATA_DIR/join-string)
+  ./install.sh --node-id nodeN --join ${DETECTED_IP:-<this-node-ip>}:${GRPC_PORT}
+It asks for the join token and the admin token. On this node they are in
+  $DATA_DIR/join-string
+  $DATA_DIR/admin-token
 
 Logs:
   journalctl --user -u orchestrator -f

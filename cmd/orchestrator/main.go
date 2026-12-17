@@ -221,6 +221,10 @@ func main() {
 		cfg.dataAddr = detectDataIP()
 	}
 
+	// What other nodes are told, when we listen on every interface.
+	grpcAdvertise := advertiseAddr(cfg.grpcAddr, cfg.dataAddr)
+	raftAdvertise := advertiseAddr(cfg.raftAddr, cfg.dataAddr)
+
 	logConfig(cfg)
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -335,11 +339,12 @@ func main() {
 
 	// 3. Raft peer ------------------------------------------------------------
 	peer, err := internraft.NewPeer(internraft.Config{
-		NodeID:    cfg.nodeID,
-		BindAddr:  cfg.raftAddr,
-		DataDir:   filepath.Join(cfg.dataDir, "raft"),
-		Bootstrap: cfg.bootstrap,
-		TLSCert:   &tlsCert,
+		NodeID:        cfg.nodeID,
+		BindAddr:      cfg.raftAddr,
+		AdvertiseAddr: raftAdvertise,
+		DataDir:       filepath.Join(cfg.dataDir, "raft"),
+		Bootstrap:     cfg.bootstrap,
+		TLSCert:       &tlsCert,
 	})
 	dieOnErr(err, "create raft peer")
 	slog.Info("raft peer started", "node-id", cfg.nodeID, "raft-addr", cfg.raftAddr)
@@ -362,7 +367,7 @@ func main() {
 		Agent:      ag,
 		peer:       peer,
 		nodeID:     cfg.nodeID,
-		grpcAddr:   cfg.grpcAddr,
+		grpcAddr:   grpcAdvertise,
 		joinToken:  cfg.joinToken,
 		ownCertDER: ownCertDER,
 	}
@@ -370,7 +375,10 @@ func main() {
 	if ref := localregistry.PinnedRef(cfg.registryAddr, cfg.fetcherImageTag, cfg.fetcherImageDigest); ref != "" {
 		ag.SetFetcherImage(ref)
 	}
-	ctrl := control.New(peer, cfg.nodeID, cfg.grpcAddr, tlsCert, ag, cfg.dataDir, nettestImage)
+	ctrl := control.New(peer, cfg.nodeID, grpcAdvertise, tlsCert, ag, cfg.dataDir, nettestImage)
+	if grpcAdvertise != cfg.grpcAddr {
+		ctrl.DialSelfAt(loopbackAddr(cfg.grpcAddr))
+	}
 
 	// 5b. Web console (optional) ----------------------------------------------
 	if cfg.webAddr != "" {
@@ -526,7 +534,7 @@ func main() {
 	go managedCertificateLoop(ctx, peer, ctrl)
 
 	// Once we are leader, register this node in the cluster state.
-	go selfRegisterLoop(ctx, peer, cfg.nodeID, cfg.grpcAddr, cfg.dataAddr, ownCertDER, meshPubKey, meshEndpoint)
+	go selfRegisterLoop(ctx, peer, cfg.nodeID, grpcAdvertise, cfg.dataAddr, ownCertDER, meshPubKey, meshEndpoint)
 
 	// Keep the local WireGuard peer set in sync with cluster state, and ensure the
 	// per-node mesh0 nerdctl network exists so managed containers get mesh IPs.
@@ -547,12 +555,12 @@ func main() {
 	}
 
 	// Share actual state with every node so each has complete mesh discovery.
-	go stateReportLoop(ctx, peer, tlsCert, cfg.nodeID, cfg.grpcAddr, stateCh)
+	go stateReportLoop(ctx, peer, tlsCert, cfg.nodeID, grpcAdvertise, stateCh)
 
 	// If joining an existing cluster, heartbeat the given node so the leader
 	// can add us as a Raft voter and register us in the cluster state.
 	if cfg.joinAddr != "" {
-		go heartbeatLoop(ctx, peer, cfg.dataDir, tlsCert, ownCertDER, cfg.nodeID, cfg.grpcAddr, cfg.raftAddr, cfg.dataAddr, cfg.joinAddr, cfg.joinToken, cfg.joinPin, meshPubKey, meshEndpoint)
+		go heartbeatLoop(ctx, peer, cfg.dataDir, tlsCert, ownCertDER, cfg.nodeID, grpcAdvertise, raftAdvertise, cfg.dataAddr, cfg.joinAddr, cfg.joinToken, cfg.joinPin, meshPubKey, meshEndpoint)
 	}
 
 	slog.Info("orchestrator running", "node-id", cfg.nodeID)
@@ -1317,6 +1325,30 @@ func generateToken() string {
 		panic("crypto/rand unavailable: " + err.Error())
 	}
 	return hex.EncodeToString(b)
+}
+
+// advertiseAddr is listen with dataAddr in place of an unspecified host, which
+// other nodes could not connect to.
+func advertiseAddr(listen, dataAddr string) string {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil || !unspecified(host) || dataAddr == "" {
+		return listen
+	}
+	return net.JoinHostPort(dataAddr, port)
+}
+
+// loopbackAddr is where this node reaches its own listener on listen.
+func loopbackAddr(listen string) string {
+	_, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		return listen
+	}
+	return net.JoinHostPort("127.0.0.1", port)
+}
+
+func unspecified(host string) bool {
+	ip := net.ParseIP(host)
+	return host == "" || (ip != nil && ip.IsUnspecified())
 }
 
 func detectDataIP() string {

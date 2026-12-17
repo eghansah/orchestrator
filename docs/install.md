@@ -102,17 +102,26 @@ Same three-node topology as [deploy.md](deploy.md) §4-6, expressed as `install.
 **node1** (192.168.1.10):
 
 ```bash
-./install.sh --bootstrap --node-id node1 --grpc-addr 192.168.1.10:7946 --raft-addr 192.168.1.10:7947
+./install.sh --bootstrap --node-id node1
 ```
 
-The install prints the join token (also saved to `<data-dir>/join-token`) and, at the end, the exact command to run on the next node.
+The install prints the join token (also saved to `<data-dir>/join-token`) and, at
+the end, the command to run on the next node.
 
-**node2, node3** (repeat with each node's own address):
+**node2, node3:**
 
 ```bash
-./install.sh --node-id node2 --grpc-addr 192.168.1.11:7946 --raft-addr 192.168.1.11:7947 \
-  --join 192.168.1.10:7946 --join-token <token-from-node1>
+./install.sh --node-id node2 --join 192.168.1.10:7946
 ```
+
+It asks for the join token and the admin token, which node1 keeps in
+`<data-dir>/join-string` and `<data-dir>/admin-token`. To run without questions,
+pass `--join-token` and `--admin-token`.
+
+Each node listens on every interface and tells the others to reach it at its IP.
+It detects that IP; on a machine with several, the installer asks which, or set
+`--data-addr`. The first node's address is recorded when the cluster is created,
+so choose it then.
 
 Each run is idempotent — re-running `install.sh` with the same flags is safe and only restarts services whose configuration actually changed.
 
