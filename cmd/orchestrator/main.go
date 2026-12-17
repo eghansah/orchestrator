@@ -10,8 +10,10 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -1352,27 +1354,34 @@ func proxycfgWriteLoop(ctx context.Context, peer *internraft.Peer, ag *agent.Age
 // becoming known after Raft state has already stabilized will never trigger
 // a config rewrite.
 func stateHash(state internraft.ClusterState) uint64 {
-	var h uint64
-	for _, svc := range state.Services {
-		h ^= uint64(svc.SystemPort)*2654435761 ^ fnvStr(svc.Name) ^ fnvStr(svc.ContainerFQDN)
+	// Hash in a stable order. XORing fields lets matching changes to two
+	// entries cancel out, leaving proxyd with a stale config.
+	h := fnv.New64a()
+	for _, id := range slices.Sorted(maps.Keys(state.Services)) {
+		svc := state.Services[id]
+		fmt.Fprintf(h, "svc %q %q %q %d %d\n", id, svc.Name, svc.ContainerFQDN, svc.ContainerPort, svc.SystemPort)
 	}
-	for _, rule := range state.IngressRules {
-		h ^= uint64(rule.SystemPort)*2654435761 ^ fnvStr(rule.ID) ^ fnvStr(rule.ContainerFQDN)
+	for _, id := range slices.Sorted(maps.Keys(state.IngressRules)) {
+		rule := state.IngressRules[id]
+		fmt.Fprintf(h, "rule %q %q %q %d %d\n", id, rule.Name, rule.ContainerFQDN, rule.ContainerPort, rule.SystemPort)
 	}
-	for _, wl := range state.Workloads {
-		h ^= fnvStr(wl.NodeID) ^ fnvStr(wl.Name())
+	for _, id := range slices.Sorted(maps.Keys(state.Workloads)) {
+		wl := state.Workloads[id]
+		fmt.Fprintf(h, "workload %q %q %q %v %d %v %q", id, wl.Name(), wl.GroupName, wl.Kind, wl.ReplicaCount(), wl.Phase, wl.NodeID)
 		for _, pa := range wl.PortAllocations {
-			h ^= uint64(pa.AllocatedPort) * 2246822519
+			fmt.Fprintf(h, " %d:%d", pa.ContainerPort, pa.AllocatedPort)
 		}
+		fmt.Fprintln(h)
 	}
-	for _, n := range state.Nodes {
-		h ^= fnvStr(n.DataIP) ^ fnvStr(n.ID)
+	for _, id := range slices.Sorted(maps.Keys(state.Nodes)) {
+		n := state.Nodes[id]
+		fmt.Fprintf(h, "node %q %q %v\n", id, n.DataIP, n.Status)
 	}
-	return h
+	return h.Sum64()
 }
 
 // meshEntriesHash returns a cheap summary of []meshidx.MeshEntry, mirroring the
-// fnvStr-based XOR style of stateHash/ingressStateHash. Folded into both hashes
+// fnvStr-based XOR style of ingressStateHash. Folded into both hashes
 // so that mesh IP data becoming known (or changing) after Raft state has
 // already stabilized still triggers a config rewrite — see the prerequisite
 // fix documented on stateHash.

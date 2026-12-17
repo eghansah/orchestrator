@@ -37,6 +37,52 @@ func TestIngressStateHashChangesWhenTwoRulesGetSameTimeout(t *testing.T) {
 	}
 }
 
+func TestStateHashChangesWithProxyConfigInputs(t *testing.T) {
+	newState := func() internraft.ClusterState {
+		return internraft.ClusterState{
+			Services:     map[string]types.Service{"s": {ID: "s", ContainerPort: 80}},
+			IngressRules: map[string]types.IngressRule{"r": {ID: "r", ContainerPort: 80}},
+			Workloads:    map[string]types.Workload{"w": {ID: "w"}},
+			Nodes:        map[string]types.Node{"n": {ID: "n"}},
+		}
+	}
+	changes := map[string]func(internraft.ClusterState){
+		"service container port": func(s internraft.ClusterState) {
+			svc := s.Services["s"]
+			svc.ContainerPort = 8080
+			s.Services["s"] = svc
+		},
+		"ingress container port": func(s internraft.ClusterState) {
+			rule := s.IngressRules["r"]
+			rule.ContainerPort = 8080
+			s.IngressRules["r"] = rule
+		},
+		"ingress name": func(s internraft.ClusterState) {
+			rule := s.IngressRules["r"]
+			rule.Name = "web"
+			s.IngressRules["r"] = rule
+		},
+		"workload phase": func(s internraft.ClusterState) {
+			wl := s.Workloads["w"]
+			wl.Phase = types.PhaseRunning
+			s.Workloads["w"] = wl
+		},
+		"node status": func(s internraft.ClusterState) {
+			n := s.Nodes["n"]
+			n.Status = types.NodeDraining
+			s.Nodes["n"] = n
+		},
+	}
+	for name, change := range changes {
+		state := newState()
+		before := stateHash(state)
+		change(state)
+		if stateHash(state) == before {
+			t.Errorf("%s change did not trigger a proxy config rewrite", name)
+		}
+	}
+}
+
 func TestResolveJoinTokenPersistsExplicitTokenOnJoiningNode(t *testing.T) {
 	dataDir := t.TempDir()
 	got := resolveJoinToken(dataDir, "join-secret", false)

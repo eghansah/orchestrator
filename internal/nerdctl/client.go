@@ -725,7 +725,7 @@ func (c *Client) RunContainerWithSecrets(ctx context.Context, workloadID, specHa
 	}
 	args = append(args[:imageIdx:imageIdx], append(labelArgs, args[imageIdx:]...)...)
 
-	_, err = c.exec(ctx, insecure, hostsDir, args...)
+	_, err = c.execAwaitingPort(ctx, insecure, hostsDir, args...)
 	if err != nil {
 		slog.Error("nerdctl: run container failed", "name", spec.Name, "err", err)
 		return err
@@ -1433,7 +1433,7 @@ func (c *Client) ComposeUpWithSecrets(ctx context.Context, workloadID, specHash 
 	if err := os.WriteFile(composeFile, []byte(composeYAML), 0o600); err != nil {
 		return fmt.Errorf("write compose file: %w", err)
 	}
-	if _, err = c.exec(ctx, spec.InsecureRegistry, hostsDir, composeArgs...); err != nil {
+	if _, err = c.execAwaitingPort(ctx, spec.InsecureRegistry, hostsDir, composeArgs...); err != nil {
 		return err
 	}
 	pruneStackSecrets(spec)
