@@ -4,6 +4,25 @@ This guide is for orchestrator nodes with **no internet access at all**. If your
 
 Everything a target node needs — including the rootless container runtime itself (containerd, runc, CNI plugins, RootlessKit) — is fetched once on a machine that *does* have internet, bundled into a single tarball, and transferred to the air-gapped node. `install.sh` never makes a network call, and it never runs as root or invokes `sudo` — it refuses to run at all if launched as root. Everything it does is confined to the invoking user's own home directory and `systemd --user` scope.
 
+## One command (x86_64, with internet access)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/eghansah/orchestrator/main/scripts/get.sh |
+  sudo bash -s -- --ingressd-http 0.0.0.0:8080 --ingressd-https 0.0.0.0:8443
+```
+
+[`get.sh`](../scripts/get.sh) downloads the latest release, and nerdctl and
+OpenBao from their own projects, checks each against a checksum, and runs the
+installer: with `sudo` it prepares the host and installs for a user named `orch`;
+the orchestrator does not run as root. The two options make apps reachable from
+other machines; leave them out to keep the ingress on `127.0.0.1`. Arguments go to
+`install.sh`, so pass `--join …` to add a node, and pass any listen addresses
+again when upgrading. To read the script before running it, download it first.
+`ORCHESTRATOR_VERSION` picks a release.
+
+To publish a release for it, attach the `make release` tarballs and
+`checksums.sha256` to the GitHub release.
+
 ## Installer zip (new box, with OpenBao)
 
 Build on a machine with internet access (amd64 only):

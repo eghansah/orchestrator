@@ -6,6 +6,9 @@ All notable changes to the Orchestrator are documented here.
 
 ## Unreleased — Security hardening
 
+### Install
+- `scripts/get.sh` installs from a GitHub release in one command; release tarballs now carry `prepare-host.sh` and `install-openbao.sh`.
+
 ### Apps
 - `x-orchestrator.domain` serves an app on an existing domain once its release is live.
 - An app owns its workload and ingress rule: direct edits and removal are refused. New: `ctl app rm` and `ctl app detach` (protocol version 5).
