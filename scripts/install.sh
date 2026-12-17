@@ -217,7 +217,7 @@ addresses() {
 # choose_address VAR "question" default "extra choice|value"... — offers the
 # extra choices, then this machine's addresses. An address may also be typed.
 choose_address() {
-	local var="$1" question="$2" default="$3" line reply i=0 picked=""
+	local var="$1" question="$2" default="$3" line choice i=0 picked=""
 	shift 3
 	local values=() labels=()
 	for line in "$@"; do
@@ -235,15 +235,15 @@ choose_address() {
 		[ "${values[$i]}" != "$default" ] || picked=$((i + 1))
 	done
 	while true; do
-		ask reply "Choose a number or type an address" "${picked:-${default:-1}}"
-		[[ "$reply" =~ ^[0-9]+$ ]] || break
-		if [ "$reply" -ge 1 ] && [ "$reply" -le "${#values[@]}" ]; then
-			reply="${values[$((reply - 1))]}"
+		ask choice "Choose a number or type an address" "${picked:-${default:-1}}"
+		[[ "$choice" =~ ^[0-9]+$ ]] || break
+		if [ "$choice" -ge 1 ] && [ "$choice" -le "${#values[@]}" ]; then
+			choice="${values[$((choice - 1))]}"
 			break
 		fi
 		warn "choose 1 to ${#values[@]}"
 	done
-	printf -v "$var" '%s' "$reply"
+	printf -v "$var" '%s' "$choice"
 }
 
 # yes_no "question" y|n — succeeds for yes.
