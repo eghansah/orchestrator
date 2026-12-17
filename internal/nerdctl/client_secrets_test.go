@@ -162,3 +162,17 @@ func TestBuildRunArgs_SecretMountsPrecedeImage(t *testing.T) {
 		t.Errorf("secret mount at index %d comes after image at index %d; nerdctl would treat it as a container command arg, not a run flag: %v", mountIdx, imgIdx, args)
 	}
 }
+
+func TestStageSecretFilesRefusesNamesThatLeaveRoot(t *testing.T) {
+	// The check comes before anything touches the disk, so no tmpfs is needed.
+	root := filepath.Join(t.TempDir(), "staging")
+	for _, f := range []types.ResolvedSecretFile{
+		{Name: "../escape"}, {Name: "a/b"}, {Name: ".."}, {Name: "."}, {Name: ""},
+		{Name: "ok", Service: "../up"},
+	} {
+		err := stageSecretFiles(root, []types.ResolvedSecretFile{f}, func(f types.ResolvedSecretFile) string { return f.Service })
+		if err == nil || strings.Contains(err.Error(), "tmpfs") {
+			t.Errorf("name %q service %q: err = %v, want a name refusal", f.Name, f.Service, err)
+		}
+	}
+}

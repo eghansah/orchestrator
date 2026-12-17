@@ -842,6 +842,9 @@ func (s *Server) CreateSecret(ctx context.Context, req *gen.CreateSecretRequest)
 	if req.Name == "" {
 		return nil, status.Error(codes.InvalidArgument, "name is required")
 	}
+	if err := types.ValidateStoredName(req.Name); err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
 	if req.Value == "" {
 		return nil, status.Error(codes.InvalidArgument, "value is required")
 	}
@@ -918,6 +921,9 @@ func (s *Server) ListSecrets(_ context.Context, _ *gen.ListSecretsRequest) (*gen
 func (s *Server) CreateConfigValue(_ context.Context, req *gen.CreateConfigValueRequest) (*gen.CreateConfigValueResponse, error) {
 	if req.Name == "" {
 		return nil, status.Error(codes.InvalidArgument, "name is required")
+	}
+	if err := types.ValidateStoredName(req.Name); err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 	if req.Value == "" {
 		return nil, status.Error(codes.InvalidArgument, "value is required")

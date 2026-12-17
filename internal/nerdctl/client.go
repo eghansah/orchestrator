@@ -279,6 +279,15 @@ func stageSecretFiles(root string, files []types.ResolvedSecretFile, subdir func
 	if len(files) == 0 {
 		return nil
 	}
+	// Names created before they were validated must still not leave root.
+	for _, f := range files {
+		if f.Name == "." || f.Name != filepath.Base(f.Name) || !filepath.IsLocal(f.Name) {
+			return fmt.Errorf("secret file name %q is not a plain file name", f.Name)
+		}
+		if sub := subdir(f); sub != "" && !filepath.IsLocal(sub) {
+			return fmt.Errorf("secret file %q: invalid service name %q", f.Name, sub)
+		}
+	}
 	if err := os.RemoveAll(root); err != nil {
 		return fmt.Errorf("clear secret staging dir %s: %w", root, err)
 	}

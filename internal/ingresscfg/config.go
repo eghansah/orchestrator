@@ -2,6 +2,8 @@ package ingresscfg
 
 import (
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,6 +93,12 @@ func Write(dataDir string, state internraft.ClusterState, meshEntries []meshidx.
 					break
 				}
 			}
+		}
+
+		// Rules stored before these were validated must not reach HAProxy.
+		if err := errors.Join(types.ValidateIngressHost(host), types.ValidateIngressPath(rule.PathPrefix)); err != nil {
+			slog.Warn("ingress rule left out of the proxy configuration", "rule", rule.ID, "err", err)
+			continue
 		}
 
 		wl, ok := findWorkload(state, parseFQDN(rule.ContainerFQDN))

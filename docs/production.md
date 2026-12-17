@@ -85,17 +85,16 @@ scp bin/ctl                                  user@node2:~/bin/
   --registry-addr "" \
   --ingressd-http "" \
   --dns-addr :5353 \
-  --web-addr :7948
+  --web-addr 127.0.0.1:7948
 ```
 
-The node bootstraps a single-node Raft cluster, generates a self-signed TLS identity, and prints a join token:
+The node bootstraps a single-node Raft cluster, generates a self-signed TLS identity, and creates a join token. The join string is written to `<data-dir>/join-string`, and the token alone to `<data-dir>/join-token`:
 
 ```
-*** Join token: a3f9c2d1e4b8071f ***
-  Joining nodes require: --join-token a3f9c2d1e4b8071f@sha256:cb1aa8f6…17c7
+a3f9c2d1e4b8071f@sha256:cb1aa8f6…17c7
 ```
 
-Save this join string. It is also written to `<data-dir>/join-string`, and the token alone to `<data-dir>/join-token`. The `@sha256:` part is the pin of this node's certificate, which lets a joining node verify it before sending the token.
+Pass the join string to `--join-token` on each new node. The `@sha256:` part is the pin of this node's certificate, which lets a joining node verify it before sending the token.
 
 Verify the node is up:
 ```bash
@@ -209,7 +208,7 @@ journalctl --user -u orchestrator -f
 | `--admin-token` | auto-generated | Bearer token for ControlService RPCs and web console; loaded from `<data-dir>/admin-token` if omitted |
 | `--ingress-addr` | `:8080` | HTTP ingress proxy listen address; empty to disable |
 | `--dns-addr` | disabled | DNS listen address for `svc.local` zone, e.g. `:5353` |
-| `--web-addr` | `:7948` | Web console listen address; empty to disable |
+| `--web-addr` | `127.0.0.1:7948` | Web console listen address; use `0.0.0.0:7948` with `--web-tls` for remote access; empty to disable |
 | `--data-addr` | auto-detected | Routable IP used as the ingress/service backend address |
 | `--nerdctl` | `nerdctl` | Path to the nerdctl binary |
 | `--namespace` | `orchestrator` | nerdctl namespace for managed containers |
@@ -490,12 +489,7 @@ ctl ingress create --host api.example.com --path / --service api
 
 ### Admin token (ControlService + web console)
 
-All `ctl` commands and web console API calls require a bearer token. On first bootstrap the token is auto-generated, printed to stdout, and saved to `<data-dir>/admin-token`:
-
-```
-*** Admin token: a3f9c2d1e4b8071f2c4e6a8b0d3f5e7c ***
-Store this in ~/.config/orchestrator/token or use: --token a3f9c2d1e4b8071f2c4e6a8b0d3f5e7c
-```
+All `ctl` commands and web console API calls require a bearer token. On first bootstrap the token is auto-generated and saved to `<data-dir>/admin-token`. It is printed only if it cannot be saved.
 
 **Distribute the token to operators:**
 ```bash
@@ -552,7 +546,7 @@ The join token is a 128-bit random hex string generated on bootstrap and written
 
 Any node can become leader, so every node needs the token: joining nodes persist the `--join-token` they were started with into their own `<data-dir>/join-token`. A leader with no join token configured refuses to admit new nodes (`PermissionDenied`); already-registered nodes keep working. Nodes joined before the token was persisted on joining nodes should be given `--join-token` (or the file) once, so a later leadership change does not block new joins.
 
-If the token file is lost: stop all nodes, delete all `<data-dir>/join-token` files, restart the bootstrap node (it regenerates and prints a new token), then rejoin all other nodes with the new token. The Raft log and workload state are preserved.
+If the token file is lost: stop all nodes, delete all `<data-dir>/join-token` files, restart the bootstrap node (it generates a new token file), then rejoin all other nodes with the new token. The Raft log and workload state are preserved.
 
 ### Firewall rules
 
@@ -740,7 +734,12 @@ ctl deleted list|restore|delete
 
 ## Web console
 
-The web console is available at `http://<node>:7948`. It provides:
+The web console listens on `127.0.0.1:7948`. Reach it through an SSH tunnel
+(`ssh -L 7948:127.0.0.1:7948 user@<node>`), or start the node with
+`--web-addr 0.0.0.0:7948 --web-tls`. Up to v0.1.12 it listened on all interfaces by
+default: a node started without `--web-addr` is now reachable only locally.
+
+It provides:
 - Cluster overview (leader, node count, workload phases)
 - Workload list with port allocation details
 - Node list with resource info
@@ -816,6 +815,25 @@ The full cluster state is in the Raft log. Back up `<data-dir>/raft/` on every n
 To restore a node from backup: stop the process, replace `<data-dir>/raft/` with the backup, restart. If restoring the entire cluster from a snapshot, restore on all nodes simultaneously to avoid log divergence.
 
 ---
+
+## Limits and hardening
+
+- The built-in registry is read-only: it serves only the images embedded in the
+  binary, and nodes pull them by digest. `docker push` to it is refused.
+- A new secret or config value name may use letters, digits, `.`, `_` and `-`,
+  up to 128 characters, not starting with `.` or `-`. Existing names keep working.
+- The web console accepts request bodies up to 10 MiB (64 KiB on login and MFA)
+  and allows one minute to send a request.
+- An ingress request forwarded to another node is limited to about 4 MiB.
+- Disabling or deleting a user, or resetting their MFA, ends their sessions. The
+  bootstrap `admin` session lasts until it expires (8 hours) or logs out.
+- Nodes forward traffic only to ports allocated to their own workloads.
+- The web console allows 10 failed sign-ins per address and username, and 50 per
+  address, in 5 minutes. Behind a reverse proxy all users share its address.
+- Ingress host names may not contain spaces or punctuation other than `.`, `-`,
+  `_`, a leading `*.` and a `:port`. Path prefixes must start with `/` and may not
+  contain spaces, quotes, `#`, `\` or braces. Stored rules that break this are
+  left out of the proxy configuration and logged.
 
 ## Troubleshooting
 

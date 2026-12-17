@@ -2,6 +2,7 @@ package ingress
 
 import (
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -17,6 +18,9 @@ import (
 	"github.com/eghansah/orchestrator/internal/tlsutil"
 	"github.com/eghansah/orchestrator/pkg/types"
 )
+
+// maxForwardBody is gRPC's default message limit.
+const maxForwardBody = 4 << 20
 
 // Proxy is an HTTP handler that routes inbound requests to containers using
 // IngressRule records stored in Raft. Containers are bound to 127.0.0.1 (loopback)
@@ -115,8 +119,15 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // forwardRemote tunnels the HTTP request to the remote node's ForwardHTTP gRPC RPC.
 func (p *Proxy) forwardRemote(w http.ResponseWriter, r *http.Request, node types.Node, allocatedPort uint32) {
-	body, err := io.ReadAll(r.Body)
+	// The body is buffered into one gRPC message, so refuse what cannot fit
+	// before reading it all into memory.
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxForwardBody))
 	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			http.Error(w, "request body too large to forward to another node", http.StatusRequestEntityTooLarge)
+			return
+		}
 		http.Error(w, "read request body: "+err.Error(), http.StatusBadGateway)
 		return
 	}

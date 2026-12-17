@@ -356,6 +356,12 @@ func (p *Peer) AssignWorkload(workloadID, nodeID string) error {
 
 // ApplyIngress writes an ingress rule into the Raft log.
 func (p *Peer) ApplyIngress(rule types.IngressRule) error {
+	if err := types.ValidateIngressHost(rule.Host); err != nil {
+		return &RejectedError{err}
+	}
+	if err := types.ValidateIngressPath(rule.PathPrefix); err != nil {
+		return &RejectedError{err}
+	}
 	return p.apply(cmdApplyIngress, rule)
 }
 
@@ -376,6 +382,13 @@ func (p *Peer) RemoveService(serviceID string) error {
 
 // ApplyDomain writes a domain (TLS cert store entry) into the Raft log.
 func (p *Peer) ApplyDomain(d types.Domain) error {
+	// Only a new or changed name is checked, so that a domain stored before the
+	// check existed can still be disabled or renewed.
+	if old, ok := p.State().Domains[d.ID]; !ok || old.Name != d.Name {
+		if err := types.ValidateIngressHost(d.Name); err != nil {
+			return &RejectedError{err}
+		}
+	}
 	return p.apply(cmdApplyDomain, d)
 }
 

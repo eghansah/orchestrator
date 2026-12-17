@@ -117,6 +117,7 @@ type config struct {
 	nettestImageTag        string // repo:tag for the nettest connectivity-probe image
 	nettestImageDigest     string // manifest digest of the embedded nettest image
 	fetcherImageTag        string // repo:tag for the secret-fetcher image
+	fetcherImageDigest     string // manifest digest of the embedded secret-fetcher image
 }
 
 func parseFlags() config {
@@ -137,7 +138,7 @@ func parseFlags() config {
 	flag.StringVar(&cfg.adminToken, "admin-token", "", "bearer token for ControlService RPCs (auto-generated if bootstrapping)")
 	flag.StringVar(&cfg.webPassword, "web-password", "", "password for web console login (auto-generated if bootstrapping)")
 	flag.BoolVar(&cfg.webDisableMFA, "web-disable-mfa", false, "disable TOTP MFA for web console logins")
-	flag.StringVar(&cfg.webAddr, "web-addr", ":7948", "web console listen address (empty to disable)")
+	flag.StringVar(&cfg.webAddr, "web-addr", "127.0.0.1:7948", "web console listen address; use 0.0.0.0:7948 with --web-tls to allow remote access (empty to disable)")
 	flag.StringVar(&cfg.webPrefix, "web-prefix", "", "URL prefix for the web console, e.g. /console (empty = serve at root)")
 	flag.BoolVar(&cfg.webTLS, "web-tls", false, "serve the web console over HTTPS (uses the node's self-signed cert unless --web-tls-cert/--web-tls-key are set)")
 	flag.StringVar(&cfg.webTLSCert, "web-tls-cert", "", "path to a PEM certificate (chain) for the web console; requires --web-tls-key")
@@ -314,8 +315,9 @@ func main() {
 			slog.Warn("local registry: failed to load secret-fetcher image", "err", err)
 		} else if dig != "" {
 			cfg.fetcherImageTag = fetcherTag
+			cfg.fetcherImageDigest = dig
 		}
-		regSrv := &http.Server{Addr: cfg.registryAddr, Handler: reg.Handler()}
+		regSrv := newHTTPServer(cfg.registryAddr, reg.Handler())
 		go func() {
 			slog.Info("local registry listening", "addr", cfg.registryAddr, "images", reg.ImageCount())
 			if err := regSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -359,16 +361,14 @@ func main() {
 	ns := &nodeServer{
 		Agent:      ag,
 		peer:       peer,
+		nodeID:     cfg.nodeID,
 		grpcAddr:   cfg.grpcAddr,
 		joinToken:  cfg.joinToken,
 		ownCertDER: ownCertDER,
 	}
-	nettestImage := ""
-	if cfg.nettestImageTag != "" {
-		nettestImage = cfg.registryAddr + "/" + cfg.nettestImageTag
-	}
-	if cfg.fetcherImageTag != "" {
-		ag.SetFetcherImage(cfg.registryAddr + "/" + cfg.fetcherImageTag)
+	nettestImage := localregistry.PinnedRef(cfg.registryAddr, cfg.nettestImageTag, cfg.nettestImageDigest)
+	if ref := localregistry.PinnedRef(cfg.registryAddr, cfg.fetcherImageTag, cfg.fetcherImageDigest); ref != "" {
+		ag.SetFetcherImage(ref)
 	}
 	ctrl := control.New(peer, cfg.nodeID, cfg.grpcAddr, tlsCert, ag, cfg.dataDir, nettestImage)
 
@@ -384,7 +384,7 @@ func main() {
 			GroupDN:        cfg.ldapGroupDN,
 		})
 		webSrv.SetSystemServices(services)
-		httpSrv := &http.Server{Addr: cfg.webAddr, Handler: webSrv.Handler()}
+		httpSrv := newWebServer(cfg.webAddr, webSrv.Handler())
 		if cfg.webTLS {
 			webCert := tlsCert
 			if cfg.webTLSCert != "" {
@@ -415,7 +415,7 @@ func main() {
 		proxy = ingress.New(peer, cfg.nodeID, tlsCert)
 	}
 	if cfg.ingressAddr != "" {
-		ingressSrv := &http.Server{Addr: cfg.ingressAddr, Handler: proxy}
+		ingressSrv := newHTTPServer(cfg.ingressAddr, proxy)
 		go func() {
 			slog.Info("ingress proxy listening", "addr", cfg.ingressAddr)
 			if err := ingressSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -425,7 +425,8 @@ func main() {
 		defer ingressSrv.Shutdown(context.Background()) //nolint:errcheck
 	}
 	if cfg.ingressTLSAddr != "" {
-		ingressTLSSrv := &http.Server{Addr: cfg.ingressTLSAddr, Handler: proxy, TLSConfig: proxy.TLSConfig()}
+		ingressTLSSrv := newHTTPServer(cfg.ingressTLSAddr, proxy)
+		ingressTLSSrv.TLSConfig = proxy.TLSConfig()
 		go func() {
 			slog.Info("ingress TLS proxy listening", "addr", cfg.ingressTLSAddr)
 			if err := ingressTLSSrv.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
@@ -611,6 +612,7 @@ func newGRPCServer(cert tls.Certificate, isPinned func([]byte) bool, adminToken 
 type nodeServer struct {
 	*agent.Agent
 	peer       *internraft.Peer
+	nodeID     string // this node
 	grpcAddr   string
 	joinToken  string // empty = no new nodes admitted; non-empty = enforced
 	ownCertDER []byte // returned in HeartbeatResponse so joining nodes can pin us
@@ -731,22 +733,32 @@ func (ns *nodeServer) ForwardHTTP(ctx context.Context, req *gen.ForwardHTTPReque
 	if req.AllocatedPort == 0 {
 		return nil, status.Error(codes.InvalidArgument, "allocated_port is required")
 	}
-	url := fmt.Sprintf("http://127.0.0.1:%d%s", req.AllocatedPort, req.Path)
-	httpReq, err := http.NewRequestWithContext(ctx, req.Method, url, bytes.NewReader(req.Body))
+	if err := ns.checkForwardPort(req.AllocatedPort); err != nil {
+		return nil, err
+	}
+	httpReq, err := forwardRequest(ctx, req.Method, req.AllocatedPort, req.Path)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "build request: %v", err)
+		return nil, status.Errorf(codes.InvalidArgument, "build request: %v", err)
+	}
+	if len(req.Body) > 0 {
+		httpReq.Body = io.NopCloser(bytes.NewReader(req.Body))
+		httpReq.ContentLength = int64(len(req.Body))
 	}
 	for _, h := range req.Headers {
 		httpReq.Header.Add(h.Name, h.Value)
 	}
-	resp, err := http.DefaultClient.Do(httpReq)
+	resp, err := forwardClient.Do(httpReq)
 	if err != nil {
 		return nil, status.Errorf(codes.Unavailable, "forward: %v", err)
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
+	// A larger body could not be sent back anyway: it exceeds the gRPC message limit.
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxForwardBody+1))
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "read body: %v", err)
+	}
+	if len(body) > maxForwardBody {
+		return nil, status.Errorf(codes.ResourceExhausted, "response body exceeds %d bytes", maxForwardBody)
 	}
 	out := &gen.ForwardHTTPResponse{StatusCode: int32(resp.StatusCode), Body: body}
 	for name, vals := range resp.Header {
@@ -768,6 +780,10 @@ func (ns *nodeServer) ForwardTCP(stream gen.NodeService_ForwardTCPServer) error 
 	portMsg, ok := first.Payload.(*gen.ForwardTCPRequest_AllocatedPort)
 	if !ok || portMsg.AllocatedPort == 0 {
 		return status.Error(codes.InvalidArgument, "first message must set allocated_port")
+	}
+
+	if err := ns.checkForwardPort(portMsg.AllocatedPort); err != nil {
+		return err
 	}
 
 	backend, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", portMsg.AllocatedPort))
@@ -1190,13 +1206,24 @@ func resolveJoinToken(dataDir, flagToken string, bootstrap bool) string {
 
 	// Bootstrap with no token: generate, persist, and print.
 	token := generateToken()
-	if err := os.MkdirAll(dataDir, 0o700); err == nil {
-		if err := os.WriteFile(tokenFile, []byte(token), 0o600); err != nil {
-			slog.Warn("could not save join token to file", "path", tokenFile, "err", err)
-		}
-	}
-	fmt.Printf("\n  *** Join token: %s ***\n", token)
+	announceSecret("Join token", tokenFile, token)
 	return token
+}
+
+// announceSecret saves a generated credential and says where it is. Output goes
+// to the system journal, so the value is printed only if it cannot be saved and
+// would otherwise be lost.
+func announceSecret(label, path, value string) {
+	err := os.MkdirAll(filepath.Dir(path), 0o700)
+	if err == nil {
+		err = os.WriteFile(path, []byte(value), 0o600)
+	}
+	if err != nil {
+		slog.Warn("could not save generated credential", "path", path, "err", err)
+		fmt.Printf("\n  *** %s: %s ***\n\n", label, value)
+		return
+	}
+	fmt.Printf("\n  *** %s saved to %s ***\n\n", label, path)
 }
 
 // resolveAdminToken follows the same precedence as resolveJoinToken:
@@ -1226,13 +1253,7 @@ func resolveAdminToken(dataDir, flagToken string, bootstrap bool) string {
 	}
 
 	token := generateToken()
-	if err := os.MkdirAll(dataDir, 0o700); err == nil {
-		if err := os.WriteFile(tokenFile, []byte(token), 0o600); err != nil {
-			slog.Warn("could not save admin token to file", "path", tokenFile, "err", err)
-		}
-	}
-	fmt.Printf("\n  *** Admin token: %s ***\n", token)
-	fmt.Printf("  Store this in ~/.config/orchestrator/token or use: --token %s\n\n", token)
+	announceSecret("Admin token", tokenFile, token)
 	return token
 }
 
@@ -1264,13 +1285,7 @@ func resolveWebPassword(dataDir, flagVal string, bootstrap bool) string {
 	}
 
 	pw := generateToken()
-	if err := os.MkdirAll(dataDir, 0o700); err == nil {
-		if err := os.WriteFile(pwFile, []byte(pw), 0o600); err != nil {
-			slog.Warn("could not save web console password to file", "path", pwFile, "err", err)
-		}
-	}
-	fmt.Printf("\n  *** Web console password: %s ***\n", pw)
-	fmt.Printf("  Login at the web console with username: admin\n\n")
+	announceSecret("Web console password (user: admin)", pwFile, pw)
 	return pw
 }
 
@@ -1511,6 +1526,11 @@ func runningImageDigest(ctx context.Context, bin, namespace, sockAddr, name stri
 	if imageRef == "" {
 		return ""
 	}
+	// A container created from a digest reference already names its content,
+	// and nerdctl cannot inspect an image by such a reference.
+	if _, digest, pinned := strings.Cut(imageRef, "@"); pinned {
+		return digest
+	}
 	digOut, err := nerdctlCmd(ctx, bin, namespace, sockAddr,
 		"inspect", "--type=image", "--format", "{{if .RepoDigests}}{{index .RepoDigests 0}}{{end}}", imageRef).Output()
 	if err != nil {
@@ -1536,7 +1556,10 @@ func reconcileIngressd(ctx context.Context, cfg config, meshReady bool) error {
 	if tag == "" {
 		tag = "ingressd:latest"
 	}
-	image := cfg.registryAddr + "/" + tag
+	image := localregistry.PinnedRef(cfg.registryAddr, tag, cfg.ingressdImageDigest)
+	if image == "" {
+		return fmt.Errorf("no embedded ingressd image to run")
+	}
 
 	prev, hasPrev := readIngressdState(cfg.dataDir)
 	// Replace the container when its bind settings change or when the embedded
@@ -1704,7 +1727,10 @@ func reconcileMeshRouter(ctx context.Context, cfg config, meshAddr, meshSubnet, 
 	if tag == "" {
 		tag = "meshrouterd:latest"
 	}
-	image := cfg.registryAddr + "/" + tag
+	image := localregistry.PinnedRef(cfg.registryAddr, tag, cfg.meshrouterdImageDigest)
+	if image == "" {
+		return fmt.Errorf("no embedded meshrouterd image to run")
+	}
 
 	prev, hasPrev := readMeshrouterdState(cfg.dataDir)
 	stale := !hasPrev ||

@@ -60,7 +60,9 @@ type Server struct {
 	systemServices *systemservices.Controller
 
 	sessionsMu sync.RWMutex
-	sessions   map[string]time.Time // per-login token → expiry
+	sessions   map[string]session // per-login token → owner and expiry
+
+	logins attemptLimiter
 
 	pendingMu sync.Mutex
 	pending   map[string]pendingMFA // short-lived token → pending MFA state
@@ -75,6 +77,12 @@ func (s *Server) SetSystemServices(controller *systemservices.Controller) {
 const sessionTTL = 8 * time.Hour
 const pendingTTL = 5 * time.Minute
 
+// session is one login. userID is empty for the bootstrap admin.
+type session struct {
+	userID string
+	expiry time.Time
+}
+
 type pendingMFA struct {
 	username string
 	isSetup  bool   // true = first-time enrollment; false = regular verify
@@ -82,28 +90,53 @@ type pendingMFA struct {
 	expiry   time.Time
 }
 
-func (s *Server) newSession() string {
+func (s *Server) newSession(userID string) string {
 	b := make([]byte, 16)
 	_, _ = crand.Read(b)
 	token := fmt.Sprintf("%x", b)
 	s.sessionsMu.Lock()
-	s.sessions[token] = time.Now().Add(sessionTTL)
+	s.sessions[token] = session{userID: userID, expiry: time.Now().Add(sessionTTL)}
 	s.sessionsMu.Unlock()
 	return token
 }
 
+// isValidSession checks the token against the current user list on every
+// request, so a disabled or deleted user is locked out at once, including when
+// the change was made on another node.
 func (s *Server) isValidSession(token string) bool {
 	s.sessionsMu.Lock()
-	defer s.sessionsMu.Unlock()
-	exp, ok := s.sessions[token]
+	sess, ok := s.sessions[token]
+	s.sessionsMu.Unlock()
 	if !ok {
 		return false
 	}
-	if time.Now().After(exp) {
-		delete(s.sessions, token)
+	if time.Now().After(sess.expiry) || !sessionOwnerActive(s.peer.State().Users, sess.userID) {
+		s.revokeSession(token)
 		return false
 	}
 	return true
+}
+
+// sessionOwnerActive reports whether a session's owner may still use it. The
+// bootstrap admin is not a stored user; its session lasts until it expires, so
+// that creating the first user does not lock the operator out mid-setup.
+func sessionOwnerActive(users map[string]types.User, userID string) bool {
+	if userID == "" {
+		return true
+	}
+	u, ok := users[userID]
+	return ok && u.Enabled
+}
+
+// revokeUserSessions ends every session a user holds on this node.
+func (s *Server) revokeUserSessions(userID string) {
+	s.sessionsMu.Lock()
+	defer s.sessionsMu.Unlock()
+	for token, sess := range s.sessions {
+		if sess.userID == userID {
+			delete(s.sessions, token)
+		}
+	}
 }
 
 func (s *Server) revokeSession(token string) {
@@ -156,7 +189,7 @@ func New(peer *internraft.Peer, ctrl *control.Server, ag *agent.Agent, adminToke
 		version:     version,
 		disableMFA:  disableMFA,
 		ldap:        ldapCfg,
-		sessions:    make(map[string]time.Time),
+		sessions:    make(map[string]session),
 		pending:     make(map[string]pendingMFA),
 	}
 }
@@ -276,7 +309,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/", spaHandler{fs: http.FS(sub), prefix: s.prefix})
 
 	if s.prefix == "" {
-		return mux
+		return securityHeaders("", mux)
 	}
 
 	// Mount the inner mux under the prefix and redirect bare prefix → prefix/.
@@ -285,7 +318,7 @@ func (s *Server) Handler() http.Handler {
 	outer.HandleFunc(s.prefix, func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, s.prefix+"/", http.StatusMovedPermanently)
 	})
-	return outer
+	return securityHeaders(s.prefix, outer)
 }
 
 // auth wraps a handler to require either a valid session token (from login) or
@@ -314,6 +347,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	succeeded, ok := s.allowAttempt(w, r, req.Username)
+	if !ok {
+		return
+	}
 	state := s.peer.State()
 
 	if hasActiveUsers(state.Users) {
@@ -333,8 +370,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnauthorized, "invalid credentials")
 			return
 		}
+		succeeded()
 		if s.disableMFA {
-			writeJSON(w, map[string]string{"token": s.newSession()})
+			writeJSON(w, map[string]string{"token": s.newSession(u.ID)})
 			return
 		}
 		if !u.MFAEnabled {
@@ -383,7 +421,8 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
-	writeJSON(w, map[string]string{"token": s.newSession()})
+	succeeded()
+	writeJSON(w, map[string]string{"token": s.newSession("")})
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -412,6 +451,10 @@ func (s *Server) handleMFA(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
+	succeeded, ok := s.allowAttempt(w, r, "mfa:"+pm.username)
+	if !ok {
+		return
+	}
 	secret := pm.secret
 	if !pm.isSetup {
 		secret = u.MFASecret
@@ -420,6 +463,7 @@ func (s *Server) handleMFA(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "invalid MFA code")
 		return
 	}
+	succeeded()
 	if pm.isSetup {
 		if !s.peer.IsLeader() {
 			writeError(w, http.StatusServiceUnavailable, "not the leader")
@@ -432,7 +476,7 @@ func (s *Server) handleMFA(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, map[string]string{"token": s.newSession()})
+	writeJSON(w, map[string]string{"token": s.newSession(u.ID)})
 }
 
 // ── API handlers ──────────────────────────────────────────────────────────────
@@ -2051,6 +2095,9 @@ func (s *Server) handleToggleUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, raftHTTPStatus(err), "apply user: "+err.Error())
 		return
 	}
+	if !existing.Enabled {
+		s.revokeUserSessions(existing.ID) // so re-enabling does not revive them
+	}
 	writeJSON(w, userJSON{
 		ID:         existing.ID,
 		Username:   existing.Username,
@@ -2066,6 +2113,7 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, raftHTTPStatus(err), "remove user: "+err.Error())
 		return
 	}
+	s.revokeUserSessions(id)
 	writeJSON(w, map[string]bool{"accepted": true})
 }
 
@@ -2087,6 +2135,7 @@ func (s *Server) handleResetUserMFA(w http.ResponseWriter, r *http.Request) {
 		writeError(w, raftHTTPStatus(err), "reset mfa: "+err.Error())
 		return
 	}
+	s.revokeUserSessions(id)
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
@@ -3136,6 +3185,10 @@ func (s *Server) handleCreateSecret(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "name and value are required")
 		return
 	}
+	if err := types.ValidateStoredName(req.Name); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	// The OpenBao path is derived from the name, so writing first for a name
 	// that already exists would overwrite that secret's value.
 	for _, existing := range s.peer.State().Secrets {
@@ -3274,6 +3327,10 @@ func (s *Server) handleCreateConfigValue(w http.ResponseWriter, r *http.Request)
 	}
 	if req.Name == "" || req.Value == "" {
 		writeError(w, http.StatusBadRequest, "name and value are required")
+		return
+	}
+	if err := types.ValidateStoredName(req.Name); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	now := time.Now().UTC()
@@ -4104,6 +4161,19 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 			report.Skipped = append(report.Skipped, "secret "+se.Name+" already exists")
 			continue
 		}
+		// A bundle is outside input: check what it asks us to create. Names that
+		// already exist keep working.
+		var invalid error
+		if existing == nil {
+			invalid = types.ValidateStoredName(se.Name)
+		}
+		if invalid == nil {
+			invalid = types.ValidateSecretPath(se.BaoPath)
+		}
+		if invalid != nil {
+			report.Errors = append(report.Errors, "secret "+se.Name+": "+invalid.Error())
+			continue
+		}
 		sec := types.Secret{
 			ID:        newSecretID(),
 			Name:      se.Name,
@@ -4131,6 +4201,12 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 		if exists && !overwrite {
 			report.Skipped = append(report.Skipped, "config value "+ce.Name+" already exists")
 			continue
+		}
+		if !exists {
+			if err := types.ValidateStoredName(ce.Name); err != nil {
+				report.Errors = append(report.Errors, "config value "+ce.Name+": "+err.Error())
+				continue
+			}
 		}
 		cv := types.ConfigValue{
 			ID:        newConfigValueID(),

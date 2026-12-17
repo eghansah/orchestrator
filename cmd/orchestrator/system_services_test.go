@@ -70,7 +70,7 @@ esac
 	t.Setenv("NERDCTL_TOML", toml)
 	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(socket)))[:8]
 	record := filepath.Join(root, hash, "names", "orchestrator", "ingressd")
-	cfg := config{nerdctlBin: binary, namespace: "orchestrator", containerdAddr: socket, dataDir: dir, registryAddr: "127.0.0.1:9999", ingressdHTTP: "127.0.0.1:10000", ingressdHTTPS: "127.0.0.1:8443", ingressdImageTag: "ingressd:test"}
+	cfg := config{nerdctlBin: binary, namespace: "orchestrator", containerdAddr: socket, dataDir: dir, registryAddr: "127.0.0.1:9999", ingressdHTTP: "127.0.0.1:10000", ingressdHTTPS: "127.0.0.1:8443", ingressdImageTag: "ingressd:test", ingressdImageDigest: "sha256:0123"}
 	return cfg, state, calls, record
 }
 
@@ -116,7 +116,7 @@ func TestIngressLifecycleStopCleansAndStartCreatesMissingContainer(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"stop ingressd", "rm -f ingressd", "run -d --name ingressd", "-p 127.0.0.1:10000:80", "--network bridge --network mesh0"} {
+	for _, expected := range []string{"stop ingressd", "rm -f ingressd", "run -d --name ingressd", "127.0.0.1:9999/ingressd@sha256:0123", "-p 127.0.0.1:10000:80", "--network bridge --network mesh0"} {
 		if !strings.Contains(string(log), expected) {
 			t.Errorf("runtime calls missing %q: %s", expected, log)
 		}
@@ -128,7 +128,7 @@ func TestReconcileRestartsUnchangedStoppedContainerWithoutDuplicateRun(t *testin
 	if err := os.WriteFile(state, []byte("exited\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeIngressdState(cfg.dataDir, ingressdState{RegistryAddr: cfg.registryAddr, HTTPBind: cfg.ingressdHTTP, HTTPSBind: cfg.ingressdHTTPS, MeshAttached: true}); err != nil {
+	if err := writeIngressdState(cfg.dataDir, ingressdState{RegistryAddr: cfg.registryAddr, HTTPBind: cfg.ingressdHTTP, HTTPSBind: cfg.ingressdHTTPS, ImageDigest: cfg.ingressdImageDigest, MeshAttached: true}); err != nil {
 		t.Fatal(err)
 	}
 	if err := reconcileIngressd(context.Background(), cfg, true); err != nil {
@@ -145,7 +145,7 @@ func TestReconcileRecreatesExitedIngressdWhenStartFailsAfterReboot(t *testing.T)
 	if err := os.WriteFile(state, []byte("exited\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeIngressdState(cfg.dataDir, ingressdState{RegistryAddr: cfg.registryAddr, HTTPBind: cfg.ingressdHTTP, HTTPSBind: cfg.ingressdHTTPS, MeshAttached: true}); err != nil {
+	if err := writeIngressdState(cfg.dataDir, ingressdState{RegistryAddr: cfg.registryAddr, HTTPBind: cfg.ingressdHTTP, HTTPSBind: cfg.ingressdHTTPS, ImageDigest: cfg.ingressdImageDigest, MeshAttached: true}); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("SERVICE_TEST_START_ERROR", "true")
