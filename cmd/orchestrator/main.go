@@ -632,6 +632,10 @@ func (ns *nodeServer) Heartbeat(ctx context.Context, req *gen.HeartbeatRequest) 
 		return nil, status.Error(codes.Unauthenticated, "tls_cert does not match the certificate presented on the connection")
 	}
 
+	if ns.peer.IsRevoked(presented) {
+		return nil, status.Error(codes.PermissionDenied, "this node was removed from the cluster")
+	}
+
 	// Enforce join token when configured. Constant-time compare prevents timing attacks.
 	if ns.joinToken != "" {
 		if subtle.ConstantTimeCompare([]byte(req.JoinToken), []byte(ns.joinToken)) != 1 {
@@ -664,6 +668,10 @@ func (ns *nodeServer) Heartbeat(ctx context.Context, req *gen.HeartbeatRequest) 
 			if ns.joinToken == "" {
 				return nil, status.Error(codes.PermissionDenied, "this leader has no join token configured; new nodes cannot be admitted")
 			}
+			// An older build would silently drop state it does not know.
+			if req.ProtocolVersion < types.ProtocolVersion {
+				return nil, status.Error(codes.FailedPrecondition, "this node runs an older version than the leader; upgrade it before joining")
+			}
 			n := types.Node{
 				ID:           req.NodeId,
 				Address:      req.Address,
@@ -673,6 +681,8 @@ func (ns *nodeServer) Heartbeat(ctx context.Context, req *gen.HeartbeatRequest) 
 				MeshPubKey:   req.MeshPubKey,
 				MeshEndpoint: req.MeshEndpoint,
 				LastSeenAt:   time.Now(),
+
+				ProtocolVersion: req.ProtocolVersion,
 			}
 			if req.Resources != nil {
 				n.Resources = types.NodeResources{
@@ -820,6 +830,27 @@ func (ns *nodeServer) ForwardTCP(stream gen.NodeService_ForwardTCPServer) error 
 
 // ── Background goroutines ─────────────────────────────────────────────────────
 
+// ReportState accepts a node's report about itself. The leader also records
+// the sender's protocol version; an older node sends none, which records 0.
+func (ns *nodeServer) ReportState(ctx context.Context, req *gen.ReportStateRequest) (*gen.ReportStateResponse, error) {
+	if req.State == nil {
+		return &gen.ReportStateResponse{}, nil
+	}
+	id := req.State.NodeId
+	// Only the holder of a node's pinned certificate may speak for it: these
+	// reports drive placement, DNS and ingress.
+	n, known := ns.peer.State().Nodes[id]
+	if !known || !bytes.Equal(n.TLSCert, tlsutil.PeerCertDER(ctx)) {
+		return nil, status.Errorf(codes.PermissionDenied, "not allowed to report state for node %q", id)
+	}
+	if ns.peer.IsLeader() {
+		if _, err := ns.peer.UpdateNodeProtocol(id, req.ProtocolVersion); err != nil {
+			slog.Warn("protocol version update failed", "node", id, "err", err) // the next report retries
+		}
+	}
+	return ns.Agent.ReportState(ctx, req)
+}
+
 // refreshMeshFacts commits a registered node's changed mesh public key and
 // endpoint. Missing facts (older or mesh-disabled sender) are not an update;
 // a partial or malformed pair is rejected with InvalidArgument. Callers have
@@ -859,6 +890,9 @@ func selfRegisterLoop(ctx context.Context, peer *internraft.Peer, nodeID, grpcAd
 				continue
 			}
 			if _, ok := peer.State().Nodes[nodeID]; ok {
+				if _, err := peer.UpdateNodeProtocol(nodeID, types.ProtocolVersion); err != nil {
+					slog.Warn("own protocol version update failed", "err", err)
+				}
 				if err := refreshMeshFacts(peer, nodeID, meshPubKey, meshEndpoint); err != nil {
 					slog.Error("own mesh facts are invalid; not publishing them", "err", err)
 					return
@@ -877,6 +911,8 @@ func selfRegisterLoop(ctx context.Context, peer *internraft.Peer, nodeID, grpcAd
 					CPUCores: uint32(runtime.NumCPU()),
 				},
 				LastSeenAt: time.Now(),
+
+				ProtocolVersion: types.ProtocolVersion,
 			}
 			if err := peer.RegisterNode(n); err != nil {
 				if internraft.IsRejected(err) {
@@ -1050,6 +1086,8 @@ func doHeartbeat(
 		DataIp:       dataIP,
 		MeshPubKey:   meshPubKey,
 		MeshEndpoint: meshEndpoint,
+
+		ProtocolVersion: types.ProtocolVersion,
 	})
 	if err != nil {
 		slog.Warn("heartbeat RPC failed", "target", target.addr, "err", err)
@@ -1104,7 +1142,10 @@ func reportStateToNodes(ctx context.Context, ownCert tls.Certificate, nodeID, se
 			conn, err := grpc.NewClient(node.Address, grpc.WithTransportCredentials(credentials.NewTLS(tlsCfg)))
 			if err == nil {
 				defer conn.Close()
-				_, err = gen.NewNodeServiceClient(conn).ReportState(reportCtx, &gen.ReportStateRequest{State: types.ActualWorkloadStateToProto(snapshot)})
+				_, err = gen.NewNodeServiceClient(conn).ReportState(reportCtx, &gen.ReportStateRequest{
+					State:           types.ActualWorkloadStateToProto(snapshot),
+					ProtocolVersion: types.ProtocolVersion,
+				})
 			}
 			if err != nil {
 				slog.Warn("ReportState failed", "node", nodeID, "target", node.Address, "err", err)

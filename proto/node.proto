@@ -81,6 +81,7 @@ message HeartbeatRequest {
   // assigns the subnet/addr in cluster state; the node only publishes these two.
   string mesh_pub_key  = 9;  // WireGuard public key (base64)
   string mesh_endpoint = 10; // reachable WireGuard UDP endpoint (host:port)
+  uint32 protocol_version = 11;
 }
 
 message HeartbeatResponse {
@@ -92,6 +93,7 @@ message HeartbeatResponse {
 
 message ReportStateRequest {
   ActualWorkloadState state = 1;
+  uint32 protocol_version = 2; // the sender's, on every report
 }
 
 message ReportStateResponse {}

@@ -794,6 +794,21 @@ Rolling upgrade is safe between versions that share a Raft transport:
 
 The Raft log and BoltDB store are forward-compatible as long as the command types and state schema have not changed.
 
+**Protocol versions.** Each node reports a protocol version, shown by `ctl nodes` (`—` means an older build, or one that has not reported yet). A node that meets a Raft command it does not know now stops with `unknown command type` instead of skipping it; upgrade that node and start it again. Builds from before this change still skip unknown commands silently. To protect them, the leader refuses newer features until every node has reported a current version, naming the nodes that have not: workload secrets, deleting or restoring definitions, headless services, the HTTPS ingress policy, OpenBao-managed certificates and node removal. Other newer settings on existing objects (restart policy, `relocatable`, response timeouts) are not checked, so still finish the upgrade promptly. An older node cannot join a cluster.
+
+**What "stops on an unknown command" means.** Nothing upgrades itself: the process exits with an error, and exits again on restart until you install a newer binary. Its containers keep running. Only the leader writes commands, and it refuses newer ones while any node is older, so this should happen only after a downgrade. Downgrading is unsupported.
+
+### Removing a node from the cluster
+
+```bash
+ctl nodes rm node3            # refused while workloads are assigned to it
+ctl nodes rm --force node3    # they are treated as lost and may be moved
+```
+
+The node leaves the Raft cluster and its certificate is revoked, including on open connections. The leader cannot be removed. Use `--force` only when the node is powered off: otherwise a workload can end up running twice, and replicas with volumes start empty elsewhere. To remove several old, dead nodes, name them in one command.
+
+**Removal is not containment.** The node keeps the data it already received, which includes TLS private keys, registry passwords, the OpenBao credential and the join and admin tokens. Containers on it keep running. The join token still admits a new certificate. If the node was lost or may be compromised, change the join and admin tokens, the OpenBao credential, registry passwords and TLS keys.
+
 ### Backup and restore
 
 The full cluster state is in the Raft log. Back up `<data-dir>/raft/` on every node. The most important files are `raft.db` (BoltDB) and the `snapshots/` directory.

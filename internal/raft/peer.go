@@ -11,6 +11,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/hashicorp/raft"
@@ -86,7 +88,7 @@ func NewPeer(cfg Config) (*Peer, error) {
 	f := newFSM()
 	stream, err := newTLSStreamLayer(cfg.BindAddr, addr, *cfg.TLSCert, func(der []byte) bool {
 		return trust.contains(der) || pinnedIn(f.State(), der)
-	})
+	}, f.revoked)
 	if err != nil {
 		return nil, fmt.Errorf("listen for raft: %w", err)
 	}
@@ -121,6 +123,9 @@ func (p *Peer) syncTrustStore() {
 		var ders [][]byte
 		for _, n := range p.State().Nodes {
 			ders = append(ders, n.TLSCert)
+		}
+		if err := p.trust.remove(p.IsRevoked); err != nil {
+			slog.Warn("raft: drop revoked certificates failed", "err", err)
 		}
 		if err := p.trust.add(ders...); err != nil {
 			slog.Warn("raft: persist trusted peer certificates failed", "err", err)
@@ -256,6 +261,88 @@ func (p *Peer) UpdateNodeMesh(nodeID, pubKey, endpoint string) (changed bool, er
 		return false, err
 	}
 	return true, nil
+}
+
+// UpdateNodeProtocol records the protocol version a registered node reports,
+// which may be lower than before. An unchanged version causes no Raft write.
+func (p *Peer) UpdateNodeProtocol(nodeID string, version uint32) (changed bool, err error) {
+	n, ok := p.State().Nodes[nodeID]
+	if !ok {
+		return false, fmt.Errorf("node %s is not registered", nodeID)
+	}
+	if n.ProtocolVersion == version {
+		return false, nil
+	}
+	n.ProtocolVersion = version
+	if err := p.apply(cmdRegisterNode, nodeRegistration{Node: n, ProtocolUpdateOnly: true}); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// RequireProtocol returns an error naming the cluster members that have not
+// reported at least version, ignoring this node (which runs this build) and
+// the except IDs. apply calls it for every command that needs it.
+func (p *Peer) RequireProtocol(version uint32, except ...string) error {
+	future := p.raft.GetConfiguration()
+	if err := future.Error(); err != nil {
+		return fmt.Errorf("read raft membership: %w", err)
+	}
+	nodes := p.State().Nodes
+	members := make(map[string]bool, len(nodes))
+	for id := range nodes {
+		members[id] = true
+	}
+	for _, server := range future.Configuration().Servers {
+		members[string(server.ID)] = true
+	}
+	var older []string
+	for id := range members {
+		if id != p.config.NodeID && !slices.Contains(except, id) && nodes[id].ProtocolVersion < version {
+			older = append(older, id)
+		}
+	}
+	if len(older) == 0 {
+		return nil
+	}
+	slices.Sort(older)
+	return fmt.Errorf("every node must be upgraded first; still older or not yet reported: %s", strings.Join(older, ", "))
+}
+
+// IsMember reports whether id has a node record or a place in the Raft
+// configuration.
+func (p *Peer) IsMember(id string) bool {
+	if _, ok := p.State().Nodes[id]; ok {
+		return true
+	}
+	future := p.raft.GetConfiguration()
+	return future.Error() == nil && slices.ContainsFunc(future.Configuration().Servers,
+		func(s raft.Server) bool { return string(s.ID) == id })
+}
+
+// IsRevoked reports whether der is the certificate of a removed node.
+func (p *Peer) IsRevoked(der []byte) bool { return p.fsm.revoked(der) }
+
+// RemoveNodes takes nodes out of the Raft configuration, then drops their
+// records and revokes their certificates. Repeating it after a partial
+// failure completes it.
+func (p *Peer) RemoveNodes(ids []string, at time.Time) error {
+	if !p.IsLeader() {
+		return fmt.Errorf("not the leader")
+	}
+	if slices.Contains(ids, p.config.NodeID) {
+		return &RejectedError{err: errors.New("cannot remove the leader")}
+	}
+	// Checked before anything changes, so a refusal leaves the cluster alone.
+	if err := p.RequireProtocol(commandProtocol[cmdRemoveNode], ids...); err != nil {
+		return &RejectedError{err: err}
+	}
+	for _, id := range ids {
+		if err := p.raft.RemoveServer(raft.ServerID(id), 0, applyTimeout).Error(); err != nil {
+			return fmt.Errorf("remove %s from raft: %w", id, err)
+		}
+	}
+	return p.apply(cmdRemoveNode, removeNodes{IDs: ids, At: at})
 }
 
 // AssignWorkload records a scheduler placement decision in the Raft log.
@@ -479,6 +566,15 @@ func (p *Peer) Shutdown() error {
 func (p *Peer) apply(t cmdType, payload any) error {
 	if !p.IsLeader() {
 		return fmt.Errorf("not the leader")
+	}
+	if required := requiredProtocol(t, payload); required > 0 {
+		var removing []string
+		if r, ok := payload.(removeNodes); ok {
+			removing = r.IDs
+		}
+		if err := p.RequireProtocol(required, removing...); err != nil {
+			return &RejectedError{err: err}
+		}
 	}
 	data, err := json.Marshal(payload)
 	if err != nil {

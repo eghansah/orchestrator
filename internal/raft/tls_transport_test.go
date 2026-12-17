@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"net"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -121,7 +122,7 @@ func TestRaftTLSRefusesUnknownPeer(t *testing.T) {
 		t.Fatal(err)
 	}
 	trustAll := func([]byte) bool { return true }
-	rogue, err := newTLSStreamLayer("127.0.0.1:0", &net.TCPAddr{}, rogueCert, trustAll)
+	rogue, err := newTLSStreamLayer("127.0.0.1:0", &net.TCPAddr{}, rogueCert, trustAll, revokeNone)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +142,7 @@ func TestRaftTLSRefusesUnknownPeer(t *testing.T) {
 
 	// Outbound: a dialer with n1's trust rejects a server with an unpinned
 	// certificate.
-	stream, err := newTLSStreamLayer(freeAddr(t), &net.TCPAddr{}, n1.cert, func(der []byte) bool { return pinnedIn(n1.peer.State(), der) || n1.peer.trust.contains(der) })
+	stream, err := newTLSStreamLayer(freeAddr(t), &net.TCPAddr{}, n1.cert, func(der []byte) bool { return pinnedIn(n1.peer.State(), der) || n1.peer.trust.contains(der) }, revokeNone)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,5 +177,64 @@ func TestTrustStorePersists(t *testing.T) {
 	}
 	if !reopened.contains([]byte("cert-a")) || !reopened.contains([]byte("cert-b")) || reopened.contains([]byte("cert-c")) {
 		t.Fatalf("reopened store = %v", reopened.certs)
+	}
+}
+
+func revokeNone([]byte) bool { return false }
+
+// Raft keeps connections open, so removal must cut one that already exists.
+func TestRevocationClosesAnOpenRaftConnection(t *testing.T) {
+	serverCert, err := tlsutil.LoadOrCreate(t.TempDir(), "server")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientCert, err := tlsutil.LoadOrCreate(t.TempDir(), "client")
+	if err != nil {
+		t.Fatal(err)
+	}
+	trustAll := func([]byte) bool { return true }
+	var removed atomic.Bool
+	server, err := newTLSStreamLayer("127.0.0.1:0", &net.TCPAddr{}, serverCert, trustAll, func([]byte) bool { return removed.Load() })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	client, err := newTLSStreamLayer("127.0.0.1:0", &net.TCPAddr{}, clientCert, trustAll, revokeNone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+
+	reads := make(chan error)
+	go func() {
+		conn, err := server.Accept()
+		if err != nil {
+			reads <- err
+			return
+		}
+		defer conn.Close()
+		for range 2 {
+			_, err := conn.Read(make([]byte, 1))
+			reads <- err
+		}
+	}()
+	conn, err := client.Dial(hraft.ServerAddress(server.Listener.Addr().String()), 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	if _, err := conn.Write([]byte("a")); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-reads; err != nil {
+		t.Fatalf("read before removal: %v", err)
+	}
+	removed.Store(true)
+	if _, err := conn.Write([]byte("b")); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-reads; err == nil {
+		t.Fatal("a removed peer's open connection still delivered data")
 	}
 }

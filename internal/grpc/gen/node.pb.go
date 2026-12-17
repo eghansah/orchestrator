@@ -273,10 +273,11 @@ type HeartbeatRequest struct {
 	DataIp       string                 `protobuf:"bytes,8,opt,name=data_ip,json=dataIp,proto3" json:"data_ip,omitempty"`                     // routable IP for container traffic (ingress backend)
 	// Mesh overlay self-published facts (see docs/mesh-network.md). The leader
 	// assigns the subnet/addr in cluster state; the node only publishes these two.
-	MeshPubKey    string `protobuf:"bytes,9,opt,name=mesh_pub_key,json=meshPubKey,proto3" json:"mesh_pub_key,omitempty"`      // WireGuard public key (base64)
-	MeshEndpoint  string `protobuf:"bytes,10,opt,name=mesh_endpoint,json=meshEndpoint,proto3" json:"mesh_endpoint,omitempty"` // reachable WireGuard UDP endpoint (host:port)
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	MeshPubKey      string `protobuf:"bytes,9,opt,name=mesh_pub_key,json=meshPubKey,proto3" json:"mesh_pub_key,omitempty"`      // WireGuard public key (base64)
+	MeshEndpoint    string `protobuf:"bytes,10,opt,name=mesh_endpoint,json=meshEndpoint,proto3" json:"mesh_endpoint,omitempty"` // reachable WireGuard UDP endpoint (host:port)
+	ProtocolVersion uint32 `protobuf:"varint,11,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *HeartbeatRequest) Reset() {
@@ -379,6 +380,13 @@ func (x *HeartbeatRequest) GetMeshEndpoint() string {
 	return ""
 }
 
+func (x *HeartbeatRequest) GetProtocolVersion() uint32 {
+	if x != nil {
+		return x.ProtocolVersion
+	}
+	return 0
+}
+
 type HeartbeatResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	LeaderId      string                 `protobuf:"bytes,1,opt,name=leader_id,json=leaderId,proto3" json:"leader_id,omitempty"`                  // confirmed leader node_id
@@ -448,10 +456,11 @@ func (x *HeartbeatResponse) GetLeaderTlsCert() []byte {
 }
 
 type ReportStateRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	State         *ActualWorkloadState   `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	State           *ActualWorkloadState   `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
+	ProtocolVersion uint32                 `protobuf:"varint,2,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"` // the sender's, on every report
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ReportStateRequest) Reset() {
@@ -489,6 +498,13 @@ func (x *ReportStateRequest) GetState() *ActualWorkloadState {
 		return x.State
 	}
 	return nil
+}
+
+func (x *ReportStateRequest) GetProtocolVersion() uint32 {
+	if x != nil {
+		return x.ProtocolVersion
+	}
+	return 0
 }
 
 type ReportStateResponse struct {
@@ -1145,7 +1161,7 @@ const file_node_proto_rawDesc = "" +
 	"\vstatus_code\x18\x01 \x01(\x05R\n" +
 	"statusCode\x122\n" +
 	"\aheaders\x18\x02 \x03(\v2\x18.orchestrator.HttpHeaderR\aheaders\x12\x12\n" +
-	"\x04body\x18\x03 \x01(\fR\x04body\"\xe3\x02\n" +
+	"\x04body\x18\x03 \x01(\fR\x04body\"\x8e\x03\n" +
 	"\x10HeartbeatRequest\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x129\n" +
@@ -1159,14 +1175,16 @@ const file_node_proto_rawDesc = "" +
 	"\fmesh_pub_key\x18\t \x01(\tR\n" +
 	"meshPubKey\x12#\n" +
 	"\rmesh_endpoint\x18\n" +
-	" \x01(\tR\fmeshEndpoint\"\x9a\x01\n" +
+	" \x01(\tR\fmeshEndpoint\x12)\n" +
+	"\x10protocol_version\x18\v \x01(\rR\x0fprotocolVersion\"\x9a\x01\n" +
 	"\x11HeartbeatResponse\x12\x1b\n" +
 	"\tleader_id\x18\x01 \x01(\tR\bleaderId\x12%\n" +
 	"\x0eleader_address\x18\x02 \x01(\tR\rleaderAddress\x12\x19\n" +
 	"\btls_cert\x18\x03 \x01(\fR\atlsCert\x12&\n" +
-	"\x0fleader_tls_cert\x18\x04 \x01(\fR\rleaderTlsCert\"M\n" +
+	"\x0fleader_tls_cert\x18\x04 \x01(\fR\rleaderTlsCert\"x\n" +
 	"\x12ReportStateRequest\x127\n" +
-	"\x05state\x18\x01 \x01(\v2!.orchestrator.ActualWorkloadStateR\x05state\"\x15\n" +
+	"\x05state\x18\x01 \x01(\v2!.orchestrator.ActualWorkloadStateR\x05state\x12)\n" +
+	"\x10protocol_version\x18\x02 \x01(\rR\x0fprotocolVersion\"\x15\n" +
 	"\x13ReportStateResponse\"L\n" +
 	"\x16PrepareWorkloadRequest\x122\n" +
 	"\bworkload\x18\x01 \x01(\v2\x16.orchestrator.WorkloadR\bworkload\"M\n" +

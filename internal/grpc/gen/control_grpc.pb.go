@@ -25,6 +25,7 @@ const (
 	ControlService_ListWorkloads_FullMethodName          = "/orchestrator.ControlService/ListWorkloads"
 	ControlService_ListNodes_FullMethodName              = "/orchestrator.ControlService/ListNodes"
 	ControlService_DrainNode_FullMethodName              = "/orchestrator.ControlService/DrainNode"
+	ControlService_RemoveNode_FullMethodName             = "/orchestrator.ControlService/RemoveNode"
 	ControlService_GetClusterState_FullMethodName        = "/orchestrator.ControlService/GetClusterState"
 	ControlService_CreateIngress_FullMethodName          = "/orchestrator.ControlService/CreateIngress"
 	ControlService_DeleteIngress_FullMethodName          = "/orchestrator.ControlService/DeleteIngress"
@@ -77,6 +78,9 @@ type ControlServiceClient interface {
 	ListNodes(ctx context.Context, in *ListNodesRequest, opts ...grpc.CallOption) (*ListNodesResponse, error)
 	// DrainNode marks a node as draining and reschedules its workloads.
 	DrainNode(ctx context.Context, in *DrainNodeRequest, opts ...grpc.CallOption) (*DrainNodeResponse, error)
+	// RemoveNode takes nodes out of the cluster for good and revokes their
+	// certificates.
+	RemoveNode(ctx context.Context, in *RemoveNodeRequest, opts ...grpc.CallOption) (*RemoveNodeResponse, error)
 	// GetClusterState returns a full snapshot of nodes and workloads.
 	GetClusterState(ctx context.Context, in *GetClusterStateRequest, opts ...grpc.CallOption) (*GetClusterStateResponse, error)
 	// CreateIngress adds an ingress routing rule.
@@ -212,6 +216,16 @@ func (c *controlServiceClient) DrainNode(ctx context.Context, in *DrainNodeReque
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DrainNodeResponse)
 	err := c.cc.Invoke(ctx, ControlService_DrainNode_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) RemoveNode(ctx context.Context, in *RemoveNodeRequest, opts ...grpc.CallOption) (*RemoveNodeResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RemoveNodeResponse)
+	err := c.cc.Invoke(ctx, ControlService_RemoveNode_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -538,6 +552,9 @@ type ControlServiceServer interface {
 	ListNodes(context.Context, *ListNodesRequest) (*ListNodesResponse, error)
 	// DrainNode marks a node as draining and reschedules its workloads.
 	DrainNode(context.Context, *DrainNodeRequest) (*DrainNodeResponse, error)
+	// RemoveNode takes nodes out of the cluster for good and revokes their
+	// certificates.
+	RemoveNode(context.Context, *RemoveNodeRequest) (*RemoveNodeResponse, error)
 	// GetClusterState returns a full snapshot of nodes and workloads.
 	GetClusterState(context.Context, *GetClusterStateRequest) (*GetClusterStateResponse, error)
 	// CreateIngress adds an ingress routing rule.
@@ -636,6 +653,9 @@ func (UnimplementedControlServiceServer) ListNodes(context.Context, *ListNodesRe
 }
 func (UnimplementedControlServiceServer) DrainNode(context.Context, *DrainNodeRequest) (*DrainNodeResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DrainNode not implemented")
+}
+func (UnimplementedControlServiceServer) RemoveNode(context.Context, *RemoveNodeRequest) (*RemoveNodeResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RemoveNode not implemented")
 }
 func (UnimplementedControlServiceServer) GetClusterState(context.Context, *GetClusterStateRequest) (*GetClusterStateResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetClusterState not implemented")
@@ -852,6 +872,24 @@ func _ControlService_DrainNode_Handler(srv interface{}, ctx context.Context, dec
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ControlServiceServer).DrainNode(ctx, req.(*DrainNodeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_RemoveNode_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RemoveNodeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).RemoveNode(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_RemoveNode_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).RemoveNode(ctx, req.(*RemoveNodeRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1426,6 +1464,10 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DrainNode",
 			Handler:    _ControlService_DrainNode_Handler,
+		},
+		{
+			MethodName: "RemoveNode",
+			Handler:    _ControlService_RemoveNode_Handler,
 		},
 		{
 			MethodName: "GetClusterState",

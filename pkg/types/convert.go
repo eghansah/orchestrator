@@ -437,6 +437,8 @@ func NodeToProto(n Node) *gen.Node {
 		MeshEndpoint: n.MeshEndpoint,
 		MeshSubnet:   n.MeshSubnet,
 		MeshAddr:     n.MeshAddr,
+
+		ProtocolVersion: n.ProtocolVersion,
 	}
 }
 
@@ -452,6 +454,8 @@ func NodeFromProto(pn *gen.Node) Node {
 		MeshEndpoint: pn.MeshEndpoint,
 		MeshSubnet:   pn.MeshSubnet,
 		MeshAddr:     pn.MeshAddr,
+
+		ProtocolVersion: pn.ProtocolVersion,
 	}
 	if pn.Resources != nil {
 		n.Resources = NodeResources{

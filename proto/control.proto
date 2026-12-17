@@ -28,6 +28,10 @@ service ControlService {
   // DrainNode marks a node as draining and reschedules its workloads.
   rpc DrainNode(DrainNodeRequest) returns (DrainNodeResponse);
 
+  // RemoveNode takes nodes out of the cluster for good and revokes their
+  // certificates.
+  rpc RemoveNode(RemoveNodeRequest) returns (RemoveNodeResponse);
+
   // GetClusterState returns a full snapshot of nodes and workloads.
   rpc GetClusterState(GetClusterStateRequest) returns (GetClusterStateResponse);
 
@@ -164,6 +168,16 @@ message DrainNodeRequest {
 }
 
 message DrainNodeResponse {
+  bool   accepted = 1;
+  string reason   = 2;
+}
+
+message RemoveNodeRequest {
+  repeated string node_ids = 1;
+  bool force = 2; // remove even though workloads are assigned there
+}
+
+message RemoveNodeResponse {
   bool   accepted = 1;
   string reason   = 2;
 }

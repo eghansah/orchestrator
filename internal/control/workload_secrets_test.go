@@ -84,7 +84,7 @@ func (c *cluster) secretsWorker(ev *events) *secretsNode {
 	}
 	go func() { _ = srv.Serve(lis) }()
 	c.t.Cleanup(srv.Stop)
-	c.setNode(types.Node{ID: "worker", Address: lis.Addr().String(), Status: types.NodeHealthy, TLSCert: tlsutil.CertDER(cert)})
+	c.setNode(types.Node{ID: "worker", Address: lis.Addr().String(), Status: types.NodeHealthy, TLSCert: tlsutil.CertDER(cert), ProtocolVersion: types.ProtocolVersion})
 	return node
 }
 
@@ -215,6 +215,10 @@ func TestStackGetsOneLoginPerDeclaringService(t *testing.T) {
 func TestOldAgentNeverReceivesWorkloadWithSecrets(t *testing.T) {
 	c := newCluster(t)
 	node := c.addNode("old")
+	// Get past the protocol gate, to check the agent-level refusal on its own.
+	if _, err := c.ctrl.peer.UpdateNodeProtocol("old", types.ProtocolVersion); err != nil {
+		t.Fatal(err)
+	}
 	ev := &events{}
 	c.useFakeOpenBao(ev)
 

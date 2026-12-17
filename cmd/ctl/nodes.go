@@ -4,14 +4,19 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 	"text/tabwriter"
 
 	gen "github.com/eghansah/orchestrator/internal/grpc/gen"
 )
 
 func nodesCmd(server string, args []string) {
+	if len(args) > 0 && args[0] == "rm" {
+		removeNodesCmd(server, args[1:])
+		return
+	}
 	fs := flag.NewFlagSet("nodes", flag.ExitOnError)
-	fs.Usage = func() { fmt.Fprintln(os.Stderr, "Usage: ctl nodes") }
+	fs.Usage = func() { fmt.Fprintln(os.Stderr, "Usage: ctl nodes\n       ctl nodes rm [--force] NODE_ID...") }
 	_ = fs.Parse(args)
 
 	conn, client := dial(server)
@@ -25,18 +30,57 @@ func nodesCmd(server string, args []string) {
 	}
 
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(tw, "ID\tADDRESS\tSTATUS\tCPUS")
+	fmt.Fprintln(tw, "ID\tADDRESS\tSTATUS\tCPUS\tPROTOCOL")
 	sortByName(resp.Nodes, func(n *gen.Node) string { return n.NodeId })
 	for _, n := range resp.Nodes {
 		cpus := "—"
 		if n.Resources != nil && n.Resources.CpuCores > 0 {
 			cpus = fmt.Sprintf("%d", n.Resources.CpuCores)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n",
-			n.NodeId, n.Address, fmtNodeStatus(n.Status), cpus,
+		protocol := "—" // older than version reporting, or not yet reported
+		if n.ProtocolVersion > 0 {
+			protocol = fmt.Sprintf("%d", n.ProtocolVersion)
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n",
+			n.NodeId, n.Address, fmtNodeStatus(n.Status), cpus, protocol,
 		)
 	}
 	_ = tw.Flush()
+}
+
+func removeNodesCmd(server string, args []string) {
+	fs := flag.NewFlagSet("nodes rm", flag.ExitOnError)
+	force := fs.Bool("force", false, "remove even though workloads are assigned there; they may end up running twice")
+	fs.Usage = func() {
+		fmt.Fprintln(os.Stderr, "Usage: ctl nodes rm [--force] NODE_ID...")
+		fs.PrintDefaults()
+	}
+	_ = fs.Parse(args)
+	if fs.NArg() < 1 {
+		fs.Usage()
+		os.Exit(1)
+	}
+
+	conn, client := dial(server)
+	defer conn.Close()
+	c, cancel := reqCtx()
+	defer cancel()
+	resp, err := client.RemoveNode(c, &gen.RemoveNodeRequest{NodeIds: fs.Args(), Force: *force})
+	if err != nil {
+		die("remove node: %v", err)
+	}
+	if !resp.Accepted {
+		die("%s", resp.Reason)
+	}
+	fmt.Printf("removed %s\n", strings.Join(fs.Args(), ", "))
+	fmt.Print(`
+Removal stops the node from taking part. It does not erase what the node already
+holds, and containers on it keep running. If the node was lost or may be
+compromised, also change:
+  - the join token (with it, a new certificate can join again) and admin token
+  - the OpenBao token or AppRole secret
+  - registry passwords, TLS private keys and any secrets it received
+`)
 }
 
 func drainCmd(server string, args []string) {

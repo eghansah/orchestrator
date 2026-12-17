@@ -288,6 +288,17 @@ type NodeResources struct {
 	DiskBytes   uint64
 }
 
+// ProtocolVersion is what this build understands of cluster state. Raise it
+// when adding a Raft command or a persisted field that an older node would
+// silently drop, and check Peer.RequireProtocol before writing it.
+const ProtocolVersion uint32 = 1
+
+// RevokedNode records a node removed from the cluster.
+type RevokedNode struct {
+	NodeID    string
+	RemovedAt time.Time
+}
+
 type Node struct {
 	ID         string
 	Address    string // host:port for gRPC
@@ -296,6 +307,9 @@ type Node struct {
 	LastSeenAt time.Time
 	TLSCert    []byte // DER-encoded self-signed cert for mTLS key pinning
 	DataIP     string // routable IP for container traffic (ingress backend)
+	// ProtocolVersion is the node's self-reported version; 0 means a build
+	// from before nodes reported one.
+	ProtocolVersion uint32
 
 	// Mesh overlay fields. The node publishes its own MeshPubKey/MeshEndpoint
 	// (its WireGuard public key and reachable UDP endpoint); the leader assigns

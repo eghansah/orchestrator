@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/hashicorp/raft"
 
@@ -57,10 +58,14 @@ const (
 	cmdRecordSecrets                        // note secret names written to OpenBao for a service
 	cmdForgetSecrets                        // note secret names removed from OpenBao
 	cmdRemoveSecretRecord                   // forget a workload's secret record
+
+	cmdRemoveNode // drop nodes and revoke their certificates
+
+	cmdTypeCount // not a command; keep last
 )
 
 // cmdType values are persisted in the Raft log and in snapshots — new consts
-// must always be appended at the end of this block, never inserted in the
+// must always be appended just before cmdTypeCount, never inserted in the
 // middle, or existing log entries would be replayed with the wrong meaning
 // after an upgrade.
 
@@ -70,7 +75,14 @@ const (
 // applies the leader's full current copy of the node with the same result.
 type nodeRegistration struct {
 	types.Node
-	MeshUpdateOnly bool `json:"mesh_update_only,omitempty"`
+	MeshUpdateOnly     bool `json:"mesh_update_only,omitempty"`
+	ProtocolUpdateOnly bool `json:"protocol_update_only,omitempty"`
+}
+
+// removeNodes is the cmdRemoveNode payload.
+type removeNodes struct {
+	IDs []string  `json:"ids"`
+	At  time.Time `json:"at"`
 }
 
 type command struct {
@@ -124,6 +136,9 @@ type ClusterState struct {
 	IngressTLSPolicy *types.IngressTLSPolicy          `json:"ingress_tls_policy,omitempty"`
 	DeletedItems     map[string]types.DeletedItem     `json:"deleted_items,omitempty"`  // by name
 	SecretRecords    map[string]types.SecretRecord    `json:"secret_records,omitempty"` // by workload name
+	// RevokedCerts holds the certificates of removed nodes, by fingerprint.
+	// They are never trusted or registered again.
+	RevokedCerts map[string]types.RevokedNode `json:"revoked_certs,omitempty"`
 }
 
 func newClusterState() ClusterState {
@@ -318,6 +333,18 @@ func (f *fsm) Apply(l *raft.Log) any {
 			return err
 		}
 		n := payload.Node
+		if _, revoked := f.state.RevokedCerts[certFingerprint(n.TLSCert)]; revoked && len(n.TLSCert) > 0 {
+			return fmt.Errorf("node %s uses the certificate of a removed node", n.ID)
+		}
+		if payload.ProtocolUpdateOnly {
+			existing, ok := f.state.Nodes[n.ID]
+			if !ok {
+				return fmt.Errorf("protocol version update for unregistered node %s", n.ID)
+			}
+			existing.ProtocolVersion = n.ProtocolVersion
+			f.state.Nodes[n.ID] = existing
+			break
+		}
 		if payload.MeshUpdateOnly {
 			// Narrow update: only the node-reported mesh identity changes, so
 			// a concurrent drain or re-registration is never overwritten.
@@ -787,6 +814,27 @@ func (f *fsm) Apply(l *raft.Log) any {
 			return err
 		}
 		f.state.IngressTLSPolicy = &policy
+
+	case cmdRemoveNode:
+		var payload removeNodes
+		if err := json.Unmarshal(cmd.Data, &payload); err != nil {
+			return err
+		}
+		if f.state.RevokedCerts == nil {
+			f.state.RevokedCerts = make(map[string]types.RevokedNode)
+		}
+		for _, id := range payload.IDs {
+			if n, ok := f.state.Nodes[id]; ok && len(n.TLSCert) > 0 {
+				f.state.RevokedCerts[certFingerprint(n.TLSCert)] = types.RevokedNode{NodeID: id, RemovedAt: payload.At}
+			}
+			delete(f.state.Nodes, id)
+		}
+
+	default:
+		// A newer leader wrote a command this build does not know. Skipping
+		// it would leave this node's state silently different from the rest
+		// of the cluster, so stop until the node is upgraded.
+		panic(fmt.Sprintf("raft: unknown command type %d at log index %d: this node is older than the cluster; upgrade it", cmd.Type, l.Index))
 	}
 	return nil
 }
@@ -811,6 +859,14 @@ func (f *fsm) svcNameTaken(name, excludeID string) bool {
 		}
 	}
 	return false
+}
+
+// revoked reports whether der belongs to a removed node, without copying state.
+func (f *fsm) revoked(der []byte) bool {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	_, ok := f.state.RevokedCerts[certFingerprint(der)]
+	return ok
 }
 
 func (f *fsm) Snapshot() (raft.FSMSnapshot, error) {

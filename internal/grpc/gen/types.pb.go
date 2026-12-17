@@ -1875,12 +1875,13 @@ type Node struct {
 	DataIp     string                 `protobuf:"bytes,7,opt,name=data_ip,json=dataIp,proto3" json:"data_ip,omitempty"`                // routable IP for container traffic (ingress backend)
 	// Mesh overlay (see docs/mesh-network.md). pub_key/endpoint are node-published;
 	// subnet/addr are leader-assigned from the cluster mesh CIDR.
-	MeshPubKey    string `protobuf:"bytes,8,opt,name=mesh_pub_key,json=meshPubKey,proto3" json:"mesh_pub_key,omitempty"`     // WireGuard public key (base64)
-	MeshEndpoint  string `protobuf:"bytes,9,opt,name=mesh_endpoint,json=meshEndpoint,proto3" json:"mesh_endpoint,omitempty"` // reachable WireGuard UDP endpoint (host:port)
-	MeshSubnet    string `protobuf:"bytes,10,opt,name=mesh_subnet,json=meshSubnet,proto3" json:"mesh_subnet,omitempty"`      // leader-assigned /24, e.g. 100.64.3.0/24
-	MeshAddr      string `protobuf:"bytes,11,opt,name=mesh_addr,json=meshAddr,proto3" json:"mesh_addr,omitempty"`            // this node's own mesh address (first host of subnet)
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	MeshPubKey      string `protobuf:"bytes,8,opt,name=mesh_pub_key,json=meshPubKey,proto3" json:"mesh_pub_key,omitempty"`                // WireGuard public key (base64)
+	MeshEndpoint    string `protobuf:"bytes,9,opt,name=mesh_endpoint,json=meshEndpoint,proto3" json:"mesh_endpoint,omitempty"`            // reachable WireGuard UDP endpoint (host:port)
+	MeshSubnet      string `protobuf:"bytes,10,opt,name=mesh_subnet,json=meshSubnet,proto3" json:"mesh_subnet,omitempty"`                 // leader-assigned /24, e.g. 100.64.3.0/24
+	MeshAddr        string `protobuf:"bytes,11,opt,name=mesh_addr,json=meshAddr,proto3" json:"mesh_addr,omitempty"`                       // this node's own mesh address (first host of subnet)
+	ProtocolVersion uint32 `protobuf:"varint,12,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"` // self-reported; 0 = predates version reporting
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Node) Reset() {
@@ -1988,6 +1989,13 @@ func (x *Node) GetMeshAddr() string {
 		return x.MeshAddr
 	}
 	return ""
+}
+
+func (x *Node) GetProtocolVersion() uint32 {
+	if x != nil {
+		return x.ProtocolVersion
+	}
+	return 0
 }
 
 type IngressRule struct {
@@ -2812,7 +2820,7 @@ const file_types_proto_rawDesc = "" +
 	"\arole_id\x18\x03 \x01(\tR\x06roleId\x12\x1d\n" +
 	"\n" +
 	"wrap_token\x18\x04 \x01(\tR\twrapToken\x12\x18\n" +
-	"\arequire\x18\x05 \x03(\tR\arequire\"\x81\x03\n" +
+	"\arequire\x18\x05 \x03(\tR\arequire\"\xac\x03\n" +
 	"\x04Node\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x120\n" +
@@ -2828,7 +2836,8 @@ const file_types_proto_rawDesc = "" +
 	"\vmesh_subnet\x18\n" +
 	" \x01(\tR\n" +
 	"meshSubnet\x12\x1b\n" +
-	"\tmesh_addr\x18\v \x01(\tR\bmeshAddr\"\xd1\x02\n" +
+	"\tmesh_addr\x18\v \x01(\tR\bmeshAddr\x12)\n" +
+	"\x10protocol_version\x18\f \x01(\rR\x0fprotocolVersion\"\xd1\x02\n" +
 	"\vIngressRule\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04host\x18\x02 \x01(\tR\x04host\x12\x1f\n" +

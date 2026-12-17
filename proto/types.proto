@@ -247,6 +247,7 @@ message Node {
   string mesh_endpoint = 9;  // reachable WireGuard UDP endpoint (host:port)
   string mesh_subnet   = 10; // leader-assigned /24, e.g. 100.64.3.0/24
   string mesh_addr     = 11; // this node's own mesh address (first host of subnet)
+  uint32 protocol_version = 12; // self-reported; 0 = predates version reporting
 }
 
 // ── Ingress ───────────────────────────────────────────────────────────────────
