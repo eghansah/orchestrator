@@ -3811,6 +3811,8 @@ type App struct {
 	CreatedAt     int64                  `protobuf:"varint,2,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"` // unix seconds
 	Live          uint32                 `protobuf:"varint,3,opt,name=live,proto3" json:"live,omitempty"`                            // release now serving; 0 = none
 	Latest        *Release               `protobuf:"bytes,4,opt,name=latest,proto3" json:"latest,omitempty"`
+	State         string                 `protobuf:"bytes,5,opt,name=state,proto3" json:"state,omitempty"`   // "detached", "removing" or ""
+	Domain        string                 `protobuf:"bytes,6,opt,name=domain,proto3" json:"domain,omitempty"` // of the live release
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3871,6 +3873,20 @@ func (x *App) GetLatest() *Release {
 		return x.Latest
 	}
 	return nil
+}
+
+func (x *App) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *App) GetDomain() string {
+	if x != nil {
+		return x.Domain
+	}
+	return ""
 }
 
 type ListAppsResponse struct {
@@ -4130,6 +4146,7 @@ type AppManifest struct {
 	Replicas      uint32                 `protobuf:"varint,4,opt,name=replicas,proto3" json:"replicas,omitempty"`
 	Env           map[string]string      `protobuf:"bytes,5,rep,name=env,proto3" json:"env,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	Health        string                 `protobuf:"bytes,6,opt,name=health,proto3" json:"health,omitempty"` // HTTP path the node probes before the release is live
+	Domain        string                 `protobuf:"bytes,7,opt,name=domain,proto3" json:"domain,omitempty"` // an existing domain to serve the app on
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4202,6 +4219,13 @@ func (x *AppManifest) GetEnv() map[string]string {
 func (x *AppManifest) GetHealth() string {
 	if x != nil {
 		return x.Health
+	}
+	return ""
+}
+
+func (x *AppManifest) GetDomain() string {
+	if x != nil {
+		return x.Domain
 	}
 	return ""
 }
@@ -4404,6 +4428,146 @@ func (x *RollbackRequest) GetNumber() uint32 {
 		return x.Number
 	}
 	return 0
+}
+
+type RemoveAppRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	App           string                 `protobuf:"bytes,1,opt,name=app,proto3" json:"app,omitempty"`
+	DryRun        bool                   `protobuf:"varint,2,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"` // only say what would be removed
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveAppRequest) Reset() {
+	*x = RemoveAppRequest{}
+	mi := &file_control_proto_msgTypes[83]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveAppRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveAppRequest) ProtoMessage() {}
+
+func (x *RemoveAppRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_control_proto_msgTypes[83]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveAppRequest.ProtoReflect.Descriptor instead.
+func (*RemoveAppRequest) Descriptor() ([]byte, []int) {
+	return file_control_proto_rawDescGZIP(), []int{83}
+}
+
+func (x *RemoveAppRequest) GetApp() string {
+	if x != nil {
+		return x.App
+	}
+	return ""
+}
+
+func (x *RemoveAppRequest) GetDryRun() bool {
+	if x != nil {
+		return x.DryRun
+	}
+	return false
+}
+
+type DetachAppRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	App           string                 `protobuf:"bytes,1,opt,name=app,proto3" json:"app,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DetachAppRequest) Reset() {
+	*x = DetachAppRequest{}
+	mi := &file_control_proto_msgTypes[84]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DetachAppRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DetachAppRequest) ProtoMessage() {}
+
+func (x *DetachAppRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_control_proto_msgTypes[84]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DetachAppRequest.ProtoReflect.Descriptor instead.
+func (*DetachAppRequest) Descriptor() ([]byte, []int) {
+	return file_control_proto_rawDescGZIP(), []int{84}
+}
+
+func (x *DetachAppRequest) GetApp() string {
+	if x != nil {
+		return x.App
+	}
+	return ""
+}
+
+type AppObjectsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Objects       []string               `protobuf:"bytes,1,rep,name=objects,proto3" json:"objects,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AppObjectsResponse) Reset() {
+	*x = AppObjectsResponse{}
+	mi := &file_control_proto_msgTypes[85]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AppObjectsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AppObjectsResponse) ProtoMessage() {}
+
+func (x *AppObjectsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_control_proto_msgTypes[85]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AppObjectsResponse.ProtoReflect.Descriptor instead.
+func (*AppObjectsResponse) Descriptor() ([]byte, []int) {
+	return file_control_proto_rawDescGZIP(), []int{85}
+}
+
+func (x *AppObjectsResponse) GetObjects() []string {
+	if x != nil {
+		return x.Objects
+	}
+	return nil
 }
 
 var File_control_proto protoreflect.FileDescriptor
@@ -4643,13 +4807,15 @@ const file_control_proto_rawDesc = "" +
 	"\vreport_text\x18\x02 \x01(\tR\n" +
 	"reportText\x12\x19\n" +
 	"\blog_path\x18\x03 \x01(\tR\alogPath\"\x11\n" +
-	"\x0fListAppsRequest\"{\n" +
+	"\x0fListAppsRequest\"\xa9\x01\n" +
 	"\x03App\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
 	"created_at\x18\x02 \x01(\x03R\tcreatedAt\x12\x12\n" +
 	"\x04live\x18\x03 \x01(\rR\x04live\x12-\n" +
-	"\x06latest\x18\x04 \x01(\v2\x15.orchestrator.ReleaseR\x06latest\"9\n" +
+	"\x06latest\x18\x04 \x01(\v2\x15.orchestrator.ReleaseR\x06latest\x12\x14\n" +
+	"\x05state\x18\x05 \x01(\tR\x05state\x12\x16\n" +
+	"\x06domain\x18\x06 \x01(\tR\x06domain\"9\n" +
 	"\x10ListAppsResponse\x12%\n" +
 	"\x04apps\x18\x01 \x03(\v2\x11.orchestrator.AppR\x04apps\"'\n" +
 	"\x13ListReleasesRequest\x12\x10\n" +
@@ -4670,14 +4836,15 @@ const file_control_proto_rawDesc = "" +
 	"\x0ewill_roll_back\x18\n" +
 	" \x01(\bR\fwillRollBack\"I\n" +
 	"\x14ListReleasesResponse\x121\n" +
-	"\breleases\x18\x01 \x03(\v2\x15.orchestrator.ReleaseR\breleases\"\xed\x01\n" +
+	"\breleases\x18\x01 \x03(\v2\x15.orchestrator.ReleaseR\breleases\"\x85\x02\n" +
 	"\vAppManifest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05image\x18\x02 \x01(\tR\x05image\x12\x12\n" +
 	"\x04port\x18\x03 \x01(\rR\x04port\x12\x1a\n" +
 	"\breplicas\x18\x04 \x01(\rR\breplicas\x124\n" +
 	"\x03env\x18\x05 \x03(\v2\".orchestrator.AppManifest.EnvEntryR\x03env\x12\x16\n" +
-	"\x06health\x18\x06 \x01(\tR\x06health\x1a6\n" +
+	"\x06health\x18\x06 \x01(\tR\x06health\x12\x16\n" +
+	"\x06domain\x18\a \x01(\tR\x06domain\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"^\n" +
@@ -4691,7 +4858,14 @@ const file_control_proto_rawDesc = "" +
 	"\x03app\x18\x01 \x01(\tR\x03app\";\n" +
 	"\x0fRollbackRequest\x12\x10\n" +
 	"\x03app\x18\x01 \x01(\tR\x03app\x12\x16\n" +
-	"\x06number\x18\x02 \x01(\rR\x06number2\xb0\x1e\n" +
+	"\x06number\x18\x02 \x01(\rR\x06number\"=\n" +
+	"\x10RemoveAppRequest\x12\x10\n" +
+	"\x03app\x18\x01 \x01(\tR\x03app\x12\x17\n" +
+	"\adry_run\x18\x02 \x01(\bR\x06dryRun\"$\n" +
+	"\x10DetachAppRequest\x12\x10\n" +
+	"\x03app\x18\x01 \x01(\tR\x03app\".\n" +
+	"\x12AppObjectsResponse\x12\x18\n" +
+	"\aobjects\x18\x01 \x03(\tR\aobjects2\xce\x1f\n" +
 	"\x0eControlService\x12U\n" +
 	"\x0fSubmitContainer\x12$.orchestrator.SubmitContainerRequest\x1a\x1c.orchestrator.SubmitResponse\x12M\n" +
 	"\vSubmitStack\x12 .orchestrator.SubmitStackRequest\x1a\x1c.orchestrator.SubmitResponse\x12[\n" +
@@ -4732,7 +4906,9 @@ const file_control_proto_rawDesc = "" +
 	"\n" +
 	"GetRelease\x12\x1f.orchestrator.GetReleaseRequest\x1a\x15.orchestrator.Release\x12J\n" +
 	"\rCancelRelease\x12\".orchestrator.CancelReleaseRequest\x1a\x15.orchestrator.Release\x12@\n" +
-	"\bRollback\x12\x1d.orchestrator.RollbackRequest\x1a\x15.orchestrator.Release\x12a\n" +
+	"\bRollback\x12\x1d.orchestrator.RollbackRequest\x1a\x15.orchestrator.Release\x12M\n" +
+	"\tRemoveApp\x12\x1e.orchestrator.RemoveAppRequest\x1a .orchestrator.AppObjectsResponse\x12M\n" +
+	"\tDetachApp\x12\x1e.orchestrator.DetachAppRequest\x1a .orchestrator.AppObjectsResponse\x12a\n" +
 	"\x10SetOpenBaoConfig\x12%.orchestrator.SetOpenBaoConfigRequest\x1a&.orchestrator.SetOpenBaoConfigResponse\x12a\n" +
 	"\x10GetOpenBaoStatus\x12%.orchestrator.GetOpenBaoStatusRequest\x1a&.orchestrator.GetOpenBaoStatusResponse\x12a\n" +
 	"\x10GetBaoSealStatus\x12%.orchestrator.GetBaoSealStatusRequest\x1a&.orchestrator.GetBaoSealStatusResponse\x12L\n" +
@@ -4751,7 +4927,7 @@ func file_control_proto_rawDescGZIP() []byte {
 	return file_control_proto_rawDescData
 }
 
-var file_control_proto_msgTypes = make([]protoimpl.MessageInfo, 84)
+var file_control_proto_msgTypes = make([]protoimpl.MessageInfo, 87)
 var file_control_proto_goTypes = []any{
 	(*SubmitContainerRequest)(nil),         // 0: orchestrator.SubmitContainerRequest
 	(*SubmitStackRequest)(nil),             // 1: orchestrator.SubmitStackRequest
@@ -4836,134 +5012,141 @@ var file_control_proto_goTypes = []any{
 	(*GetReleaseRequest)(nil),              // 80: orchestrator.GetReleaseRequest
 	(*CancelReleaseRequest)(nil),           // 81: orchestrator.CancelReleaseRequest
 	(*RollbackRequest)(nil),                // 82: orchestrator.RollbackRequest
-	nil,                                    // 83: orchestrator.AppManifest.EnvEntry
-	(*ContainerSpec)(nil),                  // 84: orchestrator.ContainerSpec
-	(*ComposeStackSpec)(nil),               // 85: orchestrator.ComposeStackSpec
-	(WorkloadPhase)(0),                     // 86: orchestrator.WorkloadPhase
-	(*Workload)(nil),                       // 87: orchestrator.Workload
-	(*Node)(nil),                           // 88: orchestrator.Node
-	(*IngressRule)(nil),                    // 89: orchestrator.IngressRule
-	(*Service)(nil),                        // 90: orchestrator.Service
-	(*Secret)(nil),                         // 91: orchestrator.Secret
-	(*ConfigValue)(nil),                    // 92: orchestrator.ConfigValue
-	(DeliveryTag)(0),                       // 93: orchestrator.DeliveryTag
-	(*CronJobSpec)(nil),                    // 94: orchestrator.CronJobSpec
-	(*CronFiring)(nil),                     // 95: orchestrator.CronFiring
-	(*RemoveWorkloadRequest)(nil),          // 96: orchestrator.RemoveWorkloadRequest
-	(*RemoveWorkloadResponse)(nil),         // 97: orchestrator.RemoveWorkloadResponse
+	(*RemoveAppRequest)(nil),               // 83: orchestrator.RemoveAppRequest
+	(*DetachAppRequest)(nil),               // 84: orchestrator.DetachAppRequest
+	(*AppObjectsResponse)(nil),             // 85: orchestrator.AppObjectsResponse
+	nil,                                    // 86: orchestrator.AppManifest.EnvEntry
+	(*ContainerSpec)(nil),                  // 87: orchestrator.ContainerSpec
+	(*ComposeStackSpec)(nil),               // 88: orchestrator.ComposeStackSpec
+	(WorkloadPhase)(0),                     // 89: orchestrator.WorkloadPhase
+	(*Workload)(nil),                       // 90: orchestrator.Workload
+	(*Node)(nil),                           // 91: orchestrator.Node
+	(*IngressRule)(nil),                    // 92: orchestrator.IngressRule
+	(*Service)(nil),                        // 93: orchestrator.Service
+	(*Secret)(nil),                         // 94: orchestrator.Secret
+	(*ConfigValue)(nil),                    // 95: orchestrator.ConfigValue
+	(DeliveryTag)(0),                       // 96: orchestrator.DeliveryTag
+	(*CronJobSpec)(nil),                    // 97: orchestrator.CronJobSpec
+	(*CronFiring)(nil),                     // 98: orchestrator.CronFiring
+	(*RemoveWorkloadRequest)(nil),          // 99: orchestrator.RemoveWorkloadRequest
+	(*RemoveWorkloadResponse)(nil),         // 100: orchestrator.RemoveWorkloadResponse
 }
 var file_control_proto_depIdxs = []int32{
-	84, // 0: orchestrator.SubmitContainerRequest.spec:type_name -> orchestrator.ContainerSpec
-	85, // 1: orchestrator.SubmitStackRequest.spec:type_name -> orchestrator.ComposeStackSpec
-	86, // 2: orchestrator.ListWorkloadsRequest.phases:type_name -> orchestrator.WorkloadPhase
-	87, // 3: orchestrator.ListWorkloadsResponse.workloads:type_name -> orchestrator.Workload
-	88, // 4: orchestrator.ListNodesResponse.nodes:type_name -> orchestrator.Node
-	88, // 5: orchestrator.GetClusterStateResponse.nodes:type_name -> orchestrator.Node
-	87, // 6: orchestrator.GetClusterStateResponse.workloads:type_name -> orchestrator.Workload
-	89, // 7: orchestrator.ListIngressResponse.rules:type_name -> orchestrator.IngressRule
-	90, // 8: orchestrator.ListServiceResponse.services:type_name -> orchestrator.Service
-	41, // 9: orchestrator.ListDeletedItemsResponse.items:type_name -> orchestrator.DeletedItem
-	91, // 10: orchestrator.ListSecretsResponse.secrets:type_name -> orchestrator.Secret
-	92, // 11: orchestrator.ListConfigValuesResponse.config_values:type_name -> orchestrator.ConfigValue
-	93, // 12: orchestrator.CreateCronJobRequest.delivery_tag:type_name -> orchestrator.DeliveryTag
-	94, // 13: orchestrator.ListCronJobsResponse.jobs:type_name -> orchestrator.CronJobSpec
-	95, // 14: orchestrator.ListCronFiringsResponse.firings:type_name -> orchestrator.CronFiring
-	76, // 15: orchestrator.App.latest:type_name -> orchestrator.Release
-	73, // 16: orchestrator.ListAppsResponse.apps:type_name -> orchestrator.App
-	76, // 17: orchestrator.ListReleasesResponse.releases:type_name -> orchestrator.Release
-	83, // 18: orchestrator.AppManifest.env:type_name -> orchestrator.AppManifest.EnvEntry
-	78, // 19: orchestrator.DeployRequest.manifest:type_name -> orchestrator.AppManifest
-	0,  // 20: orchestrator.ControlService.SubmitContainer:input_type -> orchestrator.SubmitContainerRequest
-	1,  // 21: orchestrator.ControlService.SubmitStack:input_type -> orchestrator.SubmitStackRequest
-	96, // 22: orchestrator.ControlService.RemoveWorkload:input_type -> orchestrator.RemoveWorkloadRequest
-	3,  // 23: orchestrator.ControlService.ListWorkloads:input_type -> orchestrator.ListWorkloadsRequest
-	5,  // 24: orchestrator.ControlService.ListNodes:input_type -> orchestrator.ListNodesRequest
-	7,  // 25: orchestrator.ControlService.DrainNode:input_type -> orchestrator.DrainNodeRequest
-	9,  // 26: orchestrator.ControlService.RemoveNode:input_type -> orchestrator.RemoveNodeRequest
-	11, // 27: orchestrator.ControlService.GetClusterState:input_type -> orchestrator.GetClusterStateRequest
-	13, // 28: orchestrator.ControlService.CreateIngress:input_type -> orchestrator.CreateIngressRequest
-	15, // 29: orchestrator.ControlService.DeleteIngress:input_type -> orchestrator.DeleteIngressRequest
-	17, // 30: orchestrator.ControlService.ListIngress:input_type -> orchestrator.ListIngressRequest
-	19, // 31: orchestrator.ControlService.CreateService:input_type -> orchestrator.CreateServiceRequest
-	21, // 32: orchestrator.ControlService.DeleteService:input_type -> orchestrator.DeleteServiceRequest
-	23, // 33: orchestrator.ControlService.ListService:input_type -> orchestrator.ListServiceRequest
-	33, // 34: orchestrator.ControlService.CreateSecret:input_type -> orchestrator.CreateSecretRequest
-	35, // 35: orchestrator.ControlService.DeleteSecret:input_type -> orchestrator.DeleteSecretRequest
-	37, // 36: orchestrator.ControlService.SetWorkloadSecret:input_type -> orchestrator.SetWorkloadSecretRequest
-	39, // 37: orchestrator.ControlService.DeleteWorkloadSecret:input_type -> orchestrator.DeleteWorkloadSecretRequest
-	42, // 38: orchestrator.ControlService.ListDeletedItems:input_type -> orchestrator.ListDeletedItemsRequest
-	44, // 39: orchestrator.ControlService.RestoreDeletedItem:input_type -> orchestrator.RestoreDeletedItemRequest
-	46, // 40: orchestrator.ControlService.DeleteDeletedItem:input_type -> orchestrator.DeleteDeletedItemRequest
-	48, // 41: orchestrator.ControlService.ListSecrets:input_type -> orchestrator.ListSecretsRequest
-	50, // 42: orchestrator.ControlService.CreateConfigValue:input_type -> orchestrator.CreateConfigValueRequest
-	52, // 43: orchestrator.ControlService.UpdateConfigValue:input_type -> orchestrator.UpdateConfigValueRequest
-	54, // 44: orchestrator.ControlService.DeleteConfigValue:input_type -> orchestrator.DeleteConfigValueRequest
-	56, // 45: orchestrator.ControlService.ListConfigValues:input_type -> orchestrator.ListConfigValuesRequest
-	58, // 46: orchestrator.ControlService.CreateCronJob:input_type -> orchestrator.CreateCronJobRequest
-	60, // 47: orchestrator.ControlService.DeleteCronJob:input_type -> orchestrator.DeleteCronJobRequest
-	62, // 48: orchestrator.ControlService.ListCronJobs:input_type -> orchestrator.ListCronJobsRequest
-	64, // 49: orchestrator.ControlService.SetCronJobPaused:input_type -> orchestrator.SetCronJobPausedRequest
-	66, // 50: orchestrator.ControlService.RunCronJobNow:input_type -> orchestrator.RunCronJobNowRequest
-	68, // 51: orchestrator.ControlService.ListCronFirings:input_type -> orchestrator.ListCronFiringsRequest
-	72, // 52: orchestrator.ControlService.ListApps:input_type -> orchestrator.ListAppsRequest
-	75, // 53: orchestrator.ControlService.ListReleases:input_type -> orchestrator.ListReleasesRequest
-	79, // 54: orchestrator.ControlService.Deploy:input_type -> orchestrator.DeployRequest
-	80, // 55: orchestrator.ControlService.GetRelease:input_type -> orchestrator.GetReleaseRequest
-	81, // 56: orchestrator.ControlService.CancelRelease:input_type -> orchestrator.CancelReleaseRequest
-	82, // 57: orchestrator.ControlService.Rollback:input_type -> orchestrator.RollbackRequest
-	25, // 58: orchestrator.ControlService.SetOpenBaoConfig:input_type -> orchestrator.SetOpenBaoConfigRequest
-	27, // 59: orchestrator.ControlService.GetOpenBaoStatus:input_type -> orchestrator.GetOpenBaoStatusRequest
-	29, // 60: orchestrator.ControlService.GetBaoSealStatus:input_type -> orchestrator.GetBaoSealStatusRequest
-	31, // 61: orchestrator.ControlService.UnsealBao:input_type -> orchestrator.UnsealBaoRequest
-	70, // 62: orchestrator.ControlService.RunNetworkTroubleshoot:input_type -> orchestrator.RunNetworkTroubleshootRequest
-	2,  // 63: orchestrator.ControlService.SubmitContainer:output_type -> orchestrator.SubmitResponse
-	2,  // 64: orchestrator.ControlService.SubmitStack:output_type -> orchestrator.SubmitResponse
-	97, // 65: orchestrator.ControlService.RemoveWorkload:output_type -> orchestrator.RemoveWorkloadResponse
-	4,  // 66: orchestrator.ControlService.ListWorkloads:output_type -> orchestrator.ListWorkloadsResponse
-	6,  // 67: orchestrator.ControlService.ListNodes:output_type -> orchestrator.ListNodesResponse
-	8,  // 68: orchestrator.ControlService.DrainNode:output_type -> orchestrator.DrainNodeResponse
-	10, // 69: orchestrator.ControlService.RemoveNode:output_type -> orchestrator.RemoveNodeResponse
-	12, // 70: orchestrator.ControlService.GetClusterState:output_type -> orchestrator.GetClusterStateResponse
-	14, // 71: orchestrator.ControlService.CreateIngress:output_type -> orchestrator.CreateIngressResponse
-	16, // 72: orchestrator.ControlService.DeleteIngress:output_type -> orchestrator.DeleteIngressResponse
-	18, // 73: orchestrator.ControlService.ListIngress:output_type -> orchestrator.ListIngressResponse
-	20, // 74: orchestrator.ControlService.CreateService:output_type -> orchestrator.CreateServiceResponse
-	22, // 75: orchestrator.ControlService.DeleteService:output_type -> orchestrator.DeleteServiceResponse
-	24, // 76: orchestrator.ControlService.ListService:output_type -> orchestrator.ListServiceResponse
-	34, // 77: orchestrator.ControlService.CreateSecret:output_type -> orchestrator.CreateSecretResponse
-	36, // 78: orchestrator.ControlService.DeleteSecret:output_type -> orchestrator.DeleteSecretResponse
-	38, // 79: orchestrator.ControlService.SetWorkloadSecret:output_type -> orchestrator.SetWorkloadSecretResponse
-	40, // 80: orchestrator.ControlService.DeleteWorkloadSecret:output_type -> orchestrator.DeleteWorkloadSecretResponse
-	43, // 81: orchestrator.ControlService.ListDeletedItems:output_type -> orchestrator.ListDeletedItemsResponse
-	45, // 82: orchestrator.ControlService.RestoreDeletedItem:output_type -> orchestrator.RestoreDeletedItemResponse
-	47, // 83: orchestrator.ControlService.DeleteDeletedItem:output_type -> orchestrator.DeleteDeletedItemResponse
-	49, // 84: orchestrator.ControlService.ListSecrets:output_type -> orchestrator.ListSecretsResponse
-	51, // 85: orchestrator.ControlService.CreateConfigValue:output_type -> orchestrator.CreateConfigValueResponse
-	53, // 86: orchestrator.ControlService.UpdateConfigValue:output_type -> orchestrator.UpdateConfigValueResponse
-	55, // 87: orchestrator.ControlService.DeleteConfigValue:output_type -> orchestrator.DeleteConfigValueResponse
-	57, // 88: orchestrator.ControlService.ListConfigValues:output_type -> orchestrator.ListConfigValuesResponse
-	59, // 89: orchestrator.ControlService.CreateCronJob:output_type -> orchestrator.CreateCronJobResponse
-	61, // 90: orchestrator.ControlService.DeleteCronJob:output_type -> orchestrator.DeleteCronJobResponse
-	63, // 91: orchestrator.ControlService.ListCronJobs:output_type -> orchestrator.ListCronJobsResponse
-	65, // 92: orchestrator.ControlService.SetCronJobPaused:output_type -> orchestrator.SetCronJobPausedResponse
-	67, // 93: orchestrator.ControlService.RunCronJobNow:output_type -> orchestrator.RunCronJobNowResponse
-	69, // 94: orchestrator.ControlService.ListCronFirings:output_type -> orchestrator.ListCronFiringsResponse
-	74, // 95: orchestrator.ControlService.ListApps:output_type -> orchestrator.ListAppsResponse
-	77, // 96: orchestrator.ControlService.ListReleases:output_type -> orchestrator.ListReleasesResponse
-	76, // 97: orchestrator.ControlService.Deploy:output_type -> orchestrator.Release
-	76, // 98: orchestrator.ControlService.GetRelease:output_type -> orchestrator.Release
-	76, // 99: orchestrator.ControlService.CancelRelease:output_type -> orchestrator.Release
-	76, // 100: orchestrator.ControlService.Rollback:output_type -> orchestrator.Release
-	26, // 101: orchestrator.ControlService.SetOpenBaoConfig:output_type -> orchestrator.SetOpenBaoConfigResponse
-	28, // 102: orchestrator.ControlService.GetOpenBaoStatus:output_type -> orchestrator.GetOpenBaoStatusResponse
-	30, // 103: orchestrator.ControlService.GetBaoSealStatus:output_type -> orchestrator.GetBaoSealStatusResponse
-	32, // 104: orchestrator.ControlService.UnsealBao:output_type -> orchestrator.UnsealBaoResponse
-	71, // 105: orchestrator.ControlService.RunNetworkTroubleshoot:output_type -> orchestrator.RunNetworkTroubleshootResponse
-	63, // [63:106] is the sub-list for method output_type
-	20, // [20:63] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	87,  // 0: orchestrator.SubmitContainerRequest.spec:type_name -> orchestrator.ContainerSpec
+	88,  // 1: orchestrator.SubmitStackRequest.spec:type_name -> orchestrator.ComposeStackSpec
+	89,  // 2: orchestrator.ListWorkloadsRequest.phases:type_name -> orchestrator.WorkloadPhase
+	90,  // 3: orchestrator.ListWorkloadsResponse.workloads:type_name -> orchestrator.Workload
+	91,  // 4: orchestrator.ListNodesResponse.nodes:type_name -> orchestrator.Node
+	91,  // 5: orchestrator.GetClusterStateResponse.nodes:type_name -> orchestrator.Node
+	90,  // 6: orchestrator.GetClusterStateResponse.workloads:type_name -> orchestrator.Workload
+	92,  // 7: orchestrator.ListIngressResponse.rules:type_name -> orchestrator.IngressRule
+	93,  // 8: orchestrator.ListServiceResponse.services:type_name -> orchestrator.Service
+	41,  // 9: orchestrator.ListDeletedItemsResponse.items:type_name -> orchestrator.DeletedItem
+	94,  // 10: orchestrator.ListSecretsResponse.secrets:type_name -> orchestrator.Secret
+	95,  // 11: orchestrator.ListConfigValuesResponse.config_values:type_name -> orchestrator.ConfigValue
+	96,  // 12: orchestrator.CreateCronJobRequest.delivery_tag:type_name -> orchestrator.DeliveryTag
+	97,  // 13: orchestrator.ListCronJobsResponse.jobs:type_name -> orchestrator.CronJobSpec
+	98,  // 14: orchestrator.ListCronFiringsResponse.firings:type_name -> orchestrator.CronFiring
+	76,  // 15: orchestrator.App.latest:type_name -> orchestrator.Release
+	73,  // 16: orchestrator.ListAppsResponse.apps:type_name -> orchestrator.App
+	76,  // 17: orchestrator.ListReleasesResponse.releases:type_name -> orchestrator.Release
+	86,  // 18: orchestrator.AppManifest.env:type_name -> orchestrator.AppManifest.EnvEntry
+	78,  // 19: orchestrator.DeployRequest.manifest:type_name -> orchestrator.AppManifest
+	0,   // 20: orchestrator.ControlService.SubmitContainer:input_type -> orchestrator.SubmitContainerRequest
+	1,   // 21: orchestrator.ControlService.SubmitStack:input_type -> orchestrator.SubmitStackRequest
+	99,  // 22: orchestrator.ControlService.RemoveWorkload:input_type -> orchestrator.RemoveWorkloadRequest
+	3,   // 23: orchestrator.ControlService.ListWorkloads:input_type -> orchestrator.ListWorkloadsRequest
+	5,   // 24: orchestrator.ControlService.ListNodes:input_type -> orchestrator.ListNodesRequest
+	7,   // 25: orchestrator.ControlService.DrainNode:input_type -> orchestrator.DrainNodeRequest
+	9,   // 26: orchestrator.ControlService.RemoveNode:input_type -> orchestrator.RemoveNodeRequest
+	11,  // 27: orchestrator.ControlService.GetClusterState:input_type -> orchestrator.GetClusterStateRequest
+	13,  // 28: orchestrator.ControlService.CreateIngress:input_type -> orchestrator.CreateIngressRequest
+	15,  // 29: orchestrator.ControlService.DeleteIngress:input_type -> orchestrator.DeleteIngressRequest
+	17,  // 30: orchestrator.ControlService.ListIngress:input_type -> orchestrator.ListIngressRequest
+	19,  // 31: orchestrator.ControlService.CreateService:input_type -> orchestrator.CreateServiceRequest
+	21,  // 32: orchestrator.ControlService.DeleteService:input_type -> orchestrator.DeleteServiceRequest
+	23,  // 33: orchestrator.ControlService.ListService:input_type -> orchestrator.ListServiceRequest
+	33,  // 34: orchestrator.ControlService.CreateSecret:input_type -> orchestrator.CreateSecretRequest
+	35,  // 35: orchestrator.ControlService.DeleteSecret:input_type -> orchestrator.DeleteSecretRequest
+	37,  // 36: orchestrator.ControlService.SetWorkloadSecret:input_type -> orchestrator.SetWorkloadSecretRequest
+	39,  // 37: orchestrator.ControlService.DeleteWorkloadSecret:input_type -> orchestrator.DeleteWorkloadSecretRequest
+	42,  // 38: orchestrator.ControlService.ListDeletedItems:input_type -> orchestrator.ListDeletedItemsRequest
+	44,  // 39: orchestrator.ControlService.RestoreDeletedItem:input_type -> orchestrator.RestoreDeletedItemRequest
+	46,  // 40: orchestrator.ControlService.DeleteDeletedItem:input_type -> orchestrator.DeleteDeletedItemRequest
+	48,  // 41: orchestrator.ControlService.ListSecrets:input_type -> orchestrator.ListSecretsRequest
+	50,  // 42: orchestrator.ControlService.CreateConfigValue:input_type -> orchestrator.CreateConfigValueRequest
+	52,  // 43: orchestrator.ControlService.UpdateConfigValue:input_type -> orchestrator.UpdateConfigValueRequest
+	54,  // 44: orchestrator.ControlService.DeleteConfigValue:input_type -> orchestrator.DeleteConfigValueRequest
+	56,  // 45: orchestrator.ControlService.ListConfigValues:input_type -> orchestrator.ListConfigValuesRequest
+	58,  // 46: orchestrator.ControlService.CreateCronJob:input_type -> orchestrator.CreateCronJobRequest
+	60,  // 47: orchestrator.ControlService.DeleteCronJob:input_type -> orchestrator.DeleteCronJobRequest
+	62,  // 48: orchestrator.ControlService.ListCronJobs:input_type -> orchestrator.ListCronJobsRequest
+	64,  // 49: orchestrator.ControlService.SetCronJobPaused:input_type -> orchestrator.SetCronJobPausedRequest
+	66,  // 50: orchestrator.ControlService.RunCronJobNow:input_type -> orchestrator.RunCronJobNowRequest
+	68,  // 51: orchestrator.ControlService.ListCronFirings:input_type -> orchestrator.ListCronFiringsRequest
+	72,  // 52: orchestrator.ControlService.ListApps:input_type -> orchestrator.ListAppsRequest
+	75,  // 53: orchestrator.ControlService.ListReleases:input_type -> orchestrator.ListReleasesRequest
+	79,  // 54: orchestrator.ControlService.Deploy:input_type -> orchestrator.DeployRequest
+	80,  // 55: orchestrator.ControlService.GetRelease:input_type -> orchestrator.GetReleaseRequest
+	81,  // 56: orchestrator.ControlService.CancelRelease:input_type -> orchestrator.CancelReleaseRequest
+	82,  // 57: orchestrator.ControlService.Rollback:input_type -> orchestrator.RollbackRequest
+	83,  // 58: orchestrator.ControlService.RemoveApp:input_type -> orchestrator.RemoveAppRequest
+	84,  // 59: orchestrator.ControlService.DetachApp:input_type -> orchestrator.DetachAppRequest
+	25,  // 60: orchestrator.ControlService.SetOpenBaoConfig:input_type -> orchestrator.SetOpenBaoConfigRequest
+	27,  // 61: orchestrator.ControlService.GetOpenBaoStatus:input_type -> orchestrator.GetOpenBaoStatusRequest
+	29,  // 62: orchestrator.ControlService.GetBaoSealStatus:input_type -> orchestrator.GetBaoSealStatusRequest
+	31,  // 63: orchestrator.ControlService.UnsealBao:input_type -> orchestrator.UnsealBaoRequest
+	70,  // 64: orchestrator.ControlService.RunNetworkTroubleshoot:input_type -> orchestrator.RunNetworkTroubleshootRequest
+	2,   // 65: orchestrator.ControlService.SubmitContainer:output_type -> orchestrator.SubmitResponse
+	2,   // 66: orchestrator.ControlService.SubmitStack:output_type -> orchestrator.SubmitResponse
+	100, // 67: orchestrator.ControlService.RemoveWorkload:output_type -> orchestrator.RemoveWorkloadResponse
+	4,   // 68: orchestrator.ControlService.ListWorkloads:output_type -> orchestrator.ListWorkloadsResponse
+	6,   // 69: orchestrator.ControlService.ListNodes:output_type -> orchestrator.ListNodesResponse
+	8,   // 70: orchestrator.ControlService.DrainNode:output_type -> orchestrator.DrainNodeResponse
+	10,  // 71: orchestrator.ControlService.RemoveNode:output_type -> orchestrator.RemoveNodeResponse
+	12,  // 72: orchestrator.ControlService.GetClusterState:output_type -> orchestrator.GetClusterStateResponse
+	14,  // 73: orchestrator.ControlService.CreateIngress:output_type -> orchestrator.CreateIngressResponse
+	16,  // 74: orchestrator.ControlService.DeleteIngress:output_type -> orchestrator.DeleteIngressResponse
+	18,  // 75: orchestrator.ControlService.ListIngress:output_type -> orchestrator.ListIngressResponse
+	20,  // 76: orchestrator.ControlService.CreateService:output_type -> orchestrator.CreateServiceResponse
+	22,  // 77: orchestrator.ControlService.DeleteService:output_type -> orchestrator.DeleteServiceResponse
+	24,  // 78: orchestrator.ControlService.ListService:output_type -> orchestrator.ListServiceResponse
+	34,  // 79: orchestrator.ControlService.CreateSecret:output_type -> orchestrator.CreateSecretResponse
+	36,  // 80: orchestrator.ControlService.DeleteSecret:output_type -> orchestrator.DeleteSecretResponse
+	38,  // 81: orchestrator.ControlService.SetWorkloadSecret:output_type -> orchestrator.SetWorkloadSecretResponse
+	40,  // 82: orchestrator.ControlService.DeleteWorkloadSecret:output_type -> orchestrator.DeleteWorkloadSecretResponse
+	43,  // 83: orchestrator.ControlService.ListDeletedItems:output_type -> orchestrator.ListDeletedItemsResponse
+	45,  // 84: orchestrator.ControlService.RestoreDeletedItem:output_type -> orchestrator.RestoreDeletedItemResponse
+	47,  // 85: orchestrator.ControlService.DeleteDeletedItem:output_type -> orchestrator.DeleteDeletedItemResponse
+	49,  // 86: orchestrator.ControlService.ListSecrets:output_type -> orchestrator.ListSecretsResponse
+	51,  // 87: orchestrator.ControlService.CreateConfigValue:output_type -> orchestrator.CreateConfigValueResponse
+	53,  // 88: orchestrator.ControlService.UpdateConfigValue:output_type -> orchestrator.UpdateConfigValueResponse
+	55,  // 89: orchestrator.ControlService.DeleteConfigValue:output_type -> orchestrator.DeleteConfigValueResponse
+	57,  // 90: orchestrator.ControlService.ListConfigValues:output_type -> orchestrator.ListConfigValuesResponse
+	59,  // 91: orchestrator.ControlService.CreateCronJob:output_type -> orchestrator.CreateCronJobResponse
+	61,  // 92: orchestrator.ControlService.DeleteCronJob:output_type -> orchestrator.DeleteCronJobResponse
+	63,  // 93: orchestrator.ControlService.ListCronJobs:output_type -> orchestrator.ListCronJobsResponse
+	65,  // 94: orchestrator.ControlService.SetCronJobPaused:output_type -> orchestrator.SetCronJobPausedResponse
+	67,  // 95: orchestrator.ControlService.RunCronJobNow:output_type -> orchestrator.RunCronJobNowResponse
+	69,  // 96: orchestrator.ControlService.ListCronFirings:output_type -> orchestrator.ListCronFiringsResponse
+	74,  // 97: orchestrator.ControlService.ListApps:output_type -> orchestrator.ListAppsResponse
+	77,  // 98: orchestrator.ControlService.ListReleases:output_type -> orchestrator.ListReleasesResponse
+	76,  // 99: orchestrator.ControlService.Deploy:output_type -> orchestrator.Release
+	76,  // 100: orchestrator.ControlService.GetRelease:output_type -> orchestrator.Release
+	76,  // 101: orchestrator.ControlService.CancelRelease:output_type -> orchestrator.Release
+	76,  // 102: orchestrator.ControlService.Rollback:output_type -> orchestrator.Release
+	85,  // 103: orchestrator.ControlService.RemoveApp:output_type -> orchestrator.AppObjectsResponse
+	85,  // 104: orchestrator.ControlService.DetachApp:output_type -> orchestrator.AppObjectsResponse
+	26,  // 105: orchestrator.ControlService.SetOpenBaoConfig:output_type -> orchestrator.SetOpenBaoConfigResponse
+	28,  // 106: orchestrator.ControlService.GetOpenBaoStatus:output_type -> orchestrator.GetOpenBaoStatusResponse
+	30,  // 107: orchestrator.ControlService.GetBaoSealStatus:output_type -> orchestrator.GetBaoSealStatusResponse
+	32,  // 108: orchestrator.ControlService.UnsealBao:output_type -> orchestrator.UnsealBaoResponse
+	71,  // 109: orchestrator.ControlService.RunNetworkTroubleshoot:output_type -> orchestrator.RunNetworkTroubleshootResponse
+	65,  // [65:110] is the sub-list for method output_type
+	20,  // [20:65] is the sub-list for method input_type
+	20,  // [20:20] is the sub-list for extension type_name
+	20,  // [20:20] is the sub-list for extension extendee
+	0,   // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_control_proto_init() }
@@ -4978,7 +5161,7 @@ func file_control_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_control_proto_rawDesc), len(file_control_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   84,
+			NumMessages:   87,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

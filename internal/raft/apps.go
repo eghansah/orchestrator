@@ -48,6 +48,42 @@ func (p *Peer) UpdateRelease(app string, number uint32, from, to types.ReleaseSt
 		Error: reason, Deadline: deadline, At: time.Now()})
 }
 
+type appState struct {
+	App      string    `json:"app"`
+	Detached bool      `json:"detached,omitempty"`
+	Removing bool      `json:"removing,omitempty"`
+	At       time.Time `json:"at"`
+}
+
+// SetAppState detaches an app or marks it for removal. Either cancels an
+// unfinished release.
+func (p *Peer) SetAppState(app string, detached, removing bool) error {
+	return p.apply(cmdSetAppState, appState{App: app, Detached: detached, Removing: removing, At: time.Now()})
+}
+
+// RemoveApp forgets an app that was marked for removal.
+func (p *Peer) RemoveApp(app string) error { return p.apply(cmdRemoveApp, app) }
+
+func (f *fsm) applySetAppState(data []byte) error {
+	var c appState
+	if err := json.Unmarshal(data, &c); err != nil {
+		return err
+	}
+	app, ok := f.state.Apps[c.App]
+	if !ok {
+		return fmt.Errorf("no app %q", c.App)
+	}
+	app.Detached, app.Removing = c.Detached, c.Removing
+	for i, r := range app.Releases {
+		if !r.Status.Finished() {
+			app.Releases[i].Status, app.Releases[i].UpdatedAt = types.ReleaseCancelled, c.At
+			app.Releases[i].Error = "the app was detached or removed"
+		}
+	}
+	f.state.Apps[c.App] = app
+	return nil
+}
+
 // applyCreateRelease and applyUpdateRelease run inside the state machine, so
 // they take every value from the command.
 func (f *fsm) applyCreateRelease(data []byte) error {
@@ -58,6 +94,18 @@ func (f *fsm) applyCreateRelease(data []byte) error {
 	app, ok := f.state.Apps[c.App]
 	if !ok {
 		app = types.App{Name: c.App, CreatedAt: c.Release.CreatedAt}
+	}
+	if app.Removing {
+		return fmt.Errorf("app %q is being removed; try again once it is gone", c.App)
+	}
+	if app.Detached {
+		// Managing it again would adopt whatever now has its ID.
+		_, workload := f.state.Workloads[types.AppObjectID(c.App)]
+		_, rule := f.state.IngressRules[types.AppObjectID(c.App)]
+		if workload || rule {
+			return fmt.Errorf("app %q was detached and its workload or ingress rule still exists; remove them, or use another name", c.App)
+		}
+		app.Detached = false
 	}
 	if r, busy := app.InFlight(); busy {
 		return fmt.Errorf("app %q: release %d is still %s", c.App, r.Number, r.Status)

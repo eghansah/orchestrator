@@ -1,17 +1,23 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 	"text/tabwriter"
+	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	gen "github.com/eghansah/orchestrator/internal/grpc/gen"
 )
 
 func appCmd(server string, args []string) {
 	usage := func() {
-		fmt.Fprintln(os.Stderr, "Usage: ctl app <list|releases NAME|cancel NAME>")
+		fmt.Fprintln(os.Stderr, "Usage: ctl app <list|releases NAME|cancel NAME|detach NAME|rm NAME [--yes]>")
 		os.Exit(exitUsage)
 	}
 	if len(args) == 0 {
@@ -36,9 +42,80 @@ func appCmd(server string, args []string) {
 			usage()
 		}
 		appCancelCmd(server, fs.Arg(0))
+	case "detach":
+		fs := flag.NewFlagSet("app detach", flag.ExitOnError)
+		_ = fs.Parse(args[1:])
+		if fs.NArg() != 1 {
+			usage()
+		}
+		appDetachCmd(server, fs.Arg(0))
+	case "rm":
+		fs := flag.NewFlagSet("app rm", flag.ExitOnError)
+		yes := fs.Bool("yes", false, "really remove; without it the command only lists")
+		timeout := fs.Duration("timeout", defaultWaitTimeout, "how long to wait for it to be gone")
+		rest, name := args[1:], ""
+		if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+			name, rest = rest[0], rest[1:]
+		}
+		_ = fs.Parse(rest)
+		if name == "" && fs.NArg() == 1 {
+			name = fs.Arg(0)
+		}
+		if name == "" {
+			usage()
+		}
+		appRemoveCmd(server, name, *yes, *timeout)
 	default:
 		usage()
 	}
+}
+
+func appDetachCmd(server, name string) {
+	conn, client := dial(server)
+	defer conn.Close()
+	c, cancel := reqCtx()
+	defer cancel()
+	resp, err := client.DetachApp(c, &gen.DetachAppRequest{App: name})
+	if err != nil {
+		die("detach app: %v", err)
+	}
+	report(resp, "detached %s; these keep running and are yours to manage: %s\n", name, strings.Join(resp.Objects, ", "))
+}
+
+// appRemoveCmd lists what would go, and removes it only with --yes.
+func appRemoveCmd(server, name string, yes bool, timeout time.Duration) {
+	conn, client := dial(server)
+	defer conn.Close()
+	c, cancel := reqCtx()
+	defer cancel()
+	plan, err := client.RemoveApp(c, &gen.RemoveAppRequest{App: name, DryRun: true})
+	if err != nil {
+		die("remove app: %v", err)
+	}
+	if !yes {
+		fail(exitUsage, "nothing removed. Removing %s would delete: %s. Run again with --yes", name, strings.Join(plan.Objects, "; "))
+	}
+	if !jsonOutput {
+		fmt.Printf("removing %s: %s\n", name, strings.Join(plan.Objects, "; "))
+	}
+	resp, err := client.RemoveApp(c, &gen.RemoveAppRequest{App: name})
+	if err != nil {
+		die("remove app: %v", err)
+	}
+	wctx, stop := context.WithTimeout(context.Background(), timeout)
+	defer stop()
+	for {
+		_, err := client.ListReleases(wctx, &gen.ListReleasesRequest{App: name})
+		if status.Code(err) == codes.NotFound {
+			break
+		}
+		select {
+		case <-wctx.Done():
+			fail(exitWaiting, "%s is still being removed; the cluster keeps at it", name)
+		case <-time.After(waitPoll):
+		}
+	}
+	report(resp, "removed %s\n", name)
 }
 
 func appCancelCmd(server, name string) {
@@ -66,13 +143,17 @@ func appListCmd(server string) {
 		return
 	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tLIVE\tLATEST\tSTATUS\tAGE")
+	fmt.Fprintln(tw, "NAME\tLIVE\tLATEST\tSTATUS\tDOMAIN\tAGE")
 	for _, a := range resp.Apps {
 		live := "-"
 		if a.Live != 0 {
 			live = fmt.Sprint(a.Live)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\n", a.Name, live, a.Latest.GetNumber(), a.Latest.GetStatus(), fmtAge(a.CreatedAt))
+		state := a.Latest.GetStatus()
+		if a.State != "" {
+			state = a.State
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\t%s\n", a.Name, live, a.Latest.GetNumber(), state, a.Domain, fmtAge(a.CreatedAt))
 	}
 	_ = tw.Flush()
 }

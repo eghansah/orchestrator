@@ -24,6 +24,11 @@ func (s *Server) CreateRelease(ctx context.Context, manifest types.AppManifest, 
 		return types.Release{}, status.Error(codes.InvalidArgument, err.Error())
 	}
 	state := s.peer.State()
+	if manifest.Domain != "" {
+		if _, err := appDomain(state, manifest.Name, manifest.Domain); err != nil {
+			return types.Release{}, status.Error(codes.FailedPrecondition, err.Error())
+		}
+	}
 	// Asked before the registry, to answer quickly; the state machine decides.
 	if r, busy := state.Apps[manifest.Name].InFlight(); busy {
 		return types.Release{}, status.Errorf(codes.FailedPrecondition, "app %q: release %d is still %s", manifest.Name, r.Number, r.Status)
@@ -57,6 +62,15 @@ func (s *Server) ListApps(context.Context, *gen.ListAppsRequest) (*gen.ListAppsR
 	resp := &gen.ListAppsResponse{}
 	for _, app := range s.peer.State().Apps {
 		a := &gen.App{Name: app.Name, CreatedAt: app.CreatedAt.Unix(), Live: app.Live}
+		switch {
+		case app.Removing:
+			a.State = "removing"
+		case app.Detached:
+			a.State = "detached"
+		}
+		if live, ok := releaseNumbered(app, app.Live); ok {
+			a.Domain = live.Manifest.Domain
+		}
 		if n := len(app.Releases); n > 0 {
 			a.Latest = releaseToProto(app, app.Releases[n-1])
 		}

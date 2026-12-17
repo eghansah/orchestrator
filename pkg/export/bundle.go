@@ -4,6 +4,8 @@ package export
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,6 +33,14 @@ type Bundle struct {
 	ConfigValues     []ConfigEntry   `yaml:"config_values,omitempty"`
 	Registries       []RegistryEntry `yaml:"registries,omitempty"`
 	Templates        []TemplateEntry `yaml:"templates,omitempty"`
+	// Apps are exported as what their live release runs. The workload and
+	// ingress rule they own are left out; importing deploys the app again.
+	Apps []AppEntry `yaml:"apps,omitempty"`
+}
+
+type AppEntry struct {
+	Manifest types.AppManifest `yaml:"manifest"`
+	Image    string            `yaml:"image"` // pinned by digest
 }
 
 type WorkloadEntry struct {
@@ -118,7 +128,24 @@ func FromState(state internraft.ClusterState) Bundle {
 		b.IngressTLSPolicy = &policy
 	}
 
+	owned := make(map[string]bool)
+	for _, name := range slices.Sorted(maps.Keys(state.Apps)) {
+		app := state.Apps[name]
+		if app.Detached {
+			continue
+		}
+		owned[types.AppObjectID(name)] = true
+		for _, r := range app.Releases {
+			if r.Number == app.Live && !app.Removing {
+				b.Apps = append(b.Apps, AppEntry{Manifest: r.Manifest, Image: r.Image})
+			}
+		}
+	}
+
 	for _, wl := range state.Workloads {
+		if owned[wl.ID] {
+			continue
+		}
 		// Replica children are derived runtime instances. Export only the parent
 		// definition; import will let the reconciler fan it out again.
 		if wl.GroupName != "" {
@@ -159,6 +186,9 @@ func FromState(state internraft.ClusterState) Bundle {
 		domainNames[d.ID] = d.Name
 	}
 	for _, r := range state.IngressRules {
+		if owned[r.ID] {
+			continue
+		}
 		b.IngressRules = append(b.IngressRules, IngressEntry{
 			Name:                   r.Name,
 			DomainName:             domainNames[r.DomainID],

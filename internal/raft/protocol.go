@@ -28,6 +28,8 @@ var commandProtocol = map[cmdType]uint32{
 	cmdWriteWorkload: 2,
 
 	cmdCreateRelease: 4, cmdUpdateRelease: 4,
+
+	cmdSetAppState: 5, cmdRemoveApp: 5,
 }
 
 // requiredProtocol also covers newer data carried by an older command, where

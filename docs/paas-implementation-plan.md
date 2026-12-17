@@ -1,6 +1,6 @@
 # PaaS deployment: implementation plan
 
-Date: 2026-12-17. Status: phases 0 to 4 implemented; the rest is proposed.
+Date: 2026-12-17. Status: phases 0 to 5 implemented; the rest is proposed.
 Design: [`paas-design.md`](paas-design.md).
 
 The design's build order is mostly sound, but several things in the current code
@@ -181,6 +181,12 @@ travel as container labels (protocol 4). Differences from the plan above:
   plus restart.
 
 #### 5. Domain wiring and ownership
+
+**Implemented 2026-12-17.** Ownership is not stored as a field: an app owns the
+workload and ingress rule with the ID `app-<name>`, until it is detached or
+removed. Domains are referenced, never created or owned. Unit-tested only for
+removal across failing nodes; not checked on a multi-node cluster. Services and
+secrets will need their own ownership when app files can declare them.
 
 - **Packages:** `control`, `raft`, `webui`, `ingresscfg`.
 - **State/API:** `Owner` fields; move ingress creation out of the web handler

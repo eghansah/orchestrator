@@ -14,6 +14,7 @@ services:
       replicas: 2        # each replica needs its own node
     x-orchestrator:
       health: /healthz   # optional
+      domain: shop.example.com   # optional
 ```
 
 ```bash
@@ -24,6 +25,9 @@ ctl app releases myshop
 ctl app cancel myshop      # stop a deploy in progress
 ctl rollback myshop        # return to the previous good release
 ctl rollback myshop --to 3
+ctl app rm myshop          # list what would be removed
+ctl app rm myshop --yes    # remove it
+ctl app detach myshop      # keep it running, stop managing it
 ```
 
 The image's tag is turned into a digest when you deploy, so each release means
@@ -60,13 +64,43 @@ A rollback restores the image and the app file's settings, including its
 environment variables. Cancelling a deploy restores nothing; run `ctl rollback`
 for that.
 
+## Domains
+
+Add the domain in the web console first, with its certificate: imported or
+issued by OpenBao. `ctl deploy` does not create domains or certificates. The app
+needs a port, and the name must match the domain's exactly (no wildcards).
+
+The app's ingress rule is created when the release goes live, so nothing is
+exposed before the app is up. A deploy is refused if the domain is missing,
+disabled, or already serving another target on `/`. Other rules may still use
+paths under it, such as `/api`.
+
+Changing the app's port interrupts the domain until the new release is live,
+because the rule keeps the old port until then. Removing the `domain` line
+removes the rule on the next release.
+
+## What an app owns
+
+Its workload and its ingress rule. The console, `ctl rm` and import refuse to
+change or remove them, or to delete, rename or disable a domain the app is
+served on. Domains, certificates and secrets are never owned or removed by an
+app.
+
+- `ctl app rm` removes the rule, then the workload, then the release history.
+  It continues on its own if a node is unreachable.
+- `ctl app detach` leaves everything running as ordinary objects. To deploy
+  under that name again, remove them first.
+
+An exported bundle holds each app's live release, and importing it deploys the
+app again. Release history is not exported.
+
 ## What is supported
 
 Exactly one service, with `image`, `environment`, one TCP port (`ports` or
 `expose`), `deploy.replicas` and `restart: always`. Anything else is refused by
 name, including `build`, `volumes`, `secrets`, `command` and `${VARIABLES}`.
 Keys starting `x-` are ignored, except `x-orchestrator`, which holds this
-cluster's own settings. It accepts only `health`, which needs a port.
+cluster's own settings. It accepts `health` and `domain`, which both need a port.
 
 The host side of a port (`"9000:8080"`) is ignored: the cluster assigns one, so
 the same file still works with `docker compose` on your machine.
@@ -78,5 +112,4 @@ the same file still works with `docker compose` on your machine.
   cluster does not hand out its registry credentials yet.
 - The app's workload is named after the app. A deploy fails if another workload
   already has that name.
-- Removing that workload (`ctl rm`) stops the app; its release history stays and
-  the next deploy creates it again.
+- To stop an app use `ctl app rm`; `ctl rm` refuses its workload.

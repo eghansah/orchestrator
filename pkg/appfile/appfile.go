@@ -107,10 +107,15 @@ func Parse(data []byte) (manifest types.AppManifest, notices []string, err error
 				return manifest, nil, errors.New("x-orchestrator must be a mapping")
 			}
 			for k, v := range ext {
-				if k != "health" {
-					return manifest, nil, fmt.Errorf("x-orchestrator.%s is not supported yet", k)
+				switch k {
+				case "health":
+					manifest.Health, err = text(v, "x-orchestrator.health")
+				case "domain":
+					manifest.Domain, err = text(v, "x-orchestrator.domain")
+				default:
+					err = fmt.Errorf("x-orchestrator.%s is not supported yet", k)
 				}
-				if manifest.Health, err = text(v, "x-orchestrator.health"); err != nil {
+				if err != nil {
 					return manifest, nil, err
 				}
 			}
