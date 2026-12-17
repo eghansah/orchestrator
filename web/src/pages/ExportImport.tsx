@@ -159,6 +159,15 @@ export default function ExportImport() {
                   </SpaceBetween>
                 )}
 
+                {report.notes && report.notes.length > 0 && (
+                  <SpaceBetween size="xxxs">
+                    <Box variant="small" fontWeight="bold">Still to do (exports never contain secret values):</Box>
+                    {report.notes.map((n, i) => (
+                      <StatusIndicator key={i} type="info">{n}</StatusIndicator>
+                    ))}
+                  </SpaceBetween>
+                )}
+
                 {/* Errors */}
                 {report.errors && report.errors.length > 0 && (
                   <SpaceBetween size="xxxs">

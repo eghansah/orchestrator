@@ -60,7 +60,9 @@ type Server struct {
 	systemServices *systemservices.Controller
 
 	sessionsMu sync.RWMutex
-	sessions   map[string]time.Time // per-login token → expiry
+	sessions   map[string]session // per-login token → owner and expiry
+
+	logins attemptLimiter
 
 	pendingMu sync.Mutex
 	pending   map[string]pendingMFA // short-lived token → pending MFA state
@@ -75,6 +77,12 @@ func (s *Server) SetSystemServices(controller *systemservices.Controller) {
 const sessionTTL = 8 * time.Hour
 const pendingTTL = 5 * time.Minute
 
+// session is one login. userID is empty for the bootstrap admin.
+type session struct {
+	userID string
+	expiry time.Time
+}
+
 type pendingMFA struct {
 	username string
 	isSetup  bool   // true = first-time enrollment; false = regular verify
@@ -82,28 +90,53 @@ type pendingMFA struct {
 	expiry   time.Time
 }
 
-func (s *Server) newSession() string {
+func (s *Server) newSession(userID string) string {
 	b := make([]byte, 16)
 	_, _ = crand.Read(b)
 	token := fmt.Sprintf("%x", b)
 	s.sessionsMu.Lock()
-	s.sessions[token] = time.Now().Add(sessionTTL)
+	s.sessions[token] = session{userID: userID, expiry: time.Now().Add(sessionTTL)}
 	s.sessionsMu.Unlock()
 	return token
 }
 
+// isValidSession checks the token against the current user list on every
+// request, so a disabled or deleted user is locked out at once, including when
+// the change was made on another node.
 func (s *Server) isValidSession(token string) bool {
 	s.sessionsMu.Lock()
-	defer s.sessionsMu.Unlock()
-	exp, ok := s.sessions[token]
+	sess, ok := s.sessions[token]
+	s.sessionsMu.Unlock()
 	if !ok {
 		return false
 	}
-	if time.Now().After(exp) {
-		delete(s.sessions, token)
+	if time.Now().After(sess.expiry) || !sessionOwnerActive(s.peer.State().Users, sess.userID) {
+		s.revokeSession(token)
 		return false
 	}
 	return true
+}
+
+// sessionOwnerActive reports whether a session's owner may still use it. The
+// bootstrap admin is not a stored user; its session lasts until it expires, so
+// that creating the first user does not lock the operator out mid-setup.
+func sessionOwnerActive(users map[string]types.User, userID string) bool {
+	if userID == "" {
+		return true
+	}
+	u, ok := users[userID]
+	return ok && u.Enabled
+}
+
+// revokeUserSessions ends every session a user holds on this node.
+func (s *Server) revokeUserSessions(userID string) {
+	s.sessionsMu.Lock()
+	defer s.sessionsMu.Unlock()
+	for token, sess := range s.sessions {
+		if sess.userID == userID {
+			delete(s.sessions, token)
+		}
+	}
 }
 
 func (s *Server) revokeSession(token string) {
@@ -156,7 +189,7 @@ func New(peer *internraft.Peer, ctrl *control.Server, ag *agent.Agent, adminToke
 		version:     version,
 		disableMFA:  disableMFA,
 		ldap:        ldapCfg,
-		sessions:    make(map[string]time.Time),
+		sessions:    make(map[string]session),
 		pending:     make(map[string]pendingMFA),
 	}
 }
@@ -177,6 +210,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/workloads/run", a(s.handleRun))
 	mux.Handle("POST /api/workloads/stack", a(s.handleStack))
 	mux.Handle("POST /api/workloads/{id}/remove", a(s.handleRemove))
+	mux.Handle("POST /api/workloads/{id}/save-definition", a(s.handleSaveDefinition))
 	mux.Handle("POST /api/nodes/{id}/drain", a(s.handleDrain))
 	mux.Handle("GET /api/ingress", a(s.handleListIngress))
 	mux.Handle("POST /api/ingress", a(s.handleCreateIngress))
@@ -212,6 +246,12 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/registries", a(s.handleCreateRegistry))
 	mux.Handle("POST /api/registries/{id}/update", a(s.handleUpdateRegistry))
 	mux.Handle("POST /api/registries/{id}/delete", a(s.handleDeleteRegistry))
+	mux.Handle("GET /api/workload-secrets/{workload}", a(s.handleListWorkloadSecrets))
+	mux.Handle("POST /api/workload-secrets/set", a(s.handleSetWorkloadSecret))
+	mux.Handle("POST /api/workload-secrets/delete", a(s.handleDeleteWorkloadSecret))
+	mux.Handle("GET /api/deleted", a(s.handleListDeleted))
+	mux.Handle("POST /api/deleted/{name}/restore", a(s.handleRestoreDeleted))
+	mux.Handle("POST /api/deleted/{name}/delete", a(s.handleDeleteDeleted))
 	mux.Handle("GET /api/templates", a(s.handleListTemplates))
 	mux.Handle("POST /api/templates", a(s.handleCreateTemplate))
 	mux.Handle("POST /api/templates/{id}/update", a(s.handleUpdateTemplate))
@@ -269,7 +309,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/", spaHandler{fs: http.FS(sub), prefix: s.prefix})
 
 	if s.prefix == "" {
-		return mux
+		return securityHeaders("", mux)
 	}
 
 	// Mount the inner mux under the prefix and redirect bare prefix → prefix/.
@@ -278,7 +318,7 @@ func (s *Server) Handler() http.Handler {
 	outer.HandleFunc(s.prefix, func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, s.prefix+"/", http.StatusMovedPermanently)
 	})
-	return outer
+	return securityHeaders(s.prefix, outer)
 }
 
 // auth wraps a handler to require either a valid session token (from login) or
@@ -307,6 +347,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	succeeded, ok := s.allowAttempt(w, r, req.Username)
+	if !ok {
+		return
+	}
 	state := s.peer.State()
 
 	if hasActiveUsers(state.Users) {
@@ -326,8 +370,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnauthorized, "invalid credentials")
 			return
 		}
+		succeeded()
 		if s.disableMFA {
-			writeJSON(w, map[string]string{"token": s.newSession()})
+			writeJSON(w, map[string]string{"token": s.newSession(u.ID)})
 			return
 		}
 		if !u.MFAEnabled {
@@ -376,7 +421,8 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
-	writeJSON(w, map[string]string{"token": s.newSession()})
+	succeeded()
+	writeJSON(w, map[string]string{"token": s.newSession("")})
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -405,6 +451,10 @@ func (s *Server) handleMFA(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
+	succeeded, ok := s.allowAttempt(w, r, "mfa:"+pm.username)
+	if !ok {
+		return
+	}
 	secret := pm.secret
 	if !pm.isSetup {
 		secret = u.MFASecret
@@ -413,6 +463,7 @@ func (s *Server) handleMFA(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "invalid MFA code")
 		return
 	}
+	succeeded()
 	if pm.isSetup {
 		if !s.peer.IsLeader() {
 			writeError(w, http.StatusServiceUnavailable, "not the leader")
@@ -425,7 +476,7 @@ func (s *Server) handleMFA(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, map[string]string{"token": s.newSession()})
+	writeJSON(w, map[string]string{"token": s.newSession(u.ID)})
 }
 
 // ── API handlers ──────────────────────────────────────────────────────────────
@@ -659,6 +710,7 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		SecretRefs    map[string]string `json:"secret_refs,omitempty"`
 		RestartPolicy string            `json:"restart_policy,omitempty"`
 		Relocatable   bool              `json:"relocatable,omitempty"`
+		secretDeclJSON
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -691,6 +743,8 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 			SecretRefs:    req.SecretRefs,
 			RestartPolicy: req.RestartPolicy,
 			Relocatable:   req.Relocatable,
+			Secrets:       req.protoSecrets(),
+			SecretOwners:  req.SecretOwners,
 		},
 	})
 	if err != nil {
@@ -710,6 +764,7 @@ func (s *Server) handleStack(w http.ResponseWriter, r *http.Request) {
 		SecretMounts []secretMountJSON `json:"secret_mounts,omitempty"`
 		ConfigMounts []configMountJSON `json:"config_mounts,omitempty"`
 		Relocatable  bool              `json:"relocatable,omitempty"`
+		secretDeclJSON
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -737,6 +792,8 @@ func (s *Server) handleStack(w http.ResponseWriter, r *http.Request) {
 			SecretMounts: secretMounts,
 			ConfigMounts: configMounts,
 			Relocatable:  req.Relocatable,
+			Secrets:      req.protoSecrets(),
+			SecretOwners: req.SecretOwners,
 		},
 	})
 	if err != nil {
@@ -2038,6 +2095,9 @@ func (s *Server) handleToggleUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, raftHTTPStatus(err), "apply user: "+err.Error())
 		return
 	}
+	if !existing.Enabled {
+		s.revokeUserSessions(existing.ID) // so re-enabling does not revive them
+	}
 	writeJSON(w, userJSON{
 		ID:         existing.ID,
 		Username:   existing.Username,
@@ -2053,6 +2113,7 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, raftHTTPStatus(err), "remove user: "+err.Error())
 		return
 	}
+	s.revokeUserSessions(id)
 	writeJSON(w, map[string]bool{"accepted": true})
 }
 
@@ -2074,6 +2135,7 @@ func (s *Server) handleResetUserMFA(w http.ResponseWriter, r *http.Request) {
 		writeError(w, raftHTTPStatus(err), "reset mfa: "+err.Error())
 		return
 	}
+	s.revokeUserSessions(id)
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
@@ -2466,6 +2528,7 @@ type templateRequestJSON struct {
 	ConfigRefs       map[string]string `json:"config_refs,omitempty"` // env_var_name → config_name; resolved at placement
 	SecretMounts     []secretMountJSON `json:"secret_mounts,omitempty"`
 	ConfigMounts     []configMountJSON `json:"config_mounts,omitempty"`
+	secretDeclJSON
 }
 
 // volumeJSON mirrors types.VolumeMount. Type "secret" mounts a secret as a
@@ -2511,6 +2574,7 @@ type templateJSON struct {
 	SecretMounts     []secretMountJSON `json:"secret_mounts,omitempty"`
 	ConfigMounts     []configMountJSON `json:"config_mounts,omitempty"`
 	CreatedAt        int64             `json:"created_at"`
+	secretDeclJSON
 }
 
 func templateToJSON(t types.WorkloadTemplate) templateJSON {
@@ -2528,6 +2592,7 @@ func templateToJSON(t types.WorkloadTemplate) templateJSON {
 		out.Relocatable = t.Stack.Relocatable
 		out.SecretRefs = t.Stack.SecretRefs
 		out.ConfigRefs = t.Stack.ConfigRefs
+		out.secretDeclJSON = secretDecls(t.Stack.Secrets, t.Stack.SecretOwners)
 		for _, m := range t.Stack.SecretMounts {
 			out.SecretMounts = append(out.SecretMounts, secretMountJSON{
 				Service:    m.Service,
@@ -2548,6 +2613,7 @@ func templateToJSON(t types.WorkloadTemplate) templateJSON {
 		out.Relocatable = t.Container.Relocatable
 		out.SecretRefs = t.Container.SecretRefs
 		out.ConfigRefs = t.Container.ConfigRefs
+		out.secretDeclJSON = secretDecls(t.Container.Secrets, t.Container.SecretOwners)
 		for _, v := range t.Container.Volumes {
 			out.Volumes = append(out.Volumes, volumeJSON{
 				Source:   v.Source,
@@ -2582,6 +2648,8 @@ func templateFromRequest(req templateRequestJSON) (types.WorkloadTemplate, error
 			Relocatable:      req.Relocatable,
 			SecretRefs:       req.SecretRefs,
 			ConfigRefs:       req.ConfigRefs,
+			Secrets:          req.secrets(),
+			SecretOwners:     req.SecretOwners,
 		}
 		for _, m := range req.SecretMounts {
 			stack.SecretMounts = append(stack.SecretMounts, types.ComposeSecretMount{
@@ -2609,6 +2677,8 @@ func templateFromRequest(req templateRequestJSON) (types.WorkloadTemplate, error
 			Relocatable:      req.Relocatable,
 			SecretRefs:       req.SecretRefs,
 			ConfigRefs:       req.ConfigRefs,
+			Secrets:          req.secrets(),
+			SecretOwners:     req.SecretOwners,
 		}
 		if err := spec.RestartPolicy.Validate(); err != nil {
 			return t, err
@@ -2629,7 +2699,7 @@ func templateFromRequest(req templateRequestJSON) (types.WorkloadTemplate, error
 	default:
 		return t, fmt.Errorf("kind must be \"container\" or \"stack\"")
 	}
-	return t, nil
+	return t, checkTemplateSecrets(t)
 }
 
 func (s *Server) handleListTemplates(w http.ResponseWriter, _ *http.Request) {
@@ -2679,7 +2749,9 @@ func (s *Server) handleUpdateTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req templateRequestJSON
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	var sent map[string]json.RawMessage // which settings the client mentioned
+	body, err := io.ReadAll(r.Body)
+	if err != nil || json.Unmarshal(body, &req) != nil || json.Unmarshal(body, &sent) != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
@@ -2688,6 +2760,7 @@ func (s *Server) handleUpdateTemplate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	keepUnsentSettings(&t, state.Templates[id], sent)
 	t.ID = id
 	t.CreatedAt = state.Templates[id].CreatedAt
 	if err := s.peer.ApplyTemplate(t); err != nil {
@@ -2699,7 +2772,8 @@ func (s *Server) handleUpdateTemplate(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDeleteTemplate(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if err := s.peer.RemoveTemplate(id); err != nil {
+	// Moves to Deleted items; see handleDeleteDeleted for removing it for good.
+	if err := s.peer.DeleteTemplate(id, time.Now()); err != nil {
 		writeError(w, raftHTTPStatus(err), err.Error())
 		return
 	}
@@ -2748,6 +2822,7 @@ func (s *Server) handleDeployTemplate(w http.ResponseWriter, r *http.Request) {
 			}
 			if rolling {
 				updated.Phase = types.PhasePending
+				updated.Rollout++ // replace every replica, changed or not
 				if err := s.peer.ApplyWorkload(updated); err != nil {
 					writeError(w, raftHTTPStatus(err), "start rolling redeploy: "+err.Error())
 					return
@@ -2859,6 +2934,10 @@ func (s *Server) handleImportTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	t := templateFromEntry(bundle.Template, id, createdAt)
+	if err := checkTemplateSecrets(t); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if err := s.peer.ApplyTemplate(t); err != nil {
 		writeError(w, raftHTTPStatus(err), err.Error())
 		return
@@ -3106,6 +3185,10 @@ func (s *Server) handleCreateSecret(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "name and value are required")
 		return
 	}
+	if err := types.ValidateStoredName(req.Name); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	// The OpenBao path is derived from the name, so writing first for a name
 	// that already exists would overwrite that secret's value.
 	for _, existing := range s.peer.State().Secrets {
@@ -3244,6 +3327,10 @@ func (s *Server) handleCreateConfigValue(w http.ResponseWriter, r *http.Request)
 	}
 	if req.Name == "" || req.Value == "" {
 		writeError(w, http.StatusBadRequest, "name and value are required")
+		return
+	}
+	if err := types.ValidateStoredName(req.Name); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	now := time.Now().UTC()
@@ -3514,6 +3601,9 @@ type openBaoStatusJSON struct {
 	AuthMount          string `json:"authMount,omitempty"`
 	Connected          bool   `json:"connected"`
 	Error              string `json:"error,omitempty"`
+
+	WorkloadSecretsReady bool   `json:"workloadSecretsReady"`
+	WorkloadSecretsError string `json:"workloadSecretsError,omitempty"`
 }
 
 func (s *Server) handleOpenBaoStatus(w http.ResponseWriter, r *http.Request) {
@@ -3540,6 +3630,11 @@ func (s *Server) handleOpenBaoStatus(w http.ResponseWriter, r *http.Request) {
 		out.Error = err.Error()
 	} else {
 		out.Connected = true
+		if err := s.ctrl.CheckWorkloadSecrets(r.Context()); err != nil {
+			out.WorkloadSecretsError = err.Error()
+		} else {
+			out.WorkloadSecretsReady = true
+		}
 	}
 	writeJSON(w, out)
 }
@@ -3968,6 +4063,7 @@ type importReport struct {
 	Imported map[string]int `json:"imported"`
 	Skipped  []string       `json:"skipped,omitempty"`
 	Errors   []string       `json:"errors,omitempty"`
+	Notes    []string       `json:"notes,omitempty"` // what is left for the user to do
 }
 
 func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
@@ -4065,6 +4161,19 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 			report.Skipped = append(report.Skipped, "secret "+se.Name+" already exists")
 			continue
 		}
+		// A bundle is outside input: check what it asks us to create. Names that
+		// already exist keep working.
+		var invalid error
+		if existing == nil {
+			invalid = types.ValidateStoredName(se.Name)
+		}
+		if invalid == nil {
+			invalid = types.ValidateSecretPath(se.BaoPath)
+		}
+		if invalid != nil {
+			report.Errors = append(report.Errors, "secret "+se.Name+": "+invalid.Error())
+			continue
+		}
 		sec := types.Secret{
 			ID:        newSecretID(),
 			Name:      se.Name,
@@ -4092,6 +4201,12 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 		if exists && !overwrite {
 			report.Skipped = append(report.Skipped, "config value "+ce.Name+" already exists")
 			continue
+		}
+		if !exists {
+			if err := types.ValidateStoredName(ce.Name); err != nil {
+				report.Errors = append(report.Errors, "config value "+ce.Name+": "+err.Error())
+				continue
+			}
 		}
 		cv := types.ConfigValue{
 			ID:        newConfigValueID(),
@@ -4132,6 +4247,7 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 			report.Skipped = append(report.Skipped, "workload "+name+" already exists")
 			continue
 		}
+		_, wasHeld := s.peer.State().DeletedItems[name]
 		if overwrite {
 			failed := false
 			for _, id := range existingIDs {
@@ -4150,6 +4266,14 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 			}
 			if failed {
 				continue
+			}
+			// Removing a workload with no definition moves its secrets to
+			// Deleted items. This is a replacement, so they stay with it.
+			if _, held := s.peer.State().DeletedItems[name]; held && !wasHeld {
+				if _, err := s.ctrl.RestoreDeletedItem(ctx, &gen.RestoreDeletedItemRequest{Name: name}); err != nil {
+					report.Errors = append(report.Errors, "workload "+name+": its secrets are in Deleted items: "+err.Error())
+					continue
+				}
 			}
 		}
 		var resp *gen.SubmitResponse
@@ -4314,6 +4438,10 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 			id, createdAt = existing.ID, existing.CreatedAt
 		}
 		t := templateFromEntry(te, id, createdAt)
+		if err := checkTemplateSecrets(t); err != nil {
+			report.Errors = append(report.Errors, "template "+te.Name+": "+err.Error())
+			continue
+		}
 		if err := s.peer.ApplyTemplate(t); err != nil {
 			report.Errors = append(report.Errors, "template "+te.Name+": "+err.Error())
 			continue
@@ -4321,6 +4449,7 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 		report.Imported["templates"]++
 	}
 
+	report.Notes = s.missingSecretValues(b)
 	return report
 }
 

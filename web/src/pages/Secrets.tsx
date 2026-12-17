@@ -264,6 +264,17 @@ export default function Secrets({ state, loading, refetch, onNavigate }: Props) 
               <Box>{baoStatus?.mount ?? "—"}</Box>
             </div>
           </ColumnLayout>
+          {baoConnected && (
+            <Box margin={{ top: "s" }}>
+              {baoStatus?.workloadSecretsReady ? (
+                <Box>Workload secrets can be delivered.</Box>
+              ) : (
+                <Alert type="info" header="Workload secrets are not set up">
+                  {baoStatus?.workloadSecretsError}
+                </Alert>
+              )}
+            </Box>
+          )}
           {baoStatus?.configured && !baoConnected && (
             <Box margin={{ top: "s" }}>
               <Alert type="warning">

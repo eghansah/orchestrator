@@ -3,6 +3,8 @@
 # service and connects the orchestrator to it. Called by install.sh on the
 # bootstrap node; safe to re-run. Unseal keys and the root token are printed
 # once and never written to disk. OpenBao must be unsealed after every restart.
+# To add per-service workload secrets to an install that predates them, re-run
+# with BAO_TOKEN=<root token> while OpenBao is unsealed.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -38,11 +40,14 @@ done
 
 BUNDLE="$(find "$SCRIPT_DIR" -maxdepth 1 -name 'openbao-linux-*.tar.gz' | head -1)"
 [ -n "$BUNDLE" ] || fail "no openbao-linux-*.tar.gz next to this script"
+WORKLOAD_SETUP="$SCRIPT_DIR/openbao-workload-setup.sh"
+[ -f "$WORKLOAD_SETUP" ] || fail "openbao-workload-setup.sh is missing from $SCRIPT_DIR"
 
 BAO="$HOME/.local/bin/bao"
 BAO_DIR="$DATA_DIR/openbao"
 TLS_DIR="$BAO_DIR/tls"
 CONNECTED="$BAO_DIR/.connected"
+WORKLOADS_ENABLED="$BAO_DIR/.workload-secrets"
 umask 077
 mkdir -p "$BAO_DIR/data" "$TLS_DIR" "$HOME/.local/bin" "$HOME/.config/systemd/user"
 
@@ -115,9 +120,25 @@ for _ in $(seq 30); do
 done
 [ "$(status_code)" != 1 ] || fail "OpenBao did not come up; check: journalctl --user -u openbao"
 
+# Needs an admin BAO_TOKEN. Creates the mount and policies for per-service
+# workload secrets and lets the orchestrator's AppRole manage them.
+enable_workload_secrets() {
+	BAO="$BAO" bash "$WORKLOAD_SETUP" >/dev/null || fail "workload secret setup failed (see above)"
+	"$BAO" write auth/approle/role/orchestrator token_policies=orchestrator,orch-control >/dev/null
+}
+
 if [ -f "$CONNECTED" ]; then
 	log "already initialised and connected"
-	[ "$(status_code)" = 0 ] || log "OpenBao is SEALED: unseal with 'ctl bao unseal' (3 times) or the web console"
+	if [ "$(status_code)" != 0 ]; then
+		log "OpenBao is SEALED: unseal with 'ctl bao unseal' (3 times) or the web console"
+	elif [ ! -f "$WORKLOADS_ENABLED" ] && [ -n "${BAO_TOKEN:-}" ]; then
+		enable_workload_secrets
+		touch "$WORKLOADS_ENABLED"
+		log "workload secrets enabled. Restart the orchestrator so it logs in again:"
+		log "  systemctl --user restart orchestrator"
+	fi
+	[ -f "$WORKLOADS_ENABLED" ] ||
+		log "workload secrets are not enabled: with OpenBao unsealed, re-run with BAO_TOKEN=<root token>"
 	exit 0
 fi
 
@@ -163,10 +184,11 @@ path "secret/metadata/orchestrator/*" { capabilities = ["delete"] }
 POLICY
 "$BAO" write auth/approle/role/orchestrator token_policies=orchestrator \
 	secret_id_ttl=0 token_ttl=1h token_max_ttl=4h >/dev/null
+enable_workload_secrets # before the first login, which fixes the token's policies
 role_id="$("$BAO" read -field=role_id auth/approle/role/orchestrator/role-id)"
 secret_id="$("$BAO" write -f -field=secret_id auth/approle/role/orchestrator/secret-id)"
 unset BAO_TOKEN ROOT_TOKEN
-log "configured KV engine, policy and AppRole"
+log "configured KV engine, policies and AppRole"
 
 # ── connect the orchestrator ─────────────────────────────────────────────────
 for _ in $(seq 60); do
@@ -201,5 +223,13 @@ $ca_added || fail "could not register the OpenBao CA at $WEB: $(cat "$TMP/api.ou
 printf '{"address":"https://%s:%s","mount":"secret","roleId":"%s","secretId":"%s"}' \
 	"$ADDR" "$PORT" "$role_id" "$secret_id" | api /api/openbao/config >/dev/null ||
 	fail "orchestrator rejected the OpenBao connection (see the message above)"
-touch "$CONNECTED"
+touch "$CONNECTED" "$WORKLOADS_ENABLED"
 log "orchestrator connected to OpenBao at https://$ADDR:$PORT"
+
+status="$(curl -sS -k --noproxy '*' \
+	-K <(printf 'header = "Authorization: Bearer %s"\n' "$(cat "$DATA_DIR/admin-token")") \
+	"$WEB/api/openbao/status" || true)"
+case "$status" in
+*'"workloadSecretsReady":true'*) log "workload secrets are ready" ;;
+*) log "WARNING: workload secrets are not ready; see the Secrets page in the web console" ;;
+esac

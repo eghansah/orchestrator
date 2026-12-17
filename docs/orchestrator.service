@@ -24,7 +24,7 @@ Type=simple
 ExecStart=%h/.local/bin/orchestrator \
   --grpc-addr 0.0.0.0:7946 \
   --raft-addr 0.0.0.0:7947 \
-  --web-addr 0.0.0.0:7948 \
+  --web-addr 127.0.0.1:7948 \
   --ingress-addr 0.0.0.0:8080 \
   --ingress-tls-addr 0.0.0.0:8443 \
   --registry-addr "" \
@@ -36,7 +36,7 @@ ExecStart=%h/.local/bin/orchestrator \
 #   ExecStart=%h/.local/bin/orchestrator \
 #     --grpc-addr 0.0.0.0:7946 \
 #     --raft-addr 0.0.0.0:7947 \
-#     --web-addr 0.0.0.0:7948 \
+#     --web-addr 127.0.0.1:7948 \
 #     --ingress-addr 0.0.0.0:8080 \
 #     --ingress-tls-addr 0.0.0.0:8443 \
 #     --dns-addr 0.0.0.0:5353 \

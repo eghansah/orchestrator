@@ -221,8 +221,14 @@ func TestHeartbeatJoinBindsPresentedCert(t *testing.T) {
 		t.Fatalf("mismatched tls_cert: code = %v, want Unauthenticated", status.Code(err))
 	}
 
+	// An older build is not admitted: it would drop state it does not know.
+	err = heartbeat(t, conn, &gen.HeartbeatRequest{NodeId: "node-b", Address: "b:7946", JoinToken: testJoinToken, TlsCert: der})
+	if status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("older node: code = %v, want FailedPrecondition", status.Code(err))
+	}
+
 	// A valid join registers the presented cert, which then unlocks protected RPCs.
-	if err := heartbeat(t, conn, &gen.HeartbeatRequest{NodeId: "node-b", Address: "b:7946", JoinToken: testJoinToken, TlsCert: der}); err != nil {
+	if err := heartbeat(t, conn, &gen.HeartbeatRequest{NodeId: "node-b", Address: "b:7946", JoinToken: testJoinToken, TlsCert: der, ProtocolVersion: types.ProtocolVersion}); err != nil {
 		t.Fatalf("valid join: %v", err)
 	}
 	node, ok := f.peer.State().Nodes["node-b"]
@@ -334,5 +340,24 @@ func TestHeartbeatRefreshesKnownNodeMeshIdentity(t *testing.T) {
 	}
 	if got := f.peer.State().Nodes["node-a"]; got.MeshPubKey != key(2) {
 		t.Fatalf("impersonator changed identity: %+v", got)
+	}
+}
+
+// The join token must not readmit a removed node, under its old name or a new one.
+func TestRemovedNodeIsRefused(t *testing.T) {
+	f := startAuthFixture(t, testJoinToken)
+	if err := f.peer.RemoveNodes([]string{"node-a"}, time.Now()); err != nil {
+		t.Fatalf("remove: %v", err)
+	}
+	conn := f.dial(t, &f.pinned)
+	for _, id := range []string{"node-a", "renamed"} {
+		err := heartbeat(t, conn, &gen.HeartbeatRequest{NodeId: id, Address: "a:7946", JoinToken: testJoinToken, ProtocolVersion: types.ProtocolVersion})
+		if status.Code(err) != codes.PermissionDenied {
+			t.Fatalf("%s: code = %v, want PermissionDenied", id, status.Code(err))
+		}
+	}
+	err := callUnary(testCtx(t), f.dial(t, &f.pinned), "/orchestrator.NodeService/PlaceWorkload")
+	if status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("removed node called PlaceWorkload: %v", err)
 	}
 }

@@ -119,19 +119,7 @@ export default function WorkloadDetail({ workloadId, state, loading, onNavigate,
     if (!spec) return;
     setSavingTemplate(true);
     try {
-      await api.createTemplate({
-        name: templateName || spec.name,
-        description: templateDesc,
-        kind: spec.kind,
-        compose_yaml: spec.compose_yaml,
-        image: spec.image,
-        command: spec.command,
-        env: spec.env,
-        ports: spec.ports,
-        volumes: spec.volumes,
-        labels: spec.labels,
-        namespace: spec.namespace,
-      });
+      await api.saveAsDefinition(workloadId, { name: templateName, description: templateDesc });
       addFlash("success", `Saved as definition "${templateName || spec.name}"`);
       setShowSaveTemplate(false);
       setTemplateName("");

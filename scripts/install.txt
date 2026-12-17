@@ -41,7 +41,7 @@ DATA_DIR="${HOME}/.local/share/orchestrator"
 NODE_ID="$(hostname)"
 GRPC_ADDR="0.0.0.0:7946"
 RAFT_ADDR="0.0.0.0:7947"
-WEB_ADDR="0.0.0.0:7948"
+WEB_ADDR="127.0.0.1:7948"
 INGRESS_ADDR="0.0.0.0:8080"
 INGRESS_TLS_ADDR="0.0.0.0:8443"
 DNS_ADDR="0.0.0.0:5353"
@@ -73,7 +73,7 @@ Cluster topology (passed through to the orchestrator systemd unit):
   --node-id ID             This node's ID (default: hostname)
   --grpc-addr ADDR         gRPC listen address (default: 0.0.0.0:7946)
   --raft-addr ADDR         Raft transport address (default: 0.0.0.0:7947)
-  --web-addr ADDR          Web console listen address (default: 0.0.0.0:7948)
+  --web-addr ADDR          Web console listen address (default: 127.0.0.1:7948)
   --ingress-addr ADDR      HTTP ingress listen address (default: 0.0.0.0:8080)
   --ingress-tls-addr ADDR  HTTPS ingress listen address (default: 0.0.0.0:8443)
   --dns-addr ADDR          svc.local DNS listen address (default: 0.0.0.0:5353)

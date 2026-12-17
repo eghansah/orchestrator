@@ -85,17 +85,16 @@ scp bin/ctl                                  user@node2:~/bin/
   --registry-addr "" \
   --ingressd-http "" \
   --dns-addr :5353 \
-  --web-addr :7948
+  --web-addr 127.0.0.1:7948
 ```
 
-The node bootstraps a single-node Raft cluster, generates a self-signed TLS identity, and prints a join token:
+The node bootstraps a single-node Raft cluster, generates a self-signed TLS identity, and creates a join token. The join string is written to `<data-dir>/join-string`, and the token alone to `<data-dir>/join-token`:
 
 ```
-*** Join token: a3f9c2d1e4b8071f ***
-  Joining nodes require: --join-token a3f9c2d1e4b8071f@sha256:cb1aa8f6…17c7
+a3f9c2d1e4b8071f@sha256:cb1aa8f6…17c7
 ```
 
-Save this join string. It is also written to `<data-dir>/join-string`, and the token alone to `<data-dir>/join-token`. The `@sha256:` part is the pin of this node's certificate, which lets a joining node verify it before sending the token.
+Pass the join string to `--join-token` on each new node. The `@sha256:` part is the pin of this node's certificate, which lets a joining node verify it before sending the token.
 
 Verify the node is up:
 ```bash
@@ -209,7 +208,7 @@ journalctl --user -u orchestrator -f
 | `--admin-token` | auto-generated | Bearer token for ControlService RPCs and web console; loaded from `<data-dir>/admin-token` if omitted |
 | `--ingress-addr` | `:8080` | HTTP ingress proxy listen address; empty to disable |
 | `--dns-addr` | disabled | DNS listen address for `svc.local` zone, e.g. `:5353` |
-| `--web-addr` | `:7948` | Web console listen address; empty to disable |
+| `--web-addr` | `127.0.0.1:7948` | Web console listen address; use `0.0.0.0:7948` with `--web-tls` for remote access; empty to disable |
 | `--data-addr` | auto-detected | Routable IP used as the ingress/service backend address |
 | `--nerdctl` | `nerdctl` | Path to the nerdctl binary |
 | `--namespace` | `orchestrator` | nerdctl namespace for managed containers |
@@ -490,12 +489,7 @@ ctl ingress create --host api.example.com --path / --service api
 
 ### Admin token (ControlService + web console)
 
-All `ctl` commands and web console API calls require a bearer token. On first bootstrap the token is auto-generated, printed to stdout, and saved to `<data-dir>/admin-token`:
-
-```
-*** Admin token: a3f9c2d1e4b8071f2c4e6a8b0d3f5e7c ***
-Store this in ~/.config/orchestrator/token or use: --token a3f9c2d1e4b8071f2c4e6a8b0d3f5e7c
-```
+All `ctl` commands and web console API calls require a bearer token. On first bootstrap the token is auto-generated and saved to `<data-dir>/admin-token`. It is printed only if it cannot be saved.
 
 **Distribute the token to operators:**
 ```bash
@@ -552,7 +546,7 @@ The join token is a 128-bit random hex string generated on bootstrap and written
 
 Any node can become leader, so every node needs the token: joining nodes persist the `--join-token` they were started with into their own `<data-dir>/join-token`. A leader with no join token configured refuses to admit new nodes (`PermissionDenied`); already-registered nodes keep working. Nodes joined before the token was persisted on joining nodes should be given `--join-token` (or the file) once, so a later leadership change does not block new joins.
 
-If the token file is lost: stop all nodes, delete all `<data-dir>/join-token` files, restart the bootstrap node (it regenerates and prints a new token), then rejoin all other nodes with the new token. The Raft log and workload state are preserved.
+If the token file is lost: stop all nodes, delete all `<data-dir>/join-token` files, restart the bootstrap node (it generates a new token file), then rejoin all other nodes with the new token. The Raft log and workload state are preserved.
 
 ### Firewall rules
 
@@ -729,9 +723,23 @@ A node also refuses to start a firing that its copy of the cluster state already
 
 **Guarantees.** The orchestrator starts each attempt of a firing at most once. External effects happen exactly once only for at-most-once jobs whose result was recovered. An at-least-once job's effects can happen up to 3 times, once per attempt, so make such jobs idempotent. Losing a node's data directory loses its journal; the leader then cannot tell "never started" from "ran", so treat that as at-least-once.
 
+## Workload secrets
+
+Each service gets its own OpenBao identity and reads its secrets from `/run/secrets`. Usage is in [templates-secrets-config.md](templates-secrets-config.md), the OpenBao setup in [openbao-setup.md](openbao-setup.md), and the design and its limits in [workload-secrets-design.md](workload-secrets-design.md). Upgrade every node before using them: the leader will not place such a workload on an older agent.
+
+```bash
+ctl secret set|unset --workload NAME [--service SERVICE] --name SECRET
+ctl deleted list|restore|delete
+```
+
 ## Web console
 
-The web console is available at `http://<node>:7948`. It provides:
+The web console listens on `127.0.0.1:7948`. Reach it through an SSH tunnel
+(`ssh -L 7948:127.0.0.1:7948 user@<node>`), or start the node with
+`--web-addr 0.0.0.0:7948 --web-tls`. Up to v0.1.12 it listened on all interfaces by
+default: a node started without `--web-addr` is now reachable only locally.
+
+It provides:
 - Cluster overview (leader, node count, workload phases)
 - Workload list with port allocation details
 - Node list with resource info
@@ -785,6 +793,21 @@ Rolling upgrade is safe between versions that share a Raft transport:
 
 The Raft log and BoltDB store are forward-compatible as long as the command types and state schema have not changed.
 
+**Protocol versions.** Each node reports a protocol version, shown by `ctl nodes` (`—` means an older build, or one that has not reported yet). A node that meets a Raft command it does not know now stops with `unknown command type` instead of skipping it; upgrade that node and start it again. Builds from before this change still skip unknown commands silently. To protect them, the leader refuses newer features until every node has reported a current version, naming the nodes that have not: workload secrets, deleting or restoring definitions, headless services, the HTTPS ingress policy, OpenBao-managed certificates and node removal. Other newer settings on existing objects (restart policy, `relocatable`, response timeouts) are not checked, so still finish the upgrade promptly. An older node cannot join a cluster.
+
+**What "stops on an unknown command" means.** Nothing upgrades itself: the process exits with an error, and exits again on restart until you install a newer binary. Its containers keep running. Only the leader writes commands, and it refuses newer ones while any node is older, so this should happen only after a downgrade. Downgrading is unsupported.
+
+### Removing a node from the cluster
+
+```bash
+ctl nodes rm node3            # refused while workloads are assigned to it
+ctl nodes rm --force node3    # they are treated as lost and may be moved
+```
+
+The node leaves the Raft cluster and its certificate is revoked, including on open connections. The leader cannot be removed. Use `--force` only when the node is powered off: otherwise a workload can end up running twice, and replicas with volumes start empty elsewhere. To remove several old, dead nodes, name them in one command.
+
+**Removal is not containment.** The node keeps the data it already received, which includes TLS private keys, registry passwords, the OpenBao credential and the join and admin tokens. Containers on it keep running. The join token still admits a new certificate. If the node was lost or may be compromised, change the join and admin tokens, the OpenBao credential, registry passwords and TLS keys.
+
 ### Backup and restore
 
 The full cluster state is in the Raft log. Back up `<data-dir>/raft/` on every node. The most important files are `raft.db` (BoltDB) and the `snapshots/` directory.
@@ -792,6 +815,25 @@ The full cluster state is in the Raft log. Back up `<data-dir>/raft/` on every n
 To restore a node from backup: stop the process, replace `<data-dir>/raft/` with the backup, restart. If restoring the entire cluster from a snapshot, restore on all nodes simultaneously to avoid log divergence.
 
 ---
+
+## Limits and hardening
+
+- The built-in registry is read-only: it serves only the images embedded in the
+  binary, and nodes pull them by digest. `docker push` to it is refused.
+- A new secret or config value name may use letters, digits, `.`, `_` and `-`,
+  up to 128 characters, not starting with `.` or `-`. Existing names keep working.
+- The web console accepts request bodies up to 10 MiB (64 KiB on login and MFA)
+  and allows one minute to send a request.
+- An ingress request forwarded to another node is limited to about 4 MiB.
+- Disabling or deleting a user, or resetting their MFA, ends their sessions. The
+  bootstrap `admin` session lasts until it expires (8 hours) or logs out.
+- Nodes forward traffic only to ports allocated to their own workloads.
+- The web console allows 10 failed sign-ins per address and username, and 50 per
+  address, in 5 minutes. Behind a reverse proxy all users share its address.
+- Ingress host names may not contain spaces or punctuation other than `.`, `-`,
+  `_`, a leading `*.` and a `:port`. Path prefixes must start with `/` and may not
+  contain spaces, quotes, `#`, `\` or braces. Stored rules that break this are
+  left out of the proxy configuration and logged.
 
 ## Troubleshooting
 

@@ -11,6 +11,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/hashicorp/raft"
@@ -86,7 +88,7 @@ func NewPeer(cfg Config) (*Peer, error) {
 	f := newFSM()
 	stream, err := newTLSStreamLayer(cfg.BindAddr, addr, *cfg.TLSCert, func(der []byte) bool {
 		return trust.contains(der) || pinnedIn(f.State(), der)
-	})
+	}, f.revoked)
 	if err != nil {
 		return nil, fmt.Errorf("listen for raft: %w", err)
 	}
@@ -121,6 +123,9 @@ func (p *Peer) syncTrustStore() {
 		var ders [][]byte
 		for _, n := range p.State().Nodes {
 			ders = append(ders, n.TLSCert)
+		}
+		if err := p.trust.remove(p.IsRevoked); err != nil {
+			slog.Warn("raft: drop revoked certificates failed", "err", err)
 		}
 		if err := p.trust.add(ders...); err != nil {
 			slog.Warn("raft: persist trusted peer certificates failed", "err", err)
@@ -258,6 +263,88 @@ func (p *Peer) UpdateNodeMesh(nodeID, pubKey, endpoint string) (changed bool, er
 	return true, nil
 }
 
+// UpdateNodeProtocol records the protocol version a registered node reports,
+// which may be lower than before. An unchanged version causes no Raft write.
+func (p *Peer) UpdateNodeProtocol(nodeID string, version uint32) (changed bool, err error) {
+	n, ok := p.State().Nodes[nodeID]
+	if !ok {
+		return false, fmt.Errorf("node %s is not registered", nodeID)
+	}
+	if n.ProtocolVersion == version {
+		return false, nil
+	}
+	n.ProtocolVersion = version
+	if err := p.apply(cmdRegisterNode, nodeRegistration{Node: n, ProtocolUpdateOnly: true}); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// RequireProtocol returns an error naming the cluster members that have not
+// reported at least version, ignoring this node (which runs this build) and
+// the except IDs. apply calls it for every command that needs it.
+func (p *Peer) RequireProtocol(version uint32, except ...string) error {
+	future := p.raft.GetConfiguration()
+	if err := future.Error(); err != nil {
+		return fmt.Errorf("read raft membership: %w", err)
+	}
+	nodes := p.State().Nodes
+	members := make(map[string]bool, len(nodes))
+	for id := range nodes {
+		members[id] = true
+	}
+	for _, server := range future.Configuration().Servers {
+		members[string(server.ID)] = true
+	}
+	var older []string
+	for id := range members {
+		if id != p.config.NodeID && !slices.Contains(except, id) && nodes[id].ProtocolVersion < version {
+			older = append(older, id)
+		}
+	}
+	if len(older) == 0 {
+		return nil
+	}
+	slices.Sort(older)
+	return fmt.Errorf("every node must be upgraded first; still older or not yet reported: %s", strings.Join(older, ", "))
+}
+
+// IsMember reports whether id has a node record or a place in the Raft
+// configuration.
+func (p *Peer) IsMember(id string) bool {
+	if _, ok := p.State().Nodes[id]; ok {
+		return true
+	}
+	future := p.raft.GetConfiguration()
+	return future.Error() == nil && slices.ContainsFunc(future.Configuration().Servers,
+		func(s raft.Server) bool { return string(s.ID) == id })
+}
+
+// IsRevoked reports whether der is the certificate of a removed node.
+func (p *Peer) IsRevoked(der []byte) bool { return p.fsm.revoked(der) }
+
+// RemoveNodes takes nodes out of the Raft configuration, then drops their
+// records and revokes their certificates. Repeating it after a partial
+// failure completes it.
+func (p *Peer) RemoveNodes(ids []string, at time.Time) error {
+	if !p.IsLeader() {
+		return fmt.Errorf("not the leader")
+	}
+	if slices.Contains(ids, p.config.NodeID) {
+		return &RejectedError{err: errors.New("cannot remove the leader")}
+	}
+	// Checked before anything changes, so a refusal leaves the cluster alone.
+	if err := p.RequireProtocol(commandProtocol[cmdRemoveNode], ids...); err != nil {
+		return &RejectedError{err: err}
+	}
+	for _, id := range ids {
+		if err := p.raft.RemoveServer(raft.ServerID(id), 0, applyTimeout).Error(); err != nil {
+			return fmt.Errorf("remove %s from raft: %w", id, err)
+		}
+	}
+	return p.apply(cmdRemoveNode, removeNodes{IDs: ids, At: at})
+}
+
 // AssignWorkload records a scheduler placement decision in the Raft log.
 func (p *Peer) AssignWorkload(workloadID, nodeID string) error {
 	payload := struct {
@@ -269,6 +356,12 @@ func (p *Peer) AssignWorkload(workloadID, nodeID string) error {
 
 // ApplyIngress writes an ingress rule into the Raft log.
 func (p *Peer) ApplyIngress(rule types.IngressRule) error {
+	if err := types.ValidateIngressHost(rule.Host); err != nil {
+		return &RejectedError{err}
+	}
+	if err := types.ValidateIngressPath(rule.PathPrefix); err != nil {
+		return &RejectedError{err}
+	}
 	return p.apply(cmdApplyIngress, rule)
 }
 
@@ -289,6 +382,13 @@ func (p *Peer) RemoveService(serviceID string) error {
 
 // ApplyDomain writes a domain (TLS cert store entry) into the Raft log.
 func (p *Peer) ApplyDomain(d types.Domain) error {
+	// Only a new or changed name is checked, so that a domain stored before the
+	// check existed can still be disabled or renewed.
+	if old, ok := p.State().Domains[d.ID]; !ok || old.Name != d.Name {
+		if err := types.ValidateIngressHost(d.Name); err != nil {
+			return &RejectedError{err}
+		}
+	}
 	return p.apply(cmdApplyDomain, d)
 }
 
@@ -320,6 +420,50 @@ func (p *Peer) RemoveRegistry(registryID string) error {
 // ApplyTemplate writes a workload template into the Raft log.
 func (p *Peer) ApplyTemplate(t types.WorkloadTemplate) error {
 	return p.apply(cmdApplyTemplate, t)
+}
+
+// DeleteTemplate moves a definition to Deleted items.
+func (p *Peer) DeleteTemplate(id string, at time.Time) error {
+	return p.apply(cmdDeleteTemplate, deleteTemplate{ID: id, At: at})
+}
+
+// AddDeletedItem puts item in Deleted items, unless its name is already there
+// or belongs to a definition.
+func (p *Peer) AddDeletedItem(item types.DeletedItem) error {
+	return p.apply(cmdAddDeletedItem, item)
+}
+
+// SchedulePurge sets when an item is purged, if not already set.
+func (p *Peer) SchedulePurge(name string, at time.Time) error {
+	return p.apply(cmdSchedulePurge, types.DeletedItem{Name: name, PurgeAt: at})
+}
+
+// RestoreDeletedItem takes an item out of Deleted items, bringing back its
+// definition if it has one.
+func (p *Peer) RestoreDeletedItem(name string) error {
+	return p.apply(cmdRestoreDeletedItem, name)
+}
+
+// PurgeDeletedItem forgets an item and its secret record. The secrets in
+// OpenBao must already be gone.
+func (p *Peer) PurgeDeletedItem(name string) error {
+	return p.apply(cmdPurgeDeletedItem, name)
+}
+
+// RecordSecrets notes names written for a service of a workload. An empty map
+// records only that the service has an identity.
+func (p *Peer) RecordSecrets(workload, service string, secrets map[string]types.SecretScope) error {
+	return p.apply(cmdRecordSecrets, secretsChange{Name: workload, Service: service, Secrets: secrets})
+}
+
+// ForgetSecrets notes names removed from a service's path.
+func (p *Peer) ForgetSecrets(workload, service string, names []string) error {
+	return p.apply(cmdForgetSecrets, secretsChange{Name: workload, Service: service, Forget: names})
+}
+
+// RemoveSecretRecord forgets everything recorded for a workload.
+func (p *Peer) RemoveSecretRecord(workload string) error {
+	return p.apply(cmdRemoveSecretRecord, workload)
 }
 
 // RemoveTemplate removes a workload template from the Raft log.
@@ -435,6 +579,15 @@ func (p *Peer) Shutdown() error {
 func (p *Peer) apply(t cmdType, payload any) error {
 	if !p.IsLeader() {
 		return fmt.Errorf("not the leader")
+	}
+	if required := requiredProtocol(t, payload); required > 0 {
+		var removing []string
+		if r, ok := payload.(removeNodes); ok {
+			removing = r.IDs
+		}
+		if err := p.RequireProtocol(required, removing...); err != nil {
+			return &RejectedError{err: err}
+		}
 	}
 	data, err := json.Marshal(payload)
 	if err != nil {

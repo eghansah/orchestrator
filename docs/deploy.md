@@ -92,7 +92,7 @@ Open these ports between all cluster nodes (and from operator machines to node1)
 |---|---|---|
 | 7946 | TCP | gRPC — ctl and node-to-node RPC |
 | 7947 | TCP | Raft consensus |
-| 7948 | TCP | Web console (restrict to trusted networks) |
+| 7948 | TCP | Web console (only if `--web-addr` is not loopback; restrict to trusted networks) |
 | 8080 | TCP | ingressd container HTTP (host HAProxy forwards here) |
 | 8443 | TCP | ingressd container HTTPS (host HAProxy forwards here) |
 
@@ -101,7 +101,7 @@ Ports 80 and 443 are handled by the **host HAProxy** (see section 9). That proce
 Example with `firewall-cmd` (Fedora/RHEL):
 
 ```bash
-sudo firewall-cmd --permanent --add-port=7946-7948/tcp
+sudo firewall-cmd --permanent --add-port=7946-7947/tcp
 sudo firewall-cmd --permanent --add-port=8080/tcp
 sudo firewall-cmd --permanent --add-port=8443/tcp
 sudo firewall-cmd --reload
@@ -110,7 +110,7 @@ sudo firewall-cmd --reload
 Example with `ufw` (Ubuntu):
 
 ```bash
-sudo ufw allow 7946:7948/tcp
+sudo ufw allow 7946:7947/tcp
 sudo ufw allow 8080/tcp
 sudo ufw allow 8443/tcp
 ```
@@ -133,18 +133,11 @@ On **node1** (replace `192.168.1.10` with node1's actual IP):
   --registry-addr "" \
   --ingressd-http "" \
   --dns-addr :5353 \
-  --web-addr :7948
+  --web-addr 127.0.0.1:7948
 ```
 
-It prints three secrets on first boot — **save all three**:
-
-```
-*** Join token:            a3f9c2d1e4b8071f               ***
-*** Admin token:           1b4fe11674167f1a9c72a78dfb374b ***
-*** Web console password:  e4c80cbf01f6f53f8a9c86cecd889b ***
-```
-
-The secrets are also written to `~/.local/share/orchestrator/`:
+It generates three secrets on first boot and writes them to `~/.local/share/orchestrator/`. They are
+not printed, so they do not end up in the system journal:
 
 ```
 join-token       ← share with operators adding new nodes
@@ -179,7 +172,7 @@ On **node2** (replace addresses and token with your values):
   --registry-addr "" \
   --ingressd-http "" \
   --dns-addr :5353 \
-  --web-addr :7948
+  --web-addr 127.0.0.1:7948
 ```
 
 Repeat for node3 (with `--node-id node3`, `--grpc-addr 192.168.1.12:7946`, `--raft-addr 192.168.1.12:7947`).
@@ -224,7 +217,7 @@ ExecStart=%h/bin/orchestrator \
   --registry-addr "" \
   --ingressd-http "" \
   --dns-addr :5353 \
-  --web-addr :7948
+  --web-addr 127.0.0.1:7948
 Restart=on-failure
 RestartSec=5s
 
@@ -254,7 +247,7 @@ ExecStart=%h/bin/orchestrator \
   --registry-addr "" \
   --ingressd-http "" \
   --dns-addr :5353 \
-  --web-addr :7948
+  --web-addr 127.0.0.1:7948
 Restart=on-failure
 RestartSec=5s
 
@@ -565,7 +558,14 @@ TLS is terminated by ingressd using the certificate stored against the domain. T
 
 ## 12. Access the web console
 
-Open `http://192.168.1.10:7948` in a browser. Log in with:
+The console listens on `127.0.0.1` only. From your own machine, open a tunnel:
+
+```bash
+ssh -L 7948:127.0.0.1:7948 user@192.168.1.10
+```
+
+Then open `http://127.0.0.1:7948` in a browser. To serve it on the network
+instead, start the node with `--web-addr 0.0.0.0:7948 --web-tls`. Log in with:
 
 - **Username:** `admin`
 - **Password:** contents of `~/.local/share/orchestrator/web-password` on node1

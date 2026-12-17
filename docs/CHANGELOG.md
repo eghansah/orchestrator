@@ -4,6 +4,25 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## Unreleased — Security hardening
+
+### Upgrade notes
+- **The web console now listens on `127.0.0.1:7948` by default.** A node started without `--web-addr` is no longer reachable over the network. Use an SSH tunnel, or set `--web-addr 0.0.0.0:7948 --web-tls`. Re-running `install.sh` keeps the address already installed.
+- **Generated tokens and passwords are no longer printed**; read them from the data directory.
+- `docker push` to the built-in registry is refused.
+- New secret and config names, ingress host names and path prefixes are validated.
+
+### Security
+- Built-in registry is read-only; embedded images are pulled by digest
+- Nodes forward traffic only to their own workloads' ports
+- Disabling, deleting or MFA-resetting a user ends their sessions; failed sign-ins are limited
+- Added HTTP timeouts, request size limits and security headers
+- Updated dependencies with known vulnerabilities
+- Removed nodes have their certificates revoked (`ctl nodes rm`)
+- Licensed under Apache-2.0
+
+---
+
 ## v0.6.0 — Mesh networking, replicas, system services
 
 ### Added

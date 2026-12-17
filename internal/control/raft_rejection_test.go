@@ -51,7 +51,7 @@ func TestRejectedCronClaimNeverExecutes(t *testing.T) {
 	go func() { _ = srv.Serve(lis) }()
 	t.Cleanup(srv.Stop)
 
-	if err := peer.RegisterNode(types.Node{ID: "worker", Address: lis.Addr().String(), Status: types.NodeHealthy, TLSCert: tlsutil.CertDER(cert)}); err != nil {
+	if err := peer.RegisterNode(types.Node{ID: "worker", Address: lis.Addr().String(), Status: types.NodeHealthy, TLSCert: tlsutil.CertDER(cert), ProtocolVersion: types.ProtocolVersion}); err != nil {
 		t.Fatalf("register node: %v", err)
 	}
 	ctrl := New(peer, "leader", "", cert, nil, t.TempDir(), "")

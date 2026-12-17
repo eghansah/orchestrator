@@ -24,12 +24,16 @@ type tlsStreamLayer struct {
 	net.Listener
 	advertise net.Addr
 	client    *tls.Config
+	revoked   func(der []byte) bool
 }
 
-func newTLSStreamLayer(bindAddr string, advertise net.Addr, cert tls.Certificate, trusted func(der []byte) bool) (*tlsStreamLayer, error) {
+func newTLSStreamLayer(bindAddr string, advertise net.Addr, cert tls.Certificate, trusted, revoked func(der []byte) bool) (*tlsStreamLayer, error) {
 	verify := func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
 		if len(rawCerts) == 0 {
 			return errors.New("raft peer presented no certificate")
+		}
+		if revoked(rawCerts[0]) {
+			return errors.New("raft peer certificate belongs to a removed node")
 		}
 		if !trusted(rawCerts[0]) {
 			return errors.New("raft peer certificate is not pinned in this cluster")
@@ -52,7 +56,7 @@ func newTLSStreamLayer(bindAddr string, advertise net.Addr, cert tls.Certificate
 		VerifyPeerCertificate: verify,
 		MinVersion:            tls.VersionTLS13,
 	}
-	return &tlsStreamLayer{Listener: tls.NewListener(ln, server), advertise: advertise, client: client}, nil
+	return &tlsStreamLayer{Listener: tls.NewListener(ln, server), advertise: advertise, client: client, revoked: revoked}, nil
 }
 
 // Addr is the address peers dial, which raft also records in its
@@ -67,7 +71,37 @@ func (s *tlsStreamLayer) Dial(address raft.ServerAddress, timeout time.Duration)
 	if err != nil {
 		return nil, fmt.Errorf("raft tls dial %s: %w", address, err)
 	}
-	return conn, nil
+	return &revocableConn{Conn: conn, revoked: s.revoked}, nil
+}
+
+func (s *tlsStreamLayer) Accept() (net.Conn, error) {
+	conn, err := s.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	tlsConn, ok := conn.(*tls.Conn)
+	if !ok {
+		_ = conn.Close()
+		return nil, errors.New("raft: accepted connection is not TLS")
+	}
+	return &revocableConn{Conn: tlsConn, revoked: s.revoked}, nil
+}
+
+// revocableConn closes a connection once its peer is removed from the
+// cluster: certificates are otherwise checked only during the handshake, and
+// Raft keeps connections open.
+type revocableConn struct {
+	*tls.Conn
+	revoked func(der []byte) bool
+}
+
+func (c *revocableConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b) // completes the handshake on first use
+	if certs := c.ConnectionState().PeerCertificates; len(certs) > 0 && c.revoked(certs[0].Raw) {
+		_ = c.Close()
+		return 0, errors.New("raft peer was removed from the cluster")
+	}
+	return n, err
 }
 
 // trustStore is <raft-data-dir>/trusted-peers.json: the node certificates
@@ -76,7 +110,7 @@ func (s *tlsStreamLayer) Dial(address raft.ServerAddress, timeout time.Duration)
 // over gRPC (before any log has replicated), and every member cert this node
 // has seen in cluster state — a restarted follower has only its snapshot
 // until it reconnects, and must still accept a leader that joined after it.
-// Entries are only added; no flow removes a node certificate today.
+// Entries are dropped only when their node is removed from the cluster.
 type trustStore struct {
 	path  string
 	mu    sync.RWMutex
@@ -122,6 +156,28 @@ func (ts *trustStore) add(ders ...[]byte) error {
 	if !changed {
 		return nil
 	}
+	return ts.save()
+}
+
+// remove forgets the certificates drop accepts.
+func (ts *trustStore) remove(drop func(der []byte) bool) error {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	changed := false
+	for der := range ts.certs {
+		if drop([]byte(der)) {
+			delete(ts.certs, der)
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return ts.save()
+}
+
+// save writes the store. The caller holds the lock.
+func (ts *trustStore) save() error {
 	all := make([][]byte, 0, len(ts.certs))
 	for der := range ts.certs {
 		all = append(all, []byte(der))

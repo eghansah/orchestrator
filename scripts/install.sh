@@ -33,7 +33,8 @@ DATA_DIR="${HOME}/.local/share/orchestrator"
 NODE_ID="$(hostname)"
 GRPC_ADDR="0.0.0.0:7946"
 RAFT_ADDR="0.0.0.0:7947"
-WEB_ADDR="0.0.0.0:7948"
+WEB_ADDR="127.0.0.1:7948"
+WEB_ADDR_GIVEN=false
 # ingressd owns the public ingress ports in the packaged deployment. The
 # in-process proxy can still be enabled explicitly with --ingress-addr.
 INGRESS_ADDR=""
@@ -87,7 +88,7 @@ Cluster topology (passed through to the orchestrator systemd unit):
   --node-id ID             This node's ID (default: hostname)
   --grpc-addr ADDR         gRPC listen address (default: 0.0.0.0:7946)
   --raft-addr ADDR         Raft transport address (default: 0.0.0.0:7947)
-  --web-addr ADDR          Web console listen address (default: 0.0.0.0:7948)
+  --web-addr ADDR          Web console listen address (default: 127.0.0.1:7948, or the installed value)
   --ingress-addr ADDR      In-process HTTP ingress address (default: disabled; ingressd owns 8080)
   --ingress-tls-addr ADDR  In-process HTTPS ingress address (default: disabled; ingressd owns 8443)
   --dns-addr ADDR          svc.local DNS listen address (default: 0.0.0.0:5353)
@@ -131,7 +132,7 @@ while [ $# -gt 0 ]; do
 	--node-id) NODE_ID="$2"; NODE_ID_GIVEN=true; shift 2 ;;
 	--grpc-addr) GRPC_ADDR="$2"; shift 2 ;;
 	--raft-addr) RAFT_ADDR="$2"; shift 2 ;;
-	--web-addr) WEB_ADDR="$2"; shift 2 ;;
+	--web-addr) WEB_ADDR="$2"; WEB_ADDR_GIVEN=true; shift 2 ;;
 	--ingress-addr) INGRESS_ADDR="$2"; shift 2 ;;
 	--ingress-tls-addr) INGRESS_TLS_ADDR="$2"; shift 2 ;;
 	--dns-addr) DNS_ADDR="$2"; shift 2 ;;
@@ -175,6 +176,12 @@ previous() { # value of an option in the installed unit
 	sed -n "s/.*$1 \([^ \"]*\).*/\1/p" "$UNIT_FILE" | head -n1
 }
 had() { [ -f "$UNIT_FILE" ] && grep -qE -- "$1( |\$)" "$UNIT_FILE"; }
+
+# A re-run keeps the console address already installed, so that upgrading does
+# not cut off access to it.
+if ! $WEB_ADDR_GIVEN && [ -n "$(previous --web-addr)" ]; then
+	WEB_ADDR="$(previous --web-addr)"
+fi
 
 # ask VAR "question" [default] — an answer may not contain spaces.
 ask() {
@@ -709,6 +716,14 @@ fi
 DETECTED_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 GRPC_PORT="${GRPC_ADDR##*:}"
 WEB_PORT="${WEB_ADDR##*:}"
+WEB_SCHEME=http
+$WEB_TLS && WEB_SCHEME=https
+case "${WEB_ADDR%:*}" in
+127.0.0.1|localhost|"[::1]")
+	WEB_URL="$WEB_SCHEME://127.0.0.1:$WEB_PORT on this node; from elsewhere: ssh -L $WEB_PORT:127.0.0.1:$WEB_PORT $USER@${DETECTED_IP:-<this-node-ip>}" ;;
+""|0.0.0.0|"[::]") WEB_URL="$WEB_SCHEME://${DETECTED_IP:-<this-node-ip>}:$WEB_PORT" ;;
+*) WEB_URL="$WEB_SCHEME://$WEB_ADDR" ;;
+esac
 
 cat <<EOF
 
@@ -718,7 +733,8 @@ Node ID:       $NODE_ID
 Data dir:      $DATA_DIR
 Admin token:   $DATA_DIR/admin-token
 Join string:   $DATA_DIR/join-string  (token@certificate-pin; share with operators adding nodes)
-Web console:   http://${DETECTED_IP:-<this-node-ip>}:${WEB_PORT}   (user: admin, password in $DATA_DIR/web-password)
+Web console:   $WEB_URL
+               (user: admin, password in $DATA_DIR/web-password)
 
 Check status:
   export ORCHESTRATOR_TOKEN=\$(cat $DATA_DIR/admin-token)

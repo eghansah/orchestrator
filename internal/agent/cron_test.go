@@ -118,7 +118,11 @@ func TestCronJournalAcrossAgentRestart(t *testing.T) {
 	dir := t.TempDir()
 	runner := &fakeCronRunner{release: make(chan struct{})}
 	a := cronAgent(t, dir, runner)
-	go func() { _, _ = a.ExecuteCronFiring(context.Background(), execReq("f1")) }()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = a.ExecuteCronFiring(context.Background(), execReq("f1"))
+	}()
 	waitFor(t, func() bool { return runner.runs.Load() == 1 })
 
 	// The process dies mid-run; a new agent starts on the same data dir.
@@ -132,7 +136,9 @@ func TestCronJournalAcrossAgentRestart(t *testing.T) {
 	if got := getState(t, restarted, "never").State; got != gen.CronFiringRunState_CRON_RUN_UNKNOWN {
 		t.Fatalf("unknown firing state = %v", got)
 	}
+	// Let the first agent finish writing before the directory is removed.
 	close(runner.release)
+	<-done
 }
 
 // A firing the cluster already resolved is not started (a deposed leader's

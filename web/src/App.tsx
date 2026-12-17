@@ -30,6 +30,7 @@ import WorkloadDetail from "./pages/WorkloadDetail";
 import NodeDetail from "./pages/NodeDetail";
 import Containers from "./pages/Containers";
 import Templates from "./pages/Templates";
+import DeletedItems from "./pages/DeletedItems";
 import ServiceDetail from "./pages/ServiceDetail";
 import Docs from "./pages/Docs";
 import Networks from "./pages/Networks";
@@ -64,6 +65,7 @@ function buildNavItems(version: string): SideNavigationProps.Item[] {
       { type: "link", text: "Containers", href: "#containers" },
       { type: "link", text: "Cron Jobs", href: "#cron-jobs" },
       { type: "link", text: "Workflow Builder (experimental)", href: "#workflow-builder" },
+      { type: "link", text: "Deleted items", href: "#deleted-items" },
     ],
   },
   { type: "link", text: "Nodes", href: "#nodes" },
@@ -322,6 +324,7 @@ export default function App() {
     workloads: <Workloads {...navProps} />,
     containers: <Containers state={state} loading={loading} error={error} refetch={refetch} onNavigate={setActivePage} />,
     templates: <Templates {...navProps} />,
+    "deleted-items": <DeletedItems />,
     nodes: <Nodes {...navProps} />,
     "headless-services": <HeadlessServices />,
     ingress: <Ingress onNavigate={setActivePage} />,

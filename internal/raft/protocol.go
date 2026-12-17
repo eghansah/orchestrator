@@ -1,0 +1,53 @@
+package raft
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+
+	"github.com/eghansah/orchestrator/pkg/types"
+)
+
+// commandProtocol is the protocol version every member must have reported
+// before the leader writes a command. 0 marks commands that shipped in v0.1.12
+// or earlier, or that the version reporting itself depends on. Every cmdType
+// must be listed; a test enforces it.
+var commandProtocol = map[cmdType]uint32{
+	cmdApplyWorkload: 0, cmdRemoveWorkload: 0, cmdRegisterNode: 0, cmdAssignWorkload: 0,
+	cmdApplyIngress: 0, cmdRemoveIngress: 0, cmdApplyService: 0, cmdRemoveService: 0,
+	cmdApplyDomain: 0, cmdRemoveDomain: 0, cmdApplyUser: 0, cmdRemoveUser: 0,
+	cmdApplyRegistry: 0, cmdRemoveRegistry: 0, cmdApplyTemplate: 0, cmdRemoveTemplate: 0,
+	cmdApplySecret: 0, cmdRemoveSecret: 0, cmdSetOpenBaoConfig: 0, cmdApplyTrustedCA: 0,
+	cmdRemoveTrustedCA: 0, cmdApplyConfigValue: 0, cmdRemoveConfigValue: 0, cmdApplyCronJob: 0,
+	cmdRemoveCronJob: 0, cmdClaimCronFiring: 0, cmdMarkCronFiringRunning: 0, cmdApplyCronFiringResult: 0,
+
+	cmdApplyHeadlessService: 1, cmdRemoveHeadlessService: 1, cmdSetIngressTLSPolicy: 1,
+	cmdDeleteTemplate: 1, cmdAddDeletedItem: 1, cmdSchedulePurge: 1, cmdRestoreDeletedItem: 1,
+	cmdPurgeDeletedItem: 1, cmdRecordSecrets: 1, cmdForgetSecrets: 1, cmdRemoveSecretRecord: 1,
+	cmdRemoveNode: 1,
+}
+
+// requiredProtocol also covers newer data carried by an older command, where
+// an older node dropping it would matter: declared workload secrets and
+// OpenBao-managed certificates.
+func requiredProtocol(t cmdType, payload any) uint32 {
+	required := commandProtocol[t]
+	var secrets bool
+	switch p := payload.(type) {
+	case types.Workload:
+		secrets = (p.Container != nil && len(p.Container.Secrets) > 0) || (p.Stack != nil && len(p.Stack.Secrets) > 0)
+	case types.WorkloadTemplate:
+		secrets = (p.Container != nil && len(p.Container.Secrets) > 0) || (p.Stack != nil && len(p.Stack.Secrets) > 0)
+	case types.Domain:
+		secrets = p.PKIMount != ""
+	}
+	if secrets {
+		required = max(required, 1)
+	}
+	return required
+}
+
+// certFingerprint keys ClusterState.RevokedCerts.
+func certFingerprint(der []byte) string {
+	sum := sha256.Sum256(der)
+	return hex.EncodeToString(sum[:])
+}

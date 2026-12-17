@@ -9,7 +9,7 @@ A usermode-only distributed container runtime for Linux. Every node runs the sam
 - HAProxy-backed ingress with host/path routing, TLS termination, and HTTPS
 - Internal service discovery: `api.svc.local` DNS + TCP proxy (`proxyd`)
 - mTLS between all nodes, bearer-token auth for operators
-- Web console at `:7948`
+- Web console on `127.0.0.1:7948` (local only unless you say otherwise)
 
 ## Companion daemons
 
@@ -41,15 +41,16 @@ go build -o bin/ingressd    ./cmd/ingressd
   --registry-addr "" \
   --ingressd-http "" \
   --dns-addr :5353 \
-  --web-addr :7948
+  --web-addr 127.0.0.1:7948
 ```
 
-On first boot it prints three secrets — save them:
+On first boot it generates three secrets and saves them in the data directory
+(`~/.local/share/orchestrator/`). They are not printed, so they do not end up in the system journal:
 
 ```
-*** Join token:            <hex>  ***   ← needed when adding nodes
-*** Admin token:           <hex>  ***   ← CLI / API authentication
-*** Web console password:  <hex>  ***   ← browser login (username: admin)
+join-token     ← needed when adding nodes
+admin-token    ← CLI / API authentication
+web-password   ← browser login (username: admin)
 ```
 
 Verify:
@@ -100,3 +101,7 @@ ctl service list
 - `slirp4netns` or `pasta`
 - `newuidmap` / `newgidmap` (`uidmap` package)
 - Go 1.27.4+ (build only; the version in `go.mod`)
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).

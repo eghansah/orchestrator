@@ -7,8 +7,9 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 
 	"github.com/google/go-containerregistry/pkg/name"
 	gcrregistry "github.com/google/go-containerregistry/pkg/registry"
@@ -45,8 +46,47 @@ func New(tarData []byte, imageTag string) (*Registry, error) {
 	return r, nil
 }
 
-// Handler returns the HTTP handler implementing the Registry V2 API.
-func (r *Registry) Handler() http.Handler { return r.handler }
+// Handler returns the read side of the Registry V2 API, the only part that may
+// be exposed on a socket. Images are added solely through Load: accepting pushes
+// would let any process on this host replace an image the orchestrator runs.
+func (r *Registry) Handler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodGet && req.Method != http.MethodHead {
+			http.Error(w, "this registry is read-only", http.StatusMethodNotAllowed)
+			return
+		}
+		r.handler.ServeHTTP(w, req)
+	})
+}
+
+// PinnedRef returns the reference to pull an embedded image by digest, e.g.
+// "127.0.0.1:5000/ingressd@sha256:…". A pull by tag trusts whatever answers on
+// the registry port; a pull by digest is verified against the image built into
+// this binary. It returns "" when digest is empty.
+func PinnedRef(addr, imageTag, digest string) string {
+	if digest == "" {
+		return ""
+	}
+	repo, _, _ := strings.Cut(imageTag, ":")
+	return addr + "/" + repo + "@" + digest
+}
+
+// handlerTransport serves client requests from the registry handler in memory,
+// so loading an image never opens a writable port.
+type handlerTransport struct{ h http.Handler }
+
+func (t handlerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	in := req.Clone(req.Context())
+	if in.Body == nil {
+		in.Body = http.NoBody
+	}
+	in.RequestURI = in.URL.RequestURI()
+	rec := httptest.NewRecorder()
+	t.h.ServeHTTP(rec, in)
+	res := rec.Result()
+	res.Request = req
+	return res, nil
+}
 
 // ImageCount returns the number of images loaded into the registry.
 func (r *Registry) ImageCount() int { return r.count }
@@ -75,20 +115,10 @@ func (r *Registry) Load(tarData []byte, imageTag string) (digest string, err err
 	return d, nil
 }
 
-// loadTar starts a temporary server on a random loopback port, pushes the first
-// image from tarData into the in-memory registry over HTTP, then shuts the
-// temporary server down. The blobs and manifest remain in the in-memory store.
-// It returns the manifest digest of the loaded image.
+// loadTar pushes the first image from tarData into the in-memory registry and
+// returns its manifest digest.
 func (r *Registry) loadTar(tarData []byte, imageTag string) (string, error) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return "", fmt.Errorf("temp listen: %w", err)
-	}
-	srv := &http.Server{Handler: r.handler}
-	go srv.Serve(ln) //nolint:errcheck
-	defer srv.Close()
-
-	ref, err := name.NewTag(ln.Addr().String()+"/"+imageTag, name.Insecure)
+	ref, err := name.NewTag("127.0.0.1/"+imageTag, name.Insecure)
 	if err != nil {
 		return "", fmt.Errorf("parse ref: %w", err)
 	}
@@ -105,7 +135,7 @@ func (r *Registry) loadTar(tarData []byte, imageTag string) (string, error) {
 		return "", fmt.Errorf("compute digest: %w", err)
 	}
 
-	if err := remote.Write(ref, img, remote.WithTransport(http.DefaultTransport)); err != nil {
+	if err := remote.Write(ref, img, remote.WithTransport(handlerTransport{r.handler})); err != nil {
 		return "", fmt.Errorf("push image: %w", err)
 	}
 	return dig.String(), nil
