@@ -4,7 +4,7 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
-## Unreleased — Security hardening
+## v0.2.0 — Apps, workload secrets and security hardening (2026-12-17)
 
 ### Install
 - `scripts/get.sh` installs from a GitHub release in one command; release tarballs now carry `prepare-host.sh` and `install-openbao.sh`.
