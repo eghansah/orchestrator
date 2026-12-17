@@ -4,7 +4,7 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
-## Unreleased
+## v0.2.2 — LDAP sign-in in the installer (2026-12-17)
 
 - The installer can set up LDAP / Active Directory sign-in (`--ldap-*`, or asked for in a terminal) and keeps it on a re-run.
 - Fixed: LDAP over StartTLS failed unless certificate checking was turned off.
