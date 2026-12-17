@@ -4,6 +4,13 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## Unreleased
+
+- The installer can set up LDAP / Active Directory sign-in (`--ldap-*`, or asked for in a terminal) and keeps it on a re-run.
+- Fixed: LDAP over StartTLS failed unless certificate checking was turned off.
+
+---
+
 ## v0.2.1 — Node addresses and joining (2026-12-17)
 
 - Nodes listening on `0.0.0.0` now tell others to reach them at their IP, so joining needs no `--grpc-addr` or `--raft-addr`. Clusters created earlier keep the addresses they recorded.

@@ -35,7 +35,29 @@ Run in a terminal, `install.sh` asks for anything not given as an option:
 | Where apps are served | `--ingressd-http`, `--ingressd-https` | `127.0.0.1` (behind your own proxy), every interface, or one address |
 | Mesh overlay | `--mesh` | Needed for replicas to be served across nodes |
 | Web console over HTTPS | `--web-tls` | |
+| LDAP / Active Directory sign-in | `--ldap-addr` and the other `--ldap-*` | See below |
 | OpenBao | `--skip-openbao` | First node only |
+
+### LDAP / Active Directory
+
+```bash
+./install.sh --ldap-addr dc1.corp.example:636 --ldap-tls \
+  --ldap-bind-dn-template '%s@corp.example' \
+  --ldap-group-dn 'CN=Orchestrator,OU=Groups,DC=corp,DC=example' \
+  --ldap-base-dn 'DC=corp,DC=example' --ldap-user-filter '(sAMAccountName=%s)'
+```
+
+The settings are saved in `<data-dir>/ldap.conf` and kept on a re-run;
+`--no-ldap` turns LDAP off. Without `--ldap-tls` the connection uses StartTLS.
+The server's certificate is checked against the operating system's trust store,
+so a corporate CA must be installed there (the console's Trusted CAs list does
+not apply to LDAP). Give every node the same settings.
+
+Then sign in as `admin` and add each person on the Users page, by the user name
+they will type. Once an enabled user exists, the local `admin` password stops
+working and only added users can sign in, with their directory password and a
+one-time code. Test a login before closing your session. The admin token keeps
+working for `ctl`.
 
 ## Installer zip (new box, with OpenBao)
 

@@ -45,6 +45,14 @@ REGISTRY_ADDR="127.0.0.1:5000"
 INGRESSD_HTTP="127.0.0.1:8080"
 INGRESSD_HTTPS="127.0.0.1:8443"
 INGRESSD_GIVEN=false
+LDAP_ADDR=""
+LDAP_TLS=false
+LDAP_INSECURE=false
+LDAP_BIND_DN_TEMPLATE=""
+LDAP_BASE_DN=""
+LDAP_USER_FILTER=""
+LDAP_GROUP_DN=""
+NO_LDAP=false
 MESH=false
 MESH_LISTEN_PORT=51820
 MESH_ENDPOINT=""
@@ -108,6 +116,16 @@ Cluster topology (passed through to the orchestrator systemd unit):
   --admin-token TOKEN      Bearer token for ControlService/web console (default: auto-generated)
   --namespace NS           nerdctl namespace for managed containers (default: orchestrator)
   --nerdctl PATH           Use this nerdctl binary instead of auto-detecting one
+  --ldap-addr HOST:PORT    LDAP / Active Directory server for web console sign-in
+                           (asked for in a terminal; kept on a re-run)
+  --ldap-tls               use LDAPS (usually port 636); otherwise StartTLS
+  --ldap-bind-dn-template T  how a user name becomes a bind name, e.g. %s@corp.example
+  --ldap-group-dn DN       only members of this group may sign in; also needs
+                           --ldap-base-dn and --ldap-user-filter
+  --ldap-base-dn DN        where to search for the user, e.g. DC=corp,DC=example
+  --ldap-user-filter F     e.g. (sAMAccountName=%s)
+  --ldap-insecure          do not verify the server's certificate
+  --no-ldap                turn LDAP sign-in off
   --loki-url URL           Forward this node's container logs to Loki (asked for
                            when omitted and run in a terminal)
   --loki-username USER     Loki basic auth username
@@ -157,6 +175,14 @@ while [ $# -gt 0 ]; do
 	--skip-runtime-setup) SKIP_RUNTIME_SETUP=true; shift ;;
 	--openbao-addr) OPENBAO_ADDR="$2"; shift 2 ;;
 	--skip-openbao) SKIP_OPENBAO=true; shift ;;
+	--ldap-addr) LDAP_ADDR="$2"; shift 2 ;;
+	--ldap-tls) LDAP_TLS=true; shift ;;
+	--ldap-insecure) LDAP_INSECURE=true; shift ;;
+	--ldap-bind-dn-template) LDAP_BIND_DN_TEMPLATE="$2"; shift 2 ;;
+	--ldap-base-dn) LDAP_BASE_DN="$2"; shift 2 ;;
+	--ldap-user-filter) LDAP_USER_FILTER="$2"; shift 2 ;;
+	--ldap-group-dn) LDAP_GROUP_DN="$2"; shift 2 ;;
+	--no-ldap) NO_LDAP=true; shift ;;
 	--loki-url) LOKI_URL="$2"; shift 2 ;;
 	--loki-username) LOKI_USERNAME="$2"; shift 2 ;;
 	--loki-password-file) LOKI_PASSWORD_FILE="$2"; shift 2 ;;
@@ -191,6 +217,90 @@ if ! $INGRESSD_GIVEN; then
 	INGRESSD_HTTPS="$(previous --ingressd-https)"
 	INGRESSD_HTTPS="${INGRESSD_HTTPS:-127.0.0.1:8443}"
 fi
+
+# LDAP values hold spaces and '%', so they are kept in a file of their own
+# rather than read back from the service unit.
+LDAP_KEYS="LDAP_ADDR LDAP_TLS LDAP_INSECURE LDAP_BIND_DN_TEMPLATE LDAP_BASE_DN LDAP_USER_FILTER LDAP_GROUP_DN"
+
+# load_ldap fills in, from the last install, what was not given as an option.
+load_ldap() {
+	local key value
+	if $NO_LDAP || [ ! -f "$DATA_DIR/ldap.conf" ]; then
+		return 0
+	fi
+	while IFS='=' read -r key value; do
+		case " $LDAP_KEYS " in *" $key "*) ;; *) continue ;; esac
+		case "$key" in
+		LDAP_TLS | LDAP_INSECURE) [ "$value" != true ] || printf -v "$key" true ;;
+		*) [ -n "${!key}" ] || printf -v "$key" '%s' "$value" ;;
+		esac
+	done <"$DATA_DIR/ldap.conf"
+}
+
+save_ldap() {
+	local key
+	if [ -z "$LDAP_ADDR" ]; then
+		rm -f "$DATA_DIR/ldap.conf"
+		return 0
+	fi
+	for key in $LDAP_KEYS; do
+		printf '%s=%s\n' "$key" "${!key}"
+	done >"$DATA_DIR/ldap.conf"
+}
+
+# unit_quote quotes one argument for ExecStart, where spaces split words and
+# '%' and '$' are expanded.
+unit_quote() {
+	local s="$1"
+	s="${s//\\/\\\\}"
+	s="${s//\"/\\\"}"
+	s="${s//%/%%}"
+	s="${s//\$/\$\$}"
+	printf '"%s"' "$s"
+}
+
+ldap_flags() {
+	[ -n "$LDAP_ADDR" ] || return 0
+	printf ' --ldap-addr %s' "$(unit_quote "$LDAP_ADDR")"
+	! $LDAP_TLS || printf ' --ldap-tls'
+	! $LDAP_INSECURE || printf ' --ldap-insecure'
+	[ -z "$LDAP_BIND_DN_TEMPLATE" ] || printf ' --ldap-bind-dn-template %s' "$(unit_quote "$LDAP_BIND_DN_TEMPLATE")"
+	[ -z "$LDAP_BASE_DN" ] || printf ' --ldap-base-dn %s' "$(unit_quote "$LDAP_BASE_DN")"
+	[ -z "$LDAP_USER_FILTER" ] || printf ' --ldap-user-filter %s' "$(unit_quote "$LDAP_USER_FILTER")"
+	[ -z "$LDAP_GROUP_DN" ] || printf ' --ldap-group-dn %s' "$(unit_quote "$LDAP_GROUP_DN")"
+}
+
+# prompt_line VAR "question" [default] — like ask, but the answer may hold spaces.
+prompt_line() {
+	local line
+	read -r -p "$2${3:+ [$3]}: " line
+	printf -v "$1" '%s' "${line:-${3:-}}"
+}
+
+prompt_ldap() {
+	local default=n
+	load_ldap
+	! $NO_LDAP || return 0
+	[ -z "$LDAP_ADDR" ] || default=y
+	yes_no "Sign in to the web console with LDAP / Active Directory?" "$default" || {
+		NO_LDAP=true
+		LDAP_ADDR=""
+		return 0
+	}
+	while true; do
+		ask LDAP_ADDR "LDAP server (host:port)" "$LDAP_ADDR"
+		[ -z "$LDAP_ADDR" ] || break
+	done
+	default=n
+	if $LDAP_TLS || [[ "$LDAP_ADDR" == *:636 ]]; then default=y; fi
+	if yes_no "Use LDAPS? (no means StartTLS)" "$default"; then LDAP_TLS=true; else LDAP_TLS=false; fi
+	prompt_line LDAP_BIND_DN_TEMPLATE "Bind name, %s for the user name (e.g. %s@corp.example)" "$LDAP_BIND_DN_TEMPLATE"
+	prompt_line LDAP_GROUP_DN "Group allowed to sign in, as a DN (Enter for no group check)" "$LDAP_GROUP_DN"
+	if [ -n "$LDAP_GROUP_DN" ]; then
+		prompt_line LDAP_BASE_DN "Search base DN (e.g. DC=corp,DC=example)" "$LDAP_BASE_DN"
+		prompt_line LDAP_USER_FILTER "User search filter" "${LDAP_USER_FILTER:-(sAMAccountName=%s)}"
+	fi
+}
 
 # ask VAR "question" [default] — an answer may not contain spaces.
 ask() {
@@ -346,6 +456,8 @@ prompt_settings() {
 		[ -n "$WEB_TLS_KEY" ] || WEB_TLS_KEY="$(previous --web-tls-key)"
 	fi
 
+	prompt_ldap
+
 	if $BOOTSTRAP && ! $SKIP_OPENBAO && compgen -G "$SCRIPT_DIR/openbao-linux-*.tar.gz" >/dev/null; then
 		yes_no "Install the bundled OpenBao secret store?" y || SKIP_OPENBAO=true
 	fi
@@ -413,6 +525,23 @@ prompt_loki() {
 
 prompt_settings
 prompt_loki
+
+if $NO_LDAP; then
+	LDAP_ADDR=""
+else
+	load_ldap
+fi
+if [ -n "$LDAP_ADDR" ]; then
+	for key in $LDAP_KEYS; do
+		[[ "${!key}" != *$'\n'* ]] || fail "$key must be a single line"
+	done
+	if [ -n "$LDAP_GROUP_DN" ] && { [ -z "$LDAP_BASE_DN" ] || [ -z "$LDAP_USER_FILTER" ]; }; then
+		fail "--ldap-group-dn also needs --ldap-base-dn and --ldap-user-filter"
+	fi
+	if ! $WEB_TLS && [[ "$WEB_ADDR" != 127.0.0.1:* && "$WEB_ADDR" != localhost:* ]]; then
+		warn "the web console is reachable over the network without TLS: directory passwords would be sent in clear; add --web-tls"
+	fi
+fi
 if interactive; then
 	yes_no "Proceed with the installation?" y || fail "cancelled; nothing was installed"
 fi
@@ -620,6 +749,7 @@ fi
 # ── Phase 3: install orchestrator binaries ──────────────────────────────────
 
 run mkdir -p "$HOME/.local/bin" "$DATA_DIR"
+$DRY_RUN || save_ldap
 if [ -n "${LOKI_PASSWORD:-}" ] && ! $DRY_RUN; then
 	(umask 077 && printf '%s\n' "$LOKI_PASSWORD" >"$LOKI_PASSWORD_FILE")
 	chmod 600 "$LOKI_PASSWORD_FILE"
@@ -649,6 +779,7 @@ RUNTIME_FLAGS=""
 [ -n "$DATA_ADDR" ] && RUNTIME_FLAGS="$RUNTIME_FLAGS --data-addr $(unit_value "$DATA_ADDR")"
 RUNTIME_FLAGS="$RUNTIME_FLAGS --registry-addr $(unit_value "$REGISTRY_ADDR")"
 RUNTIME_FLAGS="$RUNTIME_FLAGS --ingressd-http $(unit_value "$INGRESSD_HTTP") --ingressd-https $(unit_value "$INGRESSD_HTTPS")"
+RUNTIME_FLAGS="$RUNTIME_FLAGS$(ldap_flags)"
 $MESH && RUNTIME_FLAGS="$RUNTIME_FLAGS --mesh --mesh-listen-port $MESH_LISTEN_PORT"
 [ -n "$MESH_ENDPOINT" ] && RUNTIME_FLAGS="$RUNTIME_FLAGS --mesh-endpoint $MESH_ENDPOINT"
 RUNTIME_FLAGS="$RUNTIME_FLAGS --mesh-backend $MESH_BACKEND"
