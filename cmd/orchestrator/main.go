@@ -518,6 +518,7 @@ func main() {
 	}()
 
 	go control.NewReconciler(ctrl, ag).WithNodeDeadAfter(cfg.nodeDeadAfter).Run(ctx)
+	go control.NewDeployer(ctrl, ag).Run(ctx)
 
 	cronSched := control.NewCronScheduler(ctrl)
 	ctrl.SetCronScheduler(cronSched)

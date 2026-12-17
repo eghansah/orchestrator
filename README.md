@@ -102,6 +102,10 @@ ctl service list
 - `newuidmap` / `newgidmap` (`uidmap` package)
 - Go 1.27.4+ (build only; the version in `go.mod`)
 
+## Deploying an app
+
+`ctl deploy` runs an app from a Compose file: see [docs/apps.md](docs/apps.md).
+
 ## Scripts and AI agents
 
 Read-only tokens, `--json`, `--wait` and an MCP server: see [docs/agents.md](docs/agents.md).

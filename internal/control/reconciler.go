@@ -57,6 +57,8 @@ func (r *Reconciler) Run(ctx context.Context) {
 			return
 		case <-ticker.C:
 			r.reconcile(ctx)
+		case <-r.ctrl.reconcileKick:
+			r.reconcile(ctx)
 		}
 	}
 }
@@ -317,6 +319,7 @@ func (r *Reconciler) tryPlace(ctx context.Context, wl types.Workload, excluded m
 		}
 	}
 	if err != nil {
+		r.ctrl.setPlaceError(wl.ID, "no healthy node: "+err.Error())
 		slog.Warn("reconciler: no healthy node", "workload", wl.ID, "err", err)
 		return
 	}
@@ -338,6 +341,7 @@ func (r *Reconciler) tryPlace(ctx context.Context, wl types.Workload, excluded m
 	// removal) would run with the refs unresolved.
 	placed, err := r.ctrl.resolveConfigRefs(committed)
 	if err != nil {
+		r.ctrl.setPlaceError(wl.ID, "resolve config: "+err.Error())
 		slog.Warn("reconciler: resolve config failed", "workload", wl.ID, "err", err)
 		committed.Phase = types.PhaseFailed
 		_, _ = r.ctrl.peer.UpdateWorkload(committed)
@@ -345,6 +349,7 @@ func (r *Reconciler) tryPlace(ctx context.Context, wl types.Workload, excluded m
 	}
 	placed, err = r.ctrl.resolveSecrets(ctx, placed)
 	if err != nil {
+		r.ctrl.setPlaceError(wl.ID, "resolve secrets: "+err.Error())
 		slog.Warn("reconciler: resolve secrets failed", "workload", wl.ID, "err", err)
 		committed.Phase = types.PhaseFailed
 		_, _ = r.ctrl.peer.UpdateWorkload(committed)
@@ -353,12 +358,14 @@ func (r *Reconciler) tryPlace(ctx context.Context, wl types.Workload, excluded m
 
 	placed.SpecHash = types.SpecHash(committed)
 	if err := r.ctrl.placeOnNode(ctx, addr, certDER, placed); err != nil {
+		r.ctrl.setPlaceError(wl.ID, err.Error()) // nerdctl's own words
 		slog.Warn("reconciler: place failed", "workload", wl.ID, "node", nodeID, "err", err)
 		committed.Phase = types.PhaseFailed
 		_, _ = r.ctrl.peer.UpdateWorkload(committed)
 		return
 	}
 
+	r.ctrl.setPlaceError(wl.ID, "")
 	committed.Phase = types.PhaseRunning
 	committed.PlacedAt = time.Now()
 	if _, err := r.ctrl.peer.UpdateWorkload(committed); err != nil {

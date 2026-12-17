@@ -667,6 +667,15 @@ func (c *Client) RunContainerWithSecrets(ctx context.Context, workloadID, specHa
 	// Replace any existing container so that port-binding changes (e.g. a loopback
 	// port auto-allocated after initial deployment) take effect. Errors here are
 	// expected when no prior container exists and are intentionally ignored.
+	// An image pinned by digest is pulled before the old container is touched,
+	// so that one that cannot be fetched leaves it running.
+	if strings.Contains(spec.Image, "@sha256:") {
+		if _, err := c.InspectContainer(ctx, spec.Name); err == nil {
+			if err := c.pullImage(ctx, spec, registryCABundle); err != nil {
+				return err
+			}
+		}
+	}
 	_, _ = c.run(ctx, "stop", "--", spec.Name)
 	_, _ = c.run(ctx, "rm", "--", spec.Name)
 
@@ -690,28 +699,7 @@ func (c *Client) RunContainerWithSecrets(ctx context.Context, workloadID, specHa
 	}
 
 	args := buildRunArgs(workloadID, spec, portAllocations, dnsIP, dnsPort, meshNet, secretMounts)
-	insecure := spec.InsecureRegistry || isLocalhostImage(spec.Image)
-
-	hostsDir := ""
-	if host := registryHost(spec.Image); host != "" {
-		dir, err := c.materializeRegistryCA([]string{host}, registryCABundle)
-		if err != nil {
-			slog.Error("nerdctl: materialize registry CA failed", "host", host, "err", err)
-		} else {
-			hostsDir = dir
-		}
-	}
-
-	global := []string{"--namespace", c.namespace}
-	if c.address != "" {
-		global = append(global, "--address", c.address)
-	}
-	if insecure {
-		global = append(global, "--insecure-registry")
-	}
-	if hostsDir != "" {
-		global = append(global, "--hosts-dir", hostsDir+","+defaultHostsDirs())
-	}
+	insecure, hostsDir, global := c.registryAccess(spec, registryCABundle)
 	full := append([]string{c.binary}, append(global, args...)...)
 	redactedArgv := redactSecretEnv(full, spec.SecretRefs)
 	slog.Info("nerdctl: running container", "cmd", redactedArgv)
@@ -740,6 +728,37 @@ func (c *Client) RunContainerWithSecrets(ctx context.Context, workloadID, specHa
 		return err
 	}
 	return nil
+}
+
+// registryAccess returns what nerdctl needs to reach spec's registry, including
+// the global flags that carry it.
+func (c *Client) registryAccess(spec types.ContainerSpec, registryCABundle string) (insecure bool, hostsDir string, global []string) {
+	insecure = spec.InsecureRegistry || isLocalhostImage(spec.Image)
+	if host := registryHost(spec.Image); host != "" {
+		dir, err := c.materializeRegistryCA([]string{host}, registryCABundle)
+		if err != nil {
+			slog.Error("nerdctl: materialize registry CA failed", "host", host, "err", err)
+		} else {
+			hostsDir = dir
+		}
+	}
+	global = []string{"--namespace", c.namespace}
+	if c.address != "" {
+		global = append(global, "--address", c.address)
+	}
+	if insecure {
+		global = append(global, "--insecure-registry")
+	}
+	if hostsDir != "" {
+		global = append(global, "--hosts-dir", hostsDir+","+defaultHostsDirs())
+	}
+	return insecure, hostsDir, global
+}
+
+func (c *Client) pullImage(ctx context.Context, spec types.ContainerSpec, registryCABundle string) error {
+	insecure, hostsDir, _ := c.registryAccess(spec, registryCABundle)
+	_, err := c.execAwaitingPort(ctx, insecure, hostsDir, "pull", "--quiet", spec.Image)
+	return err
 }
 
 // buildRunArgs assembles the `nerdctl run` argument list for a managed container.

@@ -114,6 +114,10 @@ service ControlService {
   // Apps and their release history.
   rpc ListApps(ListAppsRequest) returns (ListAppsResponse);
   rpc ListReleases(ListReleasesRequest) returns (ListReleasesResponse);
+  // Deploy records a release and returns at once; follow it with GetRelease.
+  rpc Deploy(DeployRequest) returns (Release);
+  rpc GetRelease(GetReleaseRequest) returns (Release);
+  rpc CancelRelease(CancelReleaseRequest) returns (Release);
 
   // SetOpenBaoConfig stores the OpenBao connection configuration in cluster state.
   rpc SetOpenBaoConfig(SetOpenBaoConfigRequest) returns (SetOpenBaoConfigResponse);
@@ -526,4 +530,26 @@ message Release {
 
 message ListReleasesResponse {
   repeated Release releases = 1; // newest first
+}
+
+message AppManifest {
+  string name     = 1;
+  string image    = 2;
+  uint32 port     = 3;
+  uint32 replicas = 4;
+  map<string, string> env = 5;
+}
+
+message DeployRequest {
+  AppManifest manifest = 1;
+  string commit = 2;
+}
+
+message GetReleaseRequest {
+  string app    = 1;
+  uint32 number = 2; // 0 = the newest
+}
+
+message CancelReleaseRequest {
+  string app = 1;
 }

@@ -53,6 +53,9 @@ const (
 	ControlService_ListCronFirings_FullMethodName        = "/orchestrator.ControlService/ListCronFirings"
 	ControlService_ListApps_FullMethodName               = "/orchestrator.ControlService/ListApps"
 	ControlService_ListReleases_FullMethodName           = "/orchestrator.ControlService/ListReleases"
+	ControlService_Deploy_FullMethodName                 = "/orchestrator.ControlService/Deploy"
+	ControlService_GetRelease_FullMethodName             = "/orchestrator.ControlService/GetRelease"
+	ControlService_CancelRelease_FullMethodName          = "/orchestrator.ControlService/CancelRelease"
 	ControlService_SetOpenBaoConfig_FullMethodName       = "/orchestrator.ControlService/SetOpenBaoConfig"
 	ControlService_GetOpenBaoStatus_FullMethodName       = "/orchestrator.ControlService/GetOpenBaoStatus"
 	ControlService_GetBaoSealStatus_FullMethodName       = "/orchestrator.ControlService/GetBaoSealStatus"
@@ -140,6 +143,10 @@ type ControlServiceClient interface {
 	// Apps and their release history.
 	ListApps(ctx context.Context, in *ListAppsRequest, opts ...grpc.CallOption) (*ListAppsResponse, error)
 	ListReleases(ctx context.Context, in *ListReleasesRequest, opts ...grpc.CallOption) (*ListReleasesResponse, error)
+	// Deploy records a release and returns at once; follow it with GetRelease.
+	Deploy(ctx context.Context, in *DeployRequest, opts ...grpc.CallOption) (*Release, error)
+	GetRelease(ctx context.Context, in *GetReleaseRequest, opts ...grpc.CallOption) (*Release, error)
+	CancelRelease(ctx context.Context, in *CancelReleaseRequest, opts ...grpc.CallOption) (*Release, error)
 	// SetOpenBaoConfig stores the OpenBao connection configuration in cluster state.
 	SetOpenBaoConfig(ctx context.Context, in *SetOpenBaoConfigRequest, opts ...grpc.CallOption) (*SetOpenBaoConfigResponse, error)
 	// GetOpenBaoStatus returns the current configuration and a live connection health check.
@@ -507,6 +514,36 @@ func (c *controlServiceClient) ListReleases(ctx context.Context, in *ListRelease
 	return out, nil
 }
 
+func (c *controlServiceClient) Deploy(ctx context.Context, in *DeployRequest, opts ...grpc.CallOption) (*Release, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Release)
+	err := c.cc.Invoke(ctx, ControlService_Deploy_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) GetRelease(ctx context.Context, in *GetReleaseRequest, opts ...grpc.CallOption) (*Release, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Release)
+	err := c.cc.Invoke(ctx, ControlService_GetRelease_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) CancelRelease(ctx context.Context, in *CancelReleaseRequest, opts ...grpc.CallOption) (*Release, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Release)
+	err := c.cc.Invoke(ctx, ControlService_CancelRelease_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *controlServiceClient) SetOpenBaoConfig(ctx context.Context, in *SetOpenBaoConfigRequest, opts ...grpc.CallOption) (*SetOpenBaoConfigResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SetOpenBaoConfigResponse)
@@ -637,6 +674,10 @@ type ControlServiceServer interface {
 	// Apps and their release history.
 	ListApps(context.Context, *ListAppsRequest) (*ListAppsResponse, error)
 	ListReleases(context.Context, *ListReleasesRequest) (*ListReleasesResponse, error)
+	// Deploy records a release and returns at once; follow it with GetRelease.
+	Deploy(context.Context, *DeployRequest) (*Release, error)
+	GetRelease(context.Context, *GetReleaseRequest) (*Release, error)
+	CancelRelease(context.Context, *CancelReleaseRequest) (*Release, error)
 	// SetOpenBaoConfig stores the OpenBao connection configuration in cluster state.
 	SetOpenBaoConfig(context.Context, *SetOpenBaoConfigRequest) (*SetOpenBaoConfigResponse, error)
 	// GetOpenBaoStatus returns the current configuration and a live connection health check.
@@ -765,6 +806,15 @@ func (UnimplementedControlServiceServer) ListApps(context.Context, *ListAppsRequ
 }
 func (UnimplementedControlServiceServer) ListReleases(context.Context, *ListReleasesRequest) (*ListReleasesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListReleases not implemented")
+}
+func (UnimplementedControlServiceServer) Deploy(context.Context, *DeployRequest) (*Release, error) {
+	return nil, status.Error(codes.Unimplemented, "method Deploy not implemented")
+}
+func (UnimplementedControlServiceServer) GetRelease(context.Context, *GetReleaseRequest) (*Release, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetRelease not implemented")
+}
+func (UnimplementedControlServiceServer) CancelRelease(context.Context, *CancelReleaseRequest) (*Release, error) {
+	return nil, status.Error(codes.Unimplemented, "method CancelRelease not implemented")
 }
 func (UnimplementedControlServiceServer) SetOpenBaoConfig(context.Context, *SetOpenBaoConfigRequest) (*SetOpenBaoConfigResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SetOpenBaoConfig not implemented")
@@ -1414,6 +1464,60 @@ func _ControlService_ListReleases_Handler(srv interface{}, ctx context.Context, 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ControlService_Deploy_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeployRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).Deploy(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_Deploy_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).Deploy(ctx, req.(*DeployRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_GetRelease_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetReleaseRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).GetRelease(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_GetRelease_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).GetRelease(ctx, req.(*GetReleaseRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_CancelRelease_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CancelReleaseRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).CancelRelease(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_CancelRelease_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).CancelRelease(ctx, req.(*CancelReleaseRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ControlService_SetOpenBaoConfig_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(SetOpenBaoConfigRequest)
 	if err := dec(in); err != nil {
@@ -1646,6 +1750,18 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListReleases",
 			Handler:    _ControlService_ListReleases_Handler,
+		},
+		{
+			MethodName: "Deploy",
+			Handler:    _ControlService_Deploy_Handler,
+		},
+		{
+			MethodName: "GetRelease",
+			Handler:    _ControlService_GetRelease_Handler,
+		},
+		{
+			MethodName: "CancelRelease",
+			Handler:    _ControlService_CancelRelease_Handler,
 		},
 		{
 			MethodName: "SetOpenBaoConfig",

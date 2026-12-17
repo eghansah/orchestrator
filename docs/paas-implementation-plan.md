@@ -1,6 +1,6 @@
 # PaaS deployment: implementation plan
 
-Date: 2026-12-17. Status: phases 0 to 2 implemented; the rest is proposed.
+Date: 2026-12-17. Status: phases 0 to 3 implemented; the rest is proposed.
 Design: [`paas-design.md`](paas-design.md).
 
 The design's build order is mostly sound, but several things in the current code
@@ -133,10 +133,20 @@ phases, so that nothing can leave a release pending with no one to run it:
 
 #### 3. Deploy controller and `ctl deploy` with `image:`
 
+**Implemented 2026-12-17.** The app file is Compose, not `app.yaml` (see
+[`apps.md`](apps.md)). Unit-tested, and deployed and updated on one node from
+Docker Hub. The controller (`control.Deployer`) only writes workloads; the
+reconciler places them. Not checked on a multi-node cluster. Left for later:
+
+- Live means running, with no minimum time (phase 4).
+- A failed release is not rolled back and keeps being retried (phase 4).
+- Nothing stops direct edits of an app's workload (phase 5).
+- A slow image pull delays other placements, as it did before.
+
 - **Packages:** `control`, `cmd/ctl`.
-- **State/API:** strict `app.yaml` parsing (unknown keys, `build` and `databases`
+- **State/API:** strict Compose parsing (unsupported settings, `build` and databases
   rejected for now); release states `deploying`, `live`, `failed`.
-- **CLI:** `ctl deploy [-f app.yaml]`, following progress. Ctrl-C detaches and
+- **CLI:** `ctl deploy [-f compose.yaml]`, following progress. Ctrl-C detaches and
   does not cancel.
 - **Tests:** first deploy, update, no capacity, leader change at each transition,
   failed placement.
@@ -174,7 +184,7 @@ phases, so that nothing can leave a release pending with no one to run it:
 ### Secrets as env vars (phase S)
 
 Independent of phases 0–5. It needs workload secrets merged and released, and
-must land before `app.yaml` accepts `secrets`. See
+must land before app files accept `secrets`. See
 [`workload-secrets-design.md`](workload-secrets-design.md#env-delivery-proposed).
 
 - **Packages:** `pkg/types`, `proto`, `nerdctl`, `agent`, a new static helper
@@ -183,7 +193,7 @@ must land before `app.yaml` accepts `secrets`. See
   when unset so existing spec hashes do not change. Placement is refused on a
   node whose agent cannot deliver it.
 - **CLI:** a flag to mark a declared secret as an env var; `as: env` in
-  `app.yaml`.
+  app files.
 - **Tests:** image with entrypoint only, command only and both; distroless image;
   compose service; non-root user; multi-line value; reboot; value absent from
   `inspect` and logs.
@@ -260,7 +270,7 @@ must land before `app.yaml` accepts `secrets`. See
 - **Packages:** `control`, `pkg/types`, `cmd/ctl`.
 - **State/API:** database record with its own lifetime, a unique volume name and
   an owned Service.
-- **CLI:** `databases:` in `app.yaml`, `ctl db list`; destroying data needs its
+- **CLI:** `databases:` under `x-orchestrator`, `ctl db list`; destroying data needs its
   own command.
 - **Tests:** crash between credential writes and first start, app removal,
   redeploy, refused major-version change.

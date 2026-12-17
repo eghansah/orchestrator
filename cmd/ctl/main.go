@@ -102,6 +102,8 @@ doneFlags:
 		statusCmd(server, rest)
 	case "ingress":
 		ingressCmd(server, rest)
+	case "deploy":
+		deployCmd(server, rest)
 	case "app":
 		appCmd(server, rest)
 	case "service":
@@ -152,7 +154,8 @@ Commands:
   wait    Wait for a workload to be running
   mcp     Serve the cluster to an AI agent over MCP (stdio)
   ingress Manage ingress routing rules
-  app     List apps and their releases
+  deploy  Deploy an app from a Compose file and follow it
+  app     List apps and releases, or cancel a deploy
   service Manage named service endpoints (DNS + TCP proxy)
   secret  Manage cluster secrets
   deleted List, restore or delete items in Deleted items

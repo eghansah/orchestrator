@@ -21,12 +21,12 @@ small init binary, so values no longer pass through the leader.
 
 ## 🟢 PaaS-style app deployment
 
-`ctl deploy` from an `app.yaml`: build from GitHub, roll out, serve on a domain,
+`ctl deploy` from a Compose file: build from GitHub, roll out, serve on a domain,
 attach a database, roll back.
 
 - **Design:** [`paas-design.md`](paas-design.md)
-- **Status:** proposed; not implemented.
-- **Needs:** release records, health checks, rootless BuildKit, Let's Encrypt,
+- **Status:** deploying an existing image works, see [`apps.md`](apps.md).
+- **Needs:** health checks and rollback, domain wiring, rootless BuildKit, Let's Encrypt,
   Postgres add-on, deploy tokens.
 
 ## 🟢 Control-plane and worker roles in one binary
