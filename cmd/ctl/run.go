@@ -22,6 +22,7 @@ func runContainerCmd(server string, args []string) {
 	replicas := fs.Int("replicas", 1, "number of instances to run across nodes")
 	restart := fs.String("restart", "always", "what to do when the container exits: `always|on-failure|never`")
 	relocatable := fs.Bool("relocatable", false, "allow moving to another node when its node is lost, even with volumes")
+	wait, timeout := waitFlags(fs)
 	var ports, envs, volumes, labels, secrets, configs, workloadSecrets, globalSecrets stringList
 	fs.Var(&workloadSecrets, "workload-secret", "mount this workload's own secret at /run/secrets/`NAME` (repeatable); set it with \"ctl secret set\"")
 	fs.Var(&globalSecrets, "global-secret", "mount a global secret, as `[FILE=]NAME`, at /run/secrets/FILE (repeatable)")
@@ -42,12 +43,12 @@ func runContainerCmd(server string, args []string) {
 	if *name == "" {
 		fmt.Fprintln(os.Stderr, "error: --name is required")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 	if fs.NArg() == 0 {
 		fmt.Fprintln(os.Stderr, "error: IMAGE is required")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 	image := fs.Arg(0)
 
@@ -85,7 +86,7 @@ func runContainerCmd(server string, args []string) {
 
 	conn, client := dial(server)
 	defer conn.Close()
-	c, cancel := reqCtx()
+	c, cancel := submitCtx(*wait, *timeout)
 	defer cancel()
 
 	resp, err := client.SubmitContainer(c, &gen.SubmitContainerRequest{
@@ -109,10 +110,7 @@ func runContainerCmd(server string, args []string) {
 	if err != nil {
 		die("submit container: %v", err)
 	}
-	if !resp.Accepted {
-		die("rejected: %s", resp.Reason)
-	}
-	fmt.Println(resp.WorkloadId)
+	finishSubmit(c, client, resp, *wait)
 }
 
 func runStackCmd(server string, args []string) {
@@ -121,6 +119,7 @@ func runStackCmd(server string, args []string) {
 	file := fs.String("f", "", "path to compose file (required)")
 	replicas := fs.Int("replicas", 1, "number of stack instances to run across nodes")
 	relocatable := fs.Bool("relocatable", false, "allow moving to another node when its node is lost, even with volumes")
+	wait, timeout := waitFlags(fs)
 	var secrets, secretMounts, configs, workloadSecrets, globalSecrets, owners stringList
 	fs.Var(&workloadSecrets, "workload-secret", "mount a service's own secret at /run/secrets/NAME, as `SERVICE:NAME` (repeatable); set it with \"ctl secret set\"")
 	fs.Var(&globalSecrets, "global-secret", "mount a global secret into a service, as `SERVICE:[FILE=]NAME` (repeatable)")
@@ -137,7 +136,7 @@ func runStackCmd(server string, args []string) {
 	if *name == "" || *file == "" {
 		fmt.Fprintln(os.Stderr, "error: --name and -f are required")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 	if *replicas < 1 {
 		die("--replicas must be at least 1")
@@ -159,7 +158,7 @@ func runStackCmd(server string, args []string) {
 
 	conn, client := dial(server)
 	defer conn.Close()
-	c, cancel := reqCtx()
+	c, cancel := submitCtx(*wait, *timeout)
 	defer cancel()
 
 	resp, err := client.SubmitStack(c, &gen.SubmitStackRequest{
@@ -178,10 +177,7 @@ func runStackCmd(server string, args []string) {
 	if err != nil {
 		die("submit stack: %v", err)
 	}
-	if !resp.Accepted {
-		die("rejected: %s", resp.Reason)
-	}
-	fmt.Println(resp.WorkloadId)
+	finishSubmit(c, client, resp, *wait)
 }
 
 // ── Parsers ───────────────────────────────────────────────────────────────────

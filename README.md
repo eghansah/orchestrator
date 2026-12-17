@@ -102,6 +102,10 @@ ctl service list
 - `newuidmap` / `newgidmap` (`uidmap` package)
 - Go 1.27.4+ (build only; the version in `go.mod`)
 
+## Scripts and AI agents
+
+Read-only tokens, `--json`, `--wait` and an MCP server: see [docs/agents.md](docs/agents.md).
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).

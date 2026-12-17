@@ -21,7 +21,7 @@ func rmCmd(server string, args []string) {
 	if fs.NArg() < 1 {
 		fmt.Fprintln(os.Stderr, "error: at least one WORKLOAD_ID is required")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 
 	conn, client := dial(server)
@@ -36,15 +36,19 @@ func rmCmd(server string, args []string) {
 		cancel()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "%s: %v\n", id, err)
-			exitCode = 1
+			exitCode = exitCodeFor(err)
 			continue
 		}
 		if !resp.Accepted {
 			fmt.Fprintf(os.Stderr, "%s: rejected: %s\n", id, resp.Reason)
-			exitCode = 1
+			exitCode = exitRejected
 			continue
 		}
-		fmt.Println(id)
+		if jsonOutput {
+			fmt.Printf("{\"removed\":%q}\n", id)
+		} else {
+			fmt.Println(id)
+		}
 	}
 	os.Exit(exitCode)
 }

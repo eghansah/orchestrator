@@ -28,6 +28,9 @@ func nodesCmd(server string, args []string) {
 	if err != nil {
 		die("list nodes: %v", err)
 	}
+	if emit(resp) {
+		return
+	}
 
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
 	fmt.Fprintln(tw, "ID\tADDRESS\tSTATUS\tCPUS\tPROTOCOL")
@@ -58,7 +61,7 @@ func removeNodesCmd(server string, args []string) {
 	_ = fs.Parse(args)
 	if fs.NArg() < 1 {
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 
 	conn, client := dial(server)
@@ -70,9 +73,9 @@ func removeNodesCmd(server string, args []string) {
 		die("remove node: %v", err)
 	}
 	if !resp.Accepted {
-		die("%s", resp.Reason)
+		fail(exitRejected, "%s", resp.Reason)
 	}
-	fmt.Printf("removed %s\n", strings.Join(fs.Args(), ", "))
+	report(resp, "removed %s\n", strings.Join(fs.Args(), ", "))
 	fmt.Print(`
 Removal stops the node from taking part. It does not erase what the node already
 holds, and containers on it keep running. If the node was lost or may be
@@ -94,7 +97,7 @@ func drainCmd(server string, args []string) {
 	if fs.NArg() < 1 {
 		fmt.Fprintln(os.Stderr, "error: NODE_ID is required")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 
 	conn, client := dial(server)
@@ -107,7 +110,7 @@ func drainCmd(server string, args []string) {
 		die("drain node: %v", err)
 	}
 	if !resp.Accepted {
-		die("rejected: %s", resp.Reason)
+		fail(exitRejected, "rejected: %s", resp.Reason)
 	}
-	fmt.Printf("draining %s\n", fs.Arg(0))
+	report(resp, "draining %s\n", fs.Arg(0))
 }

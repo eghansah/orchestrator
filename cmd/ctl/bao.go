@@ -13,7 +13,7 @@ import (
 func baoCmd(server string, args []string) {
 	if len(args) == 0 {
 		fmt.Fprintln(os.Stderr, "Usage: ctl bao <status|unseal> [flags]")
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
@@ -23,7 +23,7 @@ func baoCmd(server string, args []string) {
 		baoUnsealCmd(server, rest)
 	default:
 		fmt.Fprintf(os.Stderr, "ctl bao: unknown subcommand %q\n", sub)
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 }
 
@@ -39,6 +39,9 @@ func baoStatusCmd(server string, args []string) {
 	resp, err := client.GetBaoSealStatus(c, &gen.GetBaoSealStatusRequest{})
 	if err != nil {
 		die("get seal status: %v", err)
+	}
+	if emit(resp) {
+		return
 	}
 	if !resp.Configured {
 		fmt.Println("OpenBao is not configured — set an address via the Secrets page or ctl.")
@@ -78,7 +81,7 @@ func baoUnsealCmd(server string, args []string) {
 	if k == "" {
 		fmt.Fprintln(os.Stderr, "error: --key or a key on stdin is required")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 
 	conn, client := dial(server)
@@ -91,7 +94,10 @@ func baoUnsealCmd(server string, args []string) {
 		die("unseal: %v", err)
 	}
 	if !resp.Accepted {
-		die("rejected: %s", resp.Reason)
+		fail(exitRejected, "rejected: %s", resp.Reason)
+	}
+	if emit(resp) {
+		return
 	}
 	if resp.Sealed {
 		fmt.Printf("key accepted — progress %d/%d, still sealed\n", resp.Progress, resp.Threshold)

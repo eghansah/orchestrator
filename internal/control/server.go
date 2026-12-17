@@ -234,7 +234,8 @@ func (s *Server) scheduleAndPlace(ctx context.Context, wl types.Workload) (*gen.
 	if err != nil {
 		wl.Phase = types.PhaseFailed
 		_ = s.peer.ApplyWorkload(wl)
-		return &gen.SubmitResponse{Accepted: false, Reason: "resolve config: " + err.Error()}, nil
+		// The ID is returned because the workload stays and will be retried.
+		return &gen.SubmitResponse{WorkloadId: wl.ID, Accepted: false, Reason: "resolve config: " + err.Error()}, nil
 	}
 
 	// Then resolve secret refs into env vars. The original workload in Raft
@@ -243,7 +244,8 @@ func (s *Server) scheduleAndPlace(ctx context.Context, wl types.Workload) (*gen.
 	if err != nil {
 		wl.Phase = types.PhaseFailed
 		_ = s.peer.ApplyWorkload(wl)
-		return &gen.SubmitResponse{Accepted: false, Reason: "resolve secrets: " + err.Error()}, nil
+		// The ID is returned because the workload stays and will be retried.
+		return &gen.SubmitResponse{WorkloadId: wl.ID, Accepted: false, Reason: "resolve secrets: " + err.Error()}, nil
 	}
 	placed.SpecHash = types.SpecHash(wl)
 
@@ -251,7 +253,8 @@ func (s *Server) scheduleAndPlace(ctx context.Context, wl types.Workload) (*gen.
 		// Mark failed in Raft — the agent never ran it.
 		wl.Phase = types.PhaseFailed
 		_ = s.peer.ApplyWorkload(wl)
-		return &gen.SubmitResponse{Accepted: false, Reason: err.Error()}, nil
+		// The ID is returned because the workload stays and will be retried.
+		return &gen.SubmitResponse{WorkloadId: wl.ID, Accepted: false, Reason: err.Error()}, nil
 	}
 
 	wl.Phase = types.PhaseRunning

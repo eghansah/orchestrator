@@ -15,7 +15,7 @@ import (
 func deletedCmd(server string, args []string) {
 	usage := func() {
 		fmt.Fprintln(os.Stderr, "Usage: ctl deleted list\n       ctl deleted restore NAME\n       ctl deleted delete NAME   (purged after 30 days)")
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 	if len(args) == 0 || (args[0] != "list" && len(args) != 2) {
 		usage()
@@ -30,6 +30,9 @@ func deletedCmd(server string, args []string) {
 		resp, err := client.ListDeletedItems(c, &gen.ListDeletedItemsRequest{})
 		if err != nil {
 			die("list deleted items: %v", err)
+		}
+		if emit(resp) {
+			return
 		}
 		tw := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
 		fmt.Fprintln(tw, "NAME\tTYPE\tDELETED\tPURGED ON\tSECRETS")
@@ -48,13 +51,13 @@ func deletedCmd(server string, args []string) {
 		if _, err := client.RestoreDeletedItem(c, &gen.RestoreDeletedItemRequest{Name: args[1]}); err != nil {
 			die("restore: %v", err)
 		}
-		fmt.Printf("restored %s\n", args[1])
+		report(nil, "restored %s\n", args[1])
 	case "delete":
 		resp, err := client.DeleteDeletedItem(c, &gen.DeleteDeletedItemRequest{Name: args[1]})
 		if err != nil {
 			die("delete: %v", err)
 		}
-		fmt.Printf("%s will be permanently deleted on %s; it can be restored until then\n", args[1], day(resp.PurgeAt))
+		report(resp, "%s will be permanently deleted on %s; it can be restored until then\n", args[1], day(resp.PurgeAt))
 	default:
 		usage()
 	}

@@ -61,9 +61,25 @@ func ClientTLSConfig(ownCert tls.Certificate, serverCertDER []byte) *tls.Config 
 	return cfg
 }
 
+// readOnlyMethods are the ControlService calls a read-only token may make. A
+// method not listed here needs the admin token, including any added later.
+// GetOpenBaoStatus is left out because it returns the AppRole role_id, and
+// RunNetworkTroubleshoot because it makes the node open connections.
+var readOnlyMethods = func() map[string]struct{} {
+	m := map[string]struct{}{}
+	for _, name := range []string{
+		"ListWorkloads", "ListNodes", "GetClusterState", "ListIngress", "ListService",
+		"ListSecrets", "ListDeletedItems", "ListConfigValues", "ListCronJobs",
+		"ListCronFirings", "GetBaoSealStatus",
+	} {
+		m["/orchestrator.ControlService/"+name] = struct{}{}
+	}
+	return m
+}()
+
 // authorizeControl enforces bearer-token authentication for ControlService
 // methods. Non-ControlService methods are left to their own interceptors.
-func authorizeControl(ctx context.Context, fullMethod, token string) error {
+func authorizeControl(ctx context.Context, fullMethod, token string, readOnly []string) error {
 	if !strings.HasPrefix(fullMethod, "/orchestrator.ControlService/") {
 		return nil
 	}
@@ -79,18 +95,26 @@ func authorizeControl(ctx context.Context, fullMethod, token string) error {
 		return status.Error(codes.Unauthenticated, "authorization token required")
 	}
 	provided := strings.TrimPrefix(vals[0], "Bearer ")
-	if subtle.ConstantTimeCompare([]byte(provided), []byte(token)) != 1 {
-		return status.Error(codes.Unauthenticated, "invalid token")
+	if subtle.ConstantTimeCompare([]byte(provided), []byte(token)) == 1 {
+		return nil
 	}
-	return nil
+	for _, t := range readOnly {
+		if t != "" && subtle.ConstantTimeCompare([]byte(provided), []byte(t)) == 1 {
+			if _, ok := readOnlyMethods[fullMethod]; ok {
+				return nil
+			}
+			return status.Error(codes.PermissionDenied, "this token is read-only")
+		}
+	}
+	return status.Error(codes.Unauthenticated, "invalid token")
 }
 
 // ControlAuthInterceptor is a gRPC unary server interceptor that enforces bearer
 // token authentication for all ControlService RPCs. NodeService RPCs are skipped
 // because NodeAuthInterceptor covers them.
-func ControlAuthInterceptor(token string) grpc.UnaryServerInterceptor {
+func ControlAuthInterceptor(token string, readOnly ...string) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-		if err := authorizeControl(ctx, info.FullMethod, token); err != nil {
+		if err := authorizeControl(ctx, info.FullMethod, token, readOnly); err != nil {
 			return nil, err
 		}
 		return handler(ctx, req)
@@ -100,9 +124,9 @@ func ControlAuthInterceptor(token string) grpc.UnaryServerInterceptor {
 // ControlAuthStreamInterceptor is the streaming counterpart of
 // ControlAuthInterceptor, so a streaming ControlService method cannot bypass
 // the bearer token.
-func ControlAuthStreamInterceptor(token string) grpc.StreamServerInterceptor {
+func ControlAuthStreamInterceptor(token string, readOnly ...string) grpc.StreamServerInterceptor {
 	return func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
-		if err := authorizeControl(ss.Context(), info.FullMethod, token); err != nil {
+		if err := authorizeControl(ss.Context(), info.FullMethod, token, readOnly); err != nil {
 			return err
 		}
 		return handler(srv, ss)

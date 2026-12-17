@@ -13,7 +13,7 @@ import (
 func secretCmd(server string, args []string) {
 	if len(args) == 0 {
 		fmt.Fprintln(os.Stderr, "Usage: ctl secret <list|create|delete|set|unset> [flags]")
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
@@ -29,7 +29,7 @@ func secretCmd(server string, args []string) {
 		secretUnsetCmd(server, rest)
 	default:
 		fmt.Fprintf(os.Stderr, "ctl secret: unknown subcommand %q\n", sub)
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 }
 
@@ -45,6 +45,9 @@ func secretListCmd(server string, args []string) {
 	resp, err := client.ListSecrets(c, &gen.ListSecretsRequest{})
 	if err != nil {
 		die("list secrets: %v", err)
+	}
+	if emit(resp) {
+		return
 	}
 
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
@@ -70,7 +73,7 @@ func secretCreateCmd(server string, args []string) {
 	if *name == "" {
 		fmt.Fprintln(os.Stderr, "error: --name is required")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 
 	val := *value
@@ -84,7 +87,7 @@ func secretCreateCmd(server string, args []string) {
 	if val == "" {
 		fmt.Fprintln(os.Stderr, "error: --value or --value-file is required")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 
 	conn, client := dial(server)
@@ -97,9 +100,9 @@ func secretCreateCmd(server string, args []string) {
 		die("create secret: %v", err)
 	}
 	if !resp.Accepted {
-		die("rejected: %s", resp.Reason)
+		fail(exitRejected, "rejected: %s", resp.Reason)
 	}
-	fmt.Printf("created secret %s (%s)\n", *name, resp.SecretId)
+	report(resp, "created secret %s (%s)\n", *name, resp.SecretId)
 }
 
 func secretDeleteCmd(server string, args []string) {
@@ -112,7 +115,7 @@ func secretDeleteCmd(server string, args []string) {
 	if fs.NArg() == 0 {
 		fmt.Fprintln(os.Stderr, "error: at least one SECRET_ID is required")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 
 	conn, client := dial(server)
@@ -126,9 +129,9 @@ func secretDeleteCmd(server string, args []string) {
 			die("delete secret %s: %v", id, err)
 		}
 		if !resp.Accepted {
-			die("rejected: %s", resp.Reason)
+			fail(exitRejected, "rejected: %s", resp.Reason)
 		}
-		fmt.Printf("deleted %s\n", id)
+		report(resp, "deleted %s\n", id)
 	}
 }
 
@@ -148,7 +151,7 @@ func secretSetCmd(server string, args []string) {
 	_ = fs.Parse(args)
 	if *workload == "" || *name == "" {
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 
 	val := *value
@@ -178,7 +181,7 @@ func secretSetCmd(server string, args []string) {
 	}); err != nil {
 		die("set secret: %v", err)
 	}
-	fmt.Printf("secret %s set for %s; running instances pick it up when redeployed\n", *name, *workload)
+	report(nil, "secret %s set for %s; running instances pick it up when redeployed\n", *name, *workload)
 }
 
 // secretUnsetCmd permanently removes a workload's own secret.
@@ -194,7 +197,7 @@ func secretUnsetCmd(server string, args []string) {
 	_ = fs.Parse(args)
 	if *workload == "" || *name == "" {
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 	conn, client := dial(server)
 	defer conn.Close()
@@ -205,5 +208,5 @@ func secretUnsetCmd(server string, args []string) {
 	}); err != nil {
 		die("unset secret: %v", err)
 	}
-	fmt.Printf("secret %s deleted from %s\n", *name, *workload)
+	report(nil, "secret %s deleted from %s\n", *name, *workload)
 }

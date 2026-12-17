@@ -36,6 +36,9 @@ func psCmd(server string, args []string) {
 	if err != nil {
 		die("list workloads: %v", err)
 	}
+	if emit(resp) {
+		return
+	}
 
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
 	fmt.Fprintln(tw, "ID\tNODE\tPHASE\tKIND\tNAME\tAGE")

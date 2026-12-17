@@ -12,7 +12,7 @@ import (
 func serviceCmd(server string, args []string) {
 	if len(args) == 0 {
 		fmt.Fprintln(os.Stderr, "Usage: ctl service <list|create|delete> [flags]")
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
@@ -24,7 +24,7 @@ func serviceCmd(server string, args []string) {
 		serviceDeleteCmd(server, rest)
 	default:
 		fmt.Fprintf(os.Stderr, "ctl service: unknown subcommand %q\n", sub)
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 }
 
@@ -40,6 +40,9 @@ func serviceListCmd(server string, args []string) {
 	resp, err := client.ListService(c, &gen.ListServiceRequest{})
 	if err != nil {
 		die("list services: %v", err)
+	}
+	if emit(resp) {
+		return
 	}
 
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
@@ -67,7 +70,7 @@ func serviceCreateCmd(server string, args []string) {
 	if *name == "" || *fqdn == "" || *port == 0 {
 		fmt.Fprintln(os.Stderr, "error: --name, --fqdn, and --port are required")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 
 	conn, client := dial(server)
@@ -84,9 +87,9 @@ func serviceCreateCmd(server string, args []string) {
 		die("create service: %v", err)
 	}
 	if !resp.Accepted {
-		die("rejected: %s", resp.Reason)
+		fail(exitRejected, "rejected: %s", resp.Reason)
 	}
-	fmt.Printf("created TCP service %s (system port %d)\n", resp.ServiceId, resp.SystemPort)
+	report(resp, "created TCP service %s (system port %d)\n", resp.ServiceId, resp.SystemPort)
 }
 
 func serviceDeleteCmd(server string, args []string) {
@@ -99,7 +102,7 @@ func serviceDeleteCmd(server string, args []string) {
 	if fs.NArg() == 0 {
 		fmt.Fprintln(os.Stderr, "error: at least one SERVICE_ID is required")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 
 	conn, client := dial(server)
@@ -113,8 +116,8 @@ func serviceDeleteCmd(server string, args []string) {
 			die("delete service %s: %v", id, err)
 		}
 		if !resp.Accepted {
-			die("rejected: %s", resp.Reason)
+			fail(exitRejected, "rejected: %s", resp.Reason)
 		}
-		fmt.Printf("deleted %s\n", id)
+		report(resp, "deleted %s\n", id)
 	}
 }
