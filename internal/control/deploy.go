@@ -26,10 +26,6 @@ const (
 	appMinRunning = 30 * time.Second
 )
 
-// appWorkloadID is fixed for an app, so that a retry after a leader change
-// finds the workload instead of creating a second one.
-func appWorkloadID(app string) string { return "app-" + app }
-
 // Deployer carries out releases on the leader. It only writes what should run;
 // the reconciler places it. Everything it needs is in the release and the
 // workload, so a new leader continues where the last one stopped.
@@ -66,10 +62,13 @@ func (d *Deployer) step(ctx context.Context) {
 	}
 	apps := d.ctrl.peer.State().Apps
 	for _, name := range slices.Sorted(maps.Keys(apps)) {
-		if r, ok := apps[name].InFlight(); ok {
+		app := apps[name]
+		if app.Removing {
+			d.remove(ctx, name, app)
+		} else if r, ok := app.InFlight(); ok {
 			d.advance(ctx, name, r)
-		} else {
-			d.rollBack(name, apps[name])
+		} else if !app.Detached {
+			d.rollBack(name, app)
 		}
 	}
 }
@@ -103,11 +102,17 @@ func appWorkload(app string, r types.Release) types.Workload {
 	if r.Manifest.Port != 0 {
 		spec.Ports = []types.PortMapping{{ContainerPort: r.Manifest.Port, Protocol: "tcp"}}
 	}
-	return types.Workload{ID: appWorkloadID(app), Kind: types.KindContainer, Phase: types.PhasePending, Container: spec}
+	return types.Workload{ID: types.AppObjectID(app), Kind: types.KindContainer, Phase: types.PhasePending, Container: spec}
 }
 
 func (d *Deployer) advance(ctx context.Context, app string, r types.Release) {
 	if r.Status == types.ReleasePending {
+		if r.Manifest.Domain != "" {
+			if _, err := appDomain(d.ctrl.peer.State(), app, r.Manifest.Domain); err != nil {
+				d.finish(app, r, types.ReleaseFailed, err.Error())
+				return
+			}
+		}
 		err := d.ctrl.peer.UpdateRelease(app, r.Number, r.Status, types.ReleaseDeploying, "", time.Now().Add(deployTimeout))
 		if err != nil {
 			slog.Warn("deploy: start failed", "app", app, "release", r.Number, "err", err)
@@ -284,16 +289,25 @@ func (d *Deployer) check(app string, r types.Release, wl types.Workload) {
 			d.ctrl.kickReconciler()
 		}
 	case r.Manifest.Health != "":
-		d.finish(app, r, types.ReleaseLive, "")
+		d.goLive(app, r)
 	default:
 		if d.upSince[key].IsZero() {
 			d.upSince[key] = time.Now()
 		}
 		if time.Since(d.upSince[key]) >= d.ctrl.minRunning {
 			delete(d.upSince, key)
-			d.finish(app, r, types.ReleaseLive, "")
+			d.goLive(app, r)
 		}
 	}
+}
+
+// goLive serves the release on its domain and marks it live.
+func (d *Deployer) goLive(app string, r types.Release) {
+	if err := d.publish(app, r); err != nil {
+		d.finish(app, r, types.ReleaseFailed, "serve on its domain: "+err.Error())
+		return
+	}
+	d.finish(app, r, types.ReleaseLive, "")
 }
 
 // problem says what is known about why wl is not running.
@@ -333,7 +347,7 @@ func (s *Server) Deploy(ctx context.Context, req *gen.DeployRequest) (*gen.Relea
 		return nil, status.Error(codes.InvalidArgument, "manifest is required")
 	}
 	r, err := s.CreateRelease(ctx, types.AppManifest{
-		Name: m.Name, Image: m.Image, Port: m.Port, Replicas: int(m.Replicas), Env: m.Env, Health: m.Health,
+		Name: m.Name, Image: m.Image, Port: m.Port, Replicas: int(m.Replicas), Env: m.Env, Health: m.Health, Domain: m.Domain,
 	}, req.Commit)
 	if err != nil {
 		return nil, err

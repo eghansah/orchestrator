@@ -514,6 +514,9 @@ func (s *Server) RemoveWorkload(ctx context.Context, req *gen.RemoveWorkloadRequ
 	if !ok {
 		return &gen.RemoveWorkloadResponse{Accepted: true}, nil // idempotent
 	}
+	if app := workloadOwner(state, wl); app != "" {
+		return nil, ownedError("this workload", app)
+	}
 
 	if err := s.removeWorkloads(ctx, removalTargets(state, wl)); err != nil {
 		return &gen.RemoveWorkloadResponse{Accepted: false, Reason: err.Error() + " (the workload is marked removing; the reconciler retries the teardown)"}, nil
@@ -794,6 +797,9 @@ func (s *Server) CreateIngress(_ context.Context, req *gen.CreateIngressRequest)
 		ResponseTimeoutSeconds: req.ResponseTimeoutSeconds,
 		CreatedAt:              time.Now(),
 	}
+	if err := s.CheckIngressChange(rule); err != nil {
+		return nil, err
+	}
 	if err := s.peer.ApplyIngress(rule); err != nil {
 		return nil, raftStatus(err, "apply ingress: %v", err)
 	}
@@ -807,6 +813,9 @@ func (s *Server) DeleteIngress(_ context.Context, req *gen.DeleteIngressRequest)
 	}
 	if err := s.requireLeader(); err != nil {
 		return nil, err
+	}
+	if app := ingressOwner(s.peer.State(), req.RuleId); app != "" {
+		return nil, ownedError("this ingress rule", app)
 	}
 	if err := s.peer.RemoveIngress(req.RuleId); err != nil {
 		return nil, raftStatus(err, "remove ingress: %v", err)

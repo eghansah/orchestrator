@@ -24,6 +24,9 @@ func (s *Server) RedeployKeepingData(ctx context.Context, next types.Workload) (
 	if err := s.requireLeader(); err != nil {
 		return nil, true, err
 	}
+	if err := s.CheckNameNotOwned(next.Name()); err != nil {
+		return nil, true, err
+	}
 	var old types.Workload
 	found := false
 	for _, wl := range s.peer.State().Workloads {

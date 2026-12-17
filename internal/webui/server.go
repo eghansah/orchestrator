@@ -986,6 +986,9 @@ func (s *Server) handleCreateIngress(w http.ResponseWriter, r *http.Request) {
 		ResponseTimeoutSeconds: req.ResponseTimeoutSeconds,
 		CreatedAt:              time.Now(),
 	}
+	if refused(w, s.ctrl.CheckIngressChange(rule)) {
+		return
+	}
 	if err := s.peer.ApplyIngress(rule); err != nil {
 		writeError(w, raftHTTPStatus(err), "apply ingress: "+err.Error())
 		return
@@ -1065,6 +1068,9 @@ func (s *Server) handleUpdateIngress(w http.ResponseWriter, r *http.Request) {
 		ResponseTimeoutSeconds: req.ResponseTimeoutSeconds,
 		SystemPort:             existing.SystemPort,
 		CreatedAt:              existing.CreatedAt,
+	}
+	if refused(w, s.ctrl.CheckIngressChange(updated)) {
+		return
 	}
 	if err := s.peer.ApplyIngress(updated); err != nil {
 		writeError(w, raftHTTPStatus(err), "apply ingress: "+err.Error())
@@ -1459,6 +1465,16 @@ func writeError(w http.ResponseWriter, code int, msg string) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
 }
 
+// refused writes err, a control-plane status, and reports whether there was one.
+func refused(w http.ResponseWriter, err error) bool {
+	if err == nil {
+		return false
+	}
+	st, _ := status.FromError(err)
+	writeError(w, grpcHTTPStatus(st.Code()), st.Message())
+	return true
+}
+
 func grpcHTTPStatus(c codes.Code) int {
 	switch c {
 	case codes.InvalidArgument:
@@ -1733,6 +1749,9 @@ func (s *Server) handleUpdateDomain(w http.ResponseWriter, r *http.Request) {
 		newName = req.Name
 	}
 	if newName != existing.Name {
+		if refused(w, s.ctrl.CheckDomainInUse(id)) {
+			return
+		}
 		for _, d := range state.Domains {
 			if d.Name == newName && d.ID != id {
 				writeError(w, http.StatusConflict, "domain name already exists")
@@ -1831,6 +1850,9 @@ func (s *Server) handleToggleDomain(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "domain not found")
 		return
 	}
+	if existing.Enabled && refused(w, s.ctrl.CheckDomainInUse(id)) {
+		return
+	}
 	existing.Enabled = !existing.Enabled
 	if err := s.peer.ApplyDomain(existing); err != nil {
 		writeError(w, raftHTTPStatus(err), "apply domain: "+err.Error())
@@ -1841,6 +1863,9 @@ func (s *Server) handleToggleDomain(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDeleteDomain(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if refused(w, s.ctrl.CheckDomainInUse(id)) {
+		return
+	}
 	if err := s.peer.RemoveDomain(id); err != nil {
 		writeError(w, raftHTTPStatus(err), "remove domain: "+err.Error())
 		return
@@ -2805,6 +2830,9 @@ func (s *Server) handleDeployTemplate(w http.ResponseWriter, r *http.Request) {
 		spec := *t.Stack
 		spec.Name = t.Name
 		next.Stack = &spec
+	}
+	if refused(w, s.ctrl.CheckNameNotOwned(t.Name)) {
+		return
 	}
 	if resp, handled, err := s.ctrl.RedeployKeepingData(r.Context(), next); handled {
 		if err != nil {
@@ -4418,6 +4446,10 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 				}
 			}
 		}
+		if err := s.ctrl.CheckIngressChange(rule); err != nil {
+			report.Errors = append(report.Errors, "ingress "+ie.DomainName+ie.PathPrefix+": "+status.Convert(err).Message())
+			continue
+		}
 		if err := s.peer.ApplyIngress(rule); err != nil {
 			report.Errors = append(report.Errors, "ingress "+ie.DomainName+ie.PathPrefix+": "+err.Error())
 			continue
@@ -4426,6 +4458,23 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 			existingIngressNames[ie.Name] = true
 		}
 		report.Imported["ingress_rules"]++
+	}
+
+	// Apps are deployed afresh, after the domains they are served on. Their
+	// image is already a digest, so it is taken as it is.
+	for _, ae := range b.Apps {
+		app, exists := s.peer.State().Apps[ae.Manifest.Name]
+		if exists && !app.Detached && !overwrite {
+			report.Skipped = append(report.Skipped, "app "+ae.Manifest.Name+" already exists")
+			continue
+		}
+		manifest := ae.Manifest
+		manifest.Image = ae.Image
+		if _, err := s.ctrl.CreateRelease(ctx, manifest, ""); err != nil {
+			report.Errors = append(report.Errors, "app "+ae.Manifest.Name+": "+status.Convert(err).Message())
+			continue
+		}
+		report.Imported["apps"]++
 	}
 
 	// ── 7. Registries ─────────────────────────────────────────────────────────

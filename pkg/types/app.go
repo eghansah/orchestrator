@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -20,7 +21,15 @@ type App struct {
 	// Live is the number of the release now serving, 0 if none has gone live.
 	Live     uint32    `json:"live,omitempty"`
 	Releases []Release `json:"releases,omitempty"` // oldest first
+	// Detached means the app's objects are no longer managed by it.
+	Detached bool `json:"detached,omitempty"`
+	// Removing means its objects are being taken down; then the record goes.
+	Removing bool `json:"removing,omitempty"`
 }
+
+// AppObjectID is the ID of the workload and of the ingress rule an app owns.
+// It is fixed, so that a retry finds them instead of creating others.
+func AppObjectID(app string) string { return "app-" + app }
 
 // Release is one attempt to deploy an app. Everything needed to carry it out
 // or return to it is here, so a new leader can resume it.
@@ -119,6 +128,8 @@ func (m AppManifest) Validate() error {
 		return fmt.Errorf("invalid replica count %d", m.Replicas)
 	case m.Health != "" && (!healthPathRe.MatchString(m.Health) || m.Port == 0):
 		return errors.New("health must be a plain URL path starting with '/', and needs a port")
+	case m.Domain != "" && (ValidateIngressHost(m.Domain) != nil || strings.ContainsAny(m.Domain, ":*") || m.Port == 0):
+		return errors.New("domain must be a plain host name, and needs a port")
 	}
 	return nil
 }

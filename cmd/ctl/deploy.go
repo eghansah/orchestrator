@@ -26,7 +26,7 @@ func deployRequest(data []byte) (*gen.DeployRequest, []string, error) {
 		return nil, nil, err
 	}
 	return &gen.DeployRequest{Manifest: &gen.AppManifest{
-		Name: m.Name, Image: m.Image, Port: m.Port, Replicas: uint32(m.Replicas), Env: m.Env, Health: m.Health,
+		Name: m.Name, Image: m.Image, Port: m.Port, Replicas: uint32(m.Replicas), Env: m.Env, Health: m.Health, Domain: m.Domain,
 	}}, notices, nil
 }
 

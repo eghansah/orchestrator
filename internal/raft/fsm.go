@@ -63,6 +63,8 @@ const (
 	cmdWriteWorkload // create or update a workload only if unchanged since read
 	cmdCreateRelease // record a new release of an app
 	cmdUpdateRelease // move a release to its next status
+	cmdSetAppState   // detach an app, or mark it for removal
+	cmdRemoveApp     // forget an app marked for removal
 
 	cmdTypeCount // not a command; keep last
 )
@@ -345,6 +347,20 @@ func (f *fsm) Apply(l *raft.Log) any {
 	case cmdUpdateRelease:
 		if err := f.applyUpdateRelease(cmd.Data); err != nil {
 			return err
+		}
+
+	case cmdSetAppState:
+		if err := f.applySetAppState(cmd.Data); err != nil {
+			return err
+		}
+
+	case cmdRemoveApp:
+		var name string
+		if err := json.Unmarshal(cmd.Data, &name); err != nil {
+			return err
+		}
+		if app, ok := f.state.Apps[name]; ok && app.Removing {
+			delete(f.state.Apps, name)
 		}
 
 	case cmdRemoveWorkload:

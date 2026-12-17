@@ -6,6 +6,11 @@ All notable changes to the Orchestrator are documented here.
 
 ## Unreleased — Security hardening
 
+### Apps
+- `x-orchestrator.domain` serves an app on an existing domain once its release is live.
+- An app owns its workload and ingress rule: direct edits and removal are refused. New: `ctl app rm` and `ctl app detach` (protocol version 5).
+- Export and import include apps.
+
 ### Safer workload updates
 - A slow placement no longer overwrites a newer change or brings back a removed workload, and nodes refuse out-of-date placement and removal calls. Takes effect once every node is upgraded (protocol version 2).
 - **Replicas with volumes now need `relocatable` to move**, as other workloads with volumes do, and are redeployed on their own node.
