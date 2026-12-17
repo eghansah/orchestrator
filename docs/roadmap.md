@@ -19,6 +19,16 @@ small init binary, so values no longer pass through the leader.
   installer, export/import); not yet in a release. Remaining: retire
   `--secret ENV=name`. Later items are in the design doc.
 
+## 🟢 PaaS-style app deployment
+
+`ctl deploy` from an `app.yaml`: build from GitHub, roll out, serve on a domain,
+attach a database, roll back.
+
+- **Design:** [`paas-design.md`](paas-design.md)
+- **Status:** proposed; not implemented.
+- **Needs:** release records, health checks, rootless BuildKit, Let's Encrypt,
+  Postgres add-on, deploy tokens.
+
 ## 🟢 Control-plane and worker roles in one binary
 
 Run the same `orchestrator` binary as control plane, worker, or both. Keep Raft

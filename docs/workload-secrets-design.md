@@ -25,9 +25,25 @@ must be visible in OpenBao's audit log.
   keeps direct read access to global secrets, as today. Rejected: a policy per
   global secret (admin step each time), and letting every service read all of
   them.
-- Env vars carry only non-sensitive values (the config store, `--config`).
-  Secrets are delivered only as files; `--secret ENV=name` is retired.
+- Secrets are delivered as files by default. A declaration may ask for an env
+  var instead (see [Env delivery](#env-delivery-proposed), not built).
+  `--secret ENV=name` is still retired.
 - The leader mints a fresh `secret_id` for every start. Nothing is stored.
+
+## Env delivery (proposed)
+
+Added 2026-12-17. Not built. An option per declaration, for apps that cannot
+read secrets from files.
+
+- The fetcher writes files as before. A small static helper, mounted read-only
+  into the app container, reads each env-marked file, sets the variable and
+  execs the image's entrypoint and command (for compose, each service's).
+- The values do not appear in `nerdctl inspect`, the command line, Raft or the
+  placement RPC.
+- Costs: child processes inherit the variables, crash reports and debug pages may
+  print them, and `nerdctl exec` does not get them unless it runs the helper.
+- Unverified: reading and wrapping the image's entrypoint and command, and the
+  compose rewrite.
 
 ## Declaring secrets
 
