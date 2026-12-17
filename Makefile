@@ -181,7 +181,7 @@ $(DIST)/checksums.sha256: $(foreach a,$(RELEASE_ARCHES),$(DIST)/orchestrator-$(V
 	@cat $(DIST)/checksums.sha256
 
 define release_rule
-$(DIST)/orchestrator-$(VERSION)-linux-$(1).tar.gz: $(ORCHESTRATOR_SRCS) $(CTL_SRCS) $(PROXYD_SRCS) $(WEBUI_DIST) $(call images_for,$(1)) scripts/install.sh scripts/openbao-workload-setup.sh
+$(DIST)/orchestrator-$(VERSION)-linux-$(1).tar.gz: $(ORCHESTRATOR_SRCS) $(CTL_SRCS) $(PROXYD_SRCS) $(WEBUI_DIST) $(call images_for,$(1)) scripts/install.sh scripts/prepare-host.sh scripts/install-openbao.sh scripts/openbao-workload-setup.sh
 	$(MAKE) --no-print-directory check-image-platforms ARCH=$(1)
 	@rm -rf $(DIST)/tmp/orchestrator-$(VERSION)-linux-$(1)
 	@mkdir -p $(DIST)/tmp/orchestrator-$(VERSION)-linux-$(1)
@@ -191,7 +191,8 @@ $(DIST)/orchestrator-$(VERSION)-linux-$(1).tar.gz: $(ORCHESTRATOR_SRCS) $(CTL_SR
 		-o $(DIST)/tmp/orchestrator-$(VERSION)-linux-$(1)/ctl ./cmd/ctl
 	CGO_ENABLED=0 GOOS=linux GOARCH=$(1) go build -ldflags "$(LDFLAGS)" \
 		-o $(DIST)/tmp/orchestrator-$(VERSION)-linux-$(1)/proxyd ./cmd/proxyd
-	cp README.md docs/deploy.md docs/production.md scripts/install.sh scripts/openbao-workload-setup.sh \
+	cp README.md docs/deploy.md docs/production.md docs/install.md docs/openbao-setup.md \
+		scripts/install.sh scripts/prepare-host.sh scripts/install-openbao.sh scripts/openbao-workload-setup.sh \
 		$(DIST)/tmp/orchestrator-$(VERSION)-linux-$(1)/
 	chmod +x $(DIST)/tmp/orchestrator-$(VERSION)-linux-$(1)/install.sh
 	tar -czf $$@ -C $(DIST)/tmp orchestrator-$(VERSION)-linux-$(1)
