@@ -106,8 +106,13 @@ func Parse(data []byte) (manifest types.AppManifest, notices []string, err error
 			if !ok {
 				return manifest, nil, errors.New("x-orchestrator must be a mapping")
 			}
-			for k := range ext {
-				return manifest, nil, fmt.Errorf("x-orchestrator.%s is not supported yet", k)
+			for k, v := range ext {
+				if k != "health" {
+					return manifest, nil, fmt.Errorf("x-orchestrator.%s is not supported yet", k)
+				}
+				if manifest.Health, err = text(v, "x-orchestrator.health"); err != nil {
+					return manifest, nil, err
+				}
 			}
 		case strings.HasPrefix(key, "x-"):
 		default:

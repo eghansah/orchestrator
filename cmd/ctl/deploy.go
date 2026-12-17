@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"strings"
 	"time"
 
 	gen "github.com/eghansah/orchestrator/internal/grpc/gen"
@@ -25,7 +26,7 @@ func deployRequest(data []byte) (*gen.DeployRequest, []string, error) {
 		return nil, nil, err
 	}
 	return &gen.DeployRequest{Manifest: &gen.AppManifest{
-		Name: m.Name, Image: m.Image, Port: m.Port, Replicas: uint32(m.Replicas), Env: m.Env,
+		Name: m.Name, Image: m.Image, Port: m.Port, Replicas: uint32(m.Replicas), Env: m.Env, Health: m.Health,
 	}}, notices, nil
 }
 
@@ -73,7 +74,11 @@ func releaseOutcome(app string, r *gen.Release) (int, string) {
 	case "live":
 		return 0, fmt.Sprintf("release %d of %s is live", r.Number, app)
 	case "failed":
-		return exitFailed, fmt.Sprintf("release %d of %s failed: %s", r.Number, app, r.Error)
+		message := fmt.Sprintf("release %d of %s failed: %s", r.Number, app, r.Error)
+		if r.WillRollBack {
+			message += fmt.Sprintf("; the last live release is being restored (ctl app releases %s)", app)
+		}
+		return exitFailed, message
 	case "cancelled":
 		return exitRejected, fmt.Sprintf("release %d of %s was cancelled", r.Number, app)
 	}
@@ -115,15 +120,24 @@ func deployCmd(server string, args []string) {
 	if err != nil {
 		die("deploy: %v", err)
 	}
-	app := req.Manifest.Name
-	if *detach {
+	followRelease(client, req.Manifest.Name, r, *detach, *timeout)
+}
+
+// followRelease reports on a release just recorded until it finishes, unless
+// detach is set, and exits with its outcome.
+func followRelease(client gen.ControlServiceClient, app string, r *gen.Release, detach bool, timeout time.Duration) {
+	if detach {
 		report(r, "release %d of %s recorded; follow it with: ctl app releases %s\n", r.Number, app, app)
 		return
 	}
 	if !jsonOutput {
-		fmt.Printf("deploying release %d of %s (%s)\nCtrl-C stops following; the deploy continues\n", r.Number, app, r.Image)
+		what := "deploying"
+		if r.RollbackOf != 0 {
+			what = fmt.Sprintf("restoring release %d as", r.RollbackOf)
+		}
+		fmt.Printf("%s release %d of %s (%s)\nCtrl-C stops following; the deploy continues\n", what, r.Number, app, r.Image)
 	}
-	wctx, stop := context.WithTimeout(context.Background(), *timeout)
+	wctx, stop := context.WithTimeout(context.Background(), timeout)
 	defer stop()
 	last, err := waitForRelease(wctx, client, app, r.Number, waitPoll)
 	if last == nil {
@@ -137,4 +151,39 @@ func deployCmd(server string, args []string) {
 		fail(code, "%s", message)
 	}
 	report(last, "%s\n", message)
+}
+
+func rollbackCmd(server string, args []string) {
+	flags := flag.NewFlagSet("rollback", flag.ExitOnError)
+	to := flags.Uint("to", 0, "release to restore (default: the previous good one)")
+	detach := flags.Bool("detach", false, "return once the release is recorded")
+	timeout := flags.Duration("timeout", defaultDeployWait, "how long to follow the release")
+	flags.Usage = func() {
+		fmt.Fprintln(os.Stderr, "Usage: ctl rollback NAME [--to N] [--detach] [--timeout D]")
+		flags.PrintDefaults()
+	}
+	// The name may come before the flags.
+	app := ""
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		app, args = args[0], args[1:]
+	}
+	_ = flags.Parse(args)
+	if app == "" && flags.NArg() == 1 {
+		app = flags.Arg(0)
+	} else if flags.NArg() != 0 {
+		app = ""
+	}
+	if app == "" {
+		flags.Usage()
+		os.Exit(exitUsage)
+	}
+	conn, client := dial(server)
+	defer conn.Close()
+	c, cancel := reqCtx()
+	defer cancel()
+	r, err := client.Rollback(c, &gen.RollbackRequest{App: app, Number: uint32(*to)})
+	if err != nil {
+		die("rollback: %v", err)
+	}
+	followRelease(client, app, r, *detach, *timeout)
 }

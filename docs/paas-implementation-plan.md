@@ -1,6 +1,6 @@
 # PaaS deployment: implementation plan
 
-Date: 2026-12-17. Status: phases 0 to 3 implemented; the rest is proposed.
+Date: 2026-12-17. Status: phases 0 to 4 implemented; the rest is proposed.
 Design: [`paas-design.md`](paas-design.md).
 
 The design's build order is mostly sound, but several things in the current code
@@ -155,6 +155,18 @@ reconciler places them. Not checked on a multi-node cluster. Left for later:
 - **Accept:** two releases deploy in turn with the same workload ID.
 
 #### 4. Health, timeout and rollback
+
+**Implemented 2026-12-17.** Unit-tested; a failing health check, the automatic
+rollback and a manual one were run on one node. Partial replica rollout is
+covered by unit tests only. The release a container runs, and its health path,
+travel as container labels (protocol 4). Differences from the plan above:
+
+- Without a health check, "30 s running" is counted by the controller, so a new
+  leader starts counting again.
+- A release waits, and is not failed, while its only unfinished instances are on
+  silent nodes.
+- Rollback is automatic for every app. It should default to manual once apps can
+  have a database (D5, phase 6 onwards).
 
 - **Packages:** `agent`, `control`, `proto`, `cmd/ctl`.
 - **State/API:** agent reports health with the release revision, so stale reports

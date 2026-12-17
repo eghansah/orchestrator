@@ -104,6 +104,8 @@ doneFlags:
 		ingressCmd(server, rest)
 	case "deploy":
 		deployCmd(server, rest)
+	case "rollback":
+		rollbackCmd(server, rest)
 	case "app":
 		appCmd(server, rest)
 	case "service":
@@ -155,6 +157,7 @@ Commands:
   mcp     Serve the cluster to an AI agent over MCP (stdio)
   ingress Manage ingress routing rules
   deploy  Deploy an app from a Compose file and follow it
+  rollback Restore an earlier release of an app
   app     List apps and releases, or cancel a deploy
   service Manage named service endpoints (DNS + TCP proxy)
   secret  Manage cluster secrets

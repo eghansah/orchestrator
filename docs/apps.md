@@ -12,6 +12,8 @@ services:
       LOG_LEVEL: info
     deploy:
       replicas: 2        # each replica needs its own node
+    x-orchestrator:
+      health: /healthz   # optional
 ```
 
 ```bash
@@ -20,23 +22,51 @@ ctl deploy -f other.yaml --detach
 ctl app list
 ctl app releases myshop
 ctl app cancel myshop      # stop a deploy in progress
+ctl rollback myshop        # return to the previous good release
+ctl rollback myshop --to 3
 ```
 
 The image's tag is turned into a digest when you deploy, so each release means
-one exact image. A release is `live` once its containers are running. **There is
-no health check or rollback yet**: a release that has not started within five
-minutes is marked `failed` and nothing is put back. The cluster keeps retrying
-it until you deploy a working one. A single-instance app is briefly down while
-its container is replaced; an image that cannot be pulled leaves the old
-container running.
+one exact image.
+
+## When a release counts as live
+
+- **With `x-orchestrator.health`:** each instance's node sends `GET` to that path,
+  every 15 seconds, on the app's port. A 2xx or 3xx answer three times running
+  is healthy, so expect about 45 seconds. Redirects are not followed.
+- **Without it:** every instance has stayed running for 30 seconds. That catches
+  an app that exits at once, not one that runs but answers nothing.
+
+The health check decides only whether a release goes live. It does not restart or
+replace a container that turns unhealthy later.
+
+## When a release fails
+
+A release fails if a node cannot start it, or if it is not live within five
+minutes. **The last live release is then restored automatically**, as a new
+release. If that one fails too, nothing more is tried. A first deploy has nothing
+to restore: the cluster keeps retrying it until you deploy a working one.
+
+If the only instances not yet up are on nodes that have stopped reporting, the
+release stays open instead, since nothing is known about them. Cancel it if you
+do not want to wait.
+
+With two or more replicas, a broken release replaces one replica and stops, so the
+others keep serving. A single-instance app is briefly down while its container is
+replaced, and down until the rollback if the new one does not work. An image that
+cannot be pulled leaves the old container running until then.
+
+A rollback restores the image and the app file's settings, including its
+environment variables. Cancelling a deploy restores nothing; run `ctl rollback`
+for that.
 
 ## What is supported
 
 Exactly one service, with `image`, `environment`, one TCP port (`ports` or
 `expose`), `deploy.replicas` and `restart: always`. Anything else is refused by
 name, including `build`, `volumes`, `secrets`, `command` and `${VARIABLES}`.
-Keys starting `x-` are ignored, except `x-orchestrator`, which is reserved for
-this cluster's own settings and has none yet.
+Keys starting `x-` are ignored, except `x-orchestrator`, which holds this
+cluster's own settings. It accepts only `health`, which needs a port.
 
 The host side of a port (`"9000:8080"`) is ignored: the cluster assigns one, so
 the same file still works with `docker compose` on your machine.

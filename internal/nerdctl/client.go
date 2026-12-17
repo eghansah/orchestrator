@@ -1221,6 +1221,8 @@ func (c *Client) ListContainers(ctx context.Context) ([]types.ActualContainer, e
 			ComposeNumber:  number,
 			State:          state,
 			ExitCode:       exitCode,
+			Release:        labels[types.LabelRelease],
+			HealthPath:     labels[types.LabelHealth],
 		})
 	}
 	if err := scanner.Err(); err != nil {

@@ -52,6 +52,9 @@ type Server struct {
 	// pin replaces the registry lookup of a release's image; tests set it.
 	pin func(context.Context, string) (string, error)
 
+	// minRunning is appMinRunning; tests shorten it.
+	minRunning time.Duration
+
 	deployKick    chan struct{}     // a release was recorded
 	reconcileKick chan struct{}     // the desired state changed
 	placeErrors   map[string]string // why workloads last failed to start; guarded by placingMu
@@ -87,6 +90,7 @@ func (s *Server) SetCronScheduler(cs *CronScheduler) {
 
 func New(peer *internraft.Peer, nodeID, grpcAddr string, ownCert tls.Certificate, ag *agent.Agent, dataDir, nettestImage string) *Server {
 	return &Server{
+		minRunning:    appMinRunning,
 		deployKick:    make(chan struct{}, 1),
 		reconcileKick: make(chan struct{}, 1),
 		peer:          peer, nodeID: nodeID, grpcAddr: grpcAddr, ownCert: ownCert, bao: &baoclient.Session{},

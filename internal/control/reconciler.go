@@ -239,10 +239,22 @@ func (r *Reconciler) reconcileReplicas(ctx context.Context, parent types.Workloa
 	}
 	// Change one child at a time. The next child is left alone until this
 	// replacement has been placed and reported running on a later cycle.
-	if assigned == n && len(children) == n && running == n && healthy == n && ready < n {
+	isApp := parent.Container != nil && parent.Container.Labels[types.LabelRelease] != ""
+	if assigned == n && len(children) == n && ready < n {
+		allUp := running == n && healthy == n
+		if isApp {
+			// An app's replica counts only if it passes its health check or
+			// has stayed up, so a broken release stops after one replica.
+			for _, c := range children {
+				allUp = allUp && r.appServing(c, actual)
+			}
+		}
 		for i := range n {
 			child := children[replicaChildID(parent, i)]
-			if replicaMatches(parent, child, i, group) {
+			// Replacing a replica already seen to be broken costs nothing, and
+			// is how a rollback gets past one.
+			broken := isApp && appBroken(child, actual)
+			if replicaMatches(parent, child, i, group) || !(allUp || broken) {
 				continue
 			}
 			if desired := replicaChild(parent, i, group); hasVolumes(child) || hasVolumes(desired) {
@@ -274,6 +286,25 @@ func (r *Reconciler) replaceInPlace(ctx context.Context, child, desired types.Wo
 	desired.Revision = child.Revision
 	_, err := r.ctrl.peer.UpdateWorkload(desired)
 	return err
+}
+
+// appServing reports whether an app's replica is known to be working.
+func (r *Reconciler) appServing(c types.Workload, actual map[string]types.ActualWorkloadState) bool {
+	return appUp(c, actual) && (c.Container.Labels[types.LabelHealth] != "" ||
+		!actual[c.NodeID].ReportedAt.Before(c.PlacedAt.Add(r.ctrl.minRunning)))
+}
+
+// appBroken reports whether there is evidence that a replica is not working.
+// Silence, or a report taken before it was placed, is not evidence.
+func appBroken(c types.Workload, actual map[string]types.ActualWorkloadState) bool {
+	if nodeSilent(actual, c.NodeID) || actual[c.NodeID].ReportedAt.Before(c.PlacedAt) {
+		return false
+	}
+	if c.Phase == types.PhaseFailed {
+		return true
+	}
+	found, ok := reportedContainer(c, actual[c.NodeID])
+	return !ok || found.State == types.StateExited || found.Health == types.Unhealthy
 }
 
 func replicaMatches(parent, child types.Workload, index int, group string) bool {

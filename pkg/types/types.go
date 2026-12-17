@@ -294,7 +294,7 @@ type NodeResources struct {
 // ProtocolVersion is what this build understands of cluster state. Raise it
 // when adding a Raft command or a persisted field that an older node would
 // silently drop, and check Peer.RequireProtocol before writing it.
-const ProtocolVersion uint32 = 3
+const ProtocolVersion uint32 = 4
 
 // RevokedNode records a node removed from the cluster.
 type RevokedNode struct {
@@ -664,6 +664,13 @@ type ActualContainer struct {
 	// nodes that predate the field). ExitCode is meaningful when "exited".
 	State    string
 	ExitCode int
+
+	// Release and HealthPath come from the labels of an app's container.
+	// Health is what probing the path found (Healthy, Unhealthy or "").
+	Release      string
+	HealthPath   string
+	Health       string
+	HealthDetail string
 }
 
 // Container runtime states reported in ActualContainer.State.

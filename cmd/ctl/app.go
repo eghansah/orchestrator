@@ -90,13 +90,23 @@ func appReleasesCmd(server, name string) {
 		return
 	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(tw, "RELEASE\tSTATUS\tAGE\tCOMMIT\tIMAGE\tERROR")
+	fmt.Fprintln(tw, "RELEASE\tSTATUS\tAGE\tCOMMIT\tIMAGE\tNOTE")
 	for _, r := range resp.Releases {
 		number := fmt.Sprint(r.Number)
 		if r.Current {
 			number += " *"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", number, r.Status, fmtAge(r.CreatedAt), r.Commit, r.Image, r.Error)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", number, r.Status, fmtAge(r.CreatedAt), r.Commit, r.Image, releaseNote(r))
 	}
 	_ = tw.Flush()
+}
+
+func releaseNote(r *gen.Release) string {
+	switch {
+	case r.Error != "":
+		return r.Error
+	case r.RollbackOf != 0:
+		return fmt.Sprintf("restores release %d", r.RollbackOf)
+	}
+	return ""
 }

@@ -17,12 +17,13 @@ services:
     ports: ["9000:8080"]
     environment: {LOG: info, PRICE: "5$$", N: 3}
     deploy: {replicas: 2}
+    x-orchestrator: {health: /healthz}
     restart: unless-stopped
 `))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Name != "shop" || m.Image != "ghcr.io/me/shop:1" || m.Port != 8080 || m.Replicas != 2 ||
+	if m.Name != "shop" || m.Image != "ghcr.io/me/shop:1" || m.Port != 8080 || m.Replicas != 2 || m.Health != "/healthz" ||
 		m.Env["PRICE"] != "5$" || m.Env["N"] != "3" || len(notices) != 2 {
 		t.Fatalf("%+v %v", m, notices)
 	}

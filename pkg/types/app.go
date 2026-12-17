@@ -36,6 +36,10 @@ type Release struct {
 	Deadline  time.Time     `json:"deadline,omitzero"`
 	CreatedAt time.Time     `json:"created_at"`
 	UpdatedAt time.Time     `json:"updated_at"`
+	// AutoRollback says to restore the live release if this one fails.
+	AutoRollback bool `json:"auto_rollback,omitempty"`
+	// RollbackOf is the release this one restores, 0 for a new deploy.
+	RollbackOf uint32 `json:"rollback_of,omitempty"`
 }
 
 // ReleaseStatus is where a release is in its life.
@@ -83,6 +87,22 @@ type AppManifest struct {
 	Env      map[string]string `json:"env,omitempty"`
 }
 
+// Container labels the orchestrator sets on an app's containers.
+const (
+	LabelApp     = "orchestrator.app"
+	LabelRelease = "orchestrator.release"
+	LabelHealth  = "orchestrator.health" // HTTP path to probe
+)
+
+// Values of ActualContainer.Health; "" means not yet known or not checked.
+const (
+	Healthy   = "healthy"
+	Unhealthy = "unhealthy"
+)
+
+// A health path travels in a container label, which cannot hold a comma.
+var healthPathRe = regexp.MustCompile(`^/[A-Za-z0-9._~/?=&%-]{0,255}$`)
+
 // An app's name becomes a workload, container and mesh DNS name.
 var appNameRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
@@ -97,8 +117,8 @@ func (m AppManifest) Validate() error {
 		return fmt.Errorf("invalid port %d", m.Port)
 	case m.Replicas < 0:
 		return fmt.Errorf("invalid replica count %d", m.Replicas)
-	case m.Health != "" && (m.Health[0] != '/' || m.Port == 0):
-		return errors.New("health must be a path starting with '/', and needs a port")
+	case m.Health != "" && (!healthPathRe.MatchString(m.Health) || m.Port == 0):
+		return errors.New("health must be a plain URL path starting with '/', and needs a port")
 	}
 	return nil
 }

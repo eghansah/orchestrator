@@ -2407,7 +2407,10 @@ type ActualContainer struct {
 	// Normalized runtime state (running|exited|created|restarting|paused);
 	// empty when unknown, including reports from older nodes.
 	State         string `protobuf:"bytes,10,opt,name=state,proto3" json:"state,omitempty"`
-	ExitCode      int32  `protobuf:"varint,11,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"` // meaningful when state is "exited"
+	ExitCode      int32  `protobuf:"varint,11,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`            // meaningful when state is "exited"
+	Release       string `protobuf:"bytes,12,opt,name=release,proto3" json:"release,omitempty"`                               // app release the container runs; "" otherwise
+	Health        string `protobuf:"bytes,13,opt,name=health,proto3" json:"health,omitempty"`                                 // "healthy", "unhealthy" or "" (unknown or unchecked)
+	HealthDetail  string `protobuf:"bytes,14,opt,name=health_detail,json=healthDetail,proto3" json:"health_detail,omitempty"` // the last failed health check
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2517,6 +2520,27 @@ func (x *ActualContainer) GetExitCode() int32 {
 		return x.ExitCode
 	}
 	return 0
+}
+
+func (x *ActualContainer) GetRelease() string {
+	if x != nil {
+		return x.Release
+	}
+	return ""
+}
+
+func (x *ActualContainer) GetHealth() string {
+	if x != nil {
+		return x.Health
+	}
+	return ""
+}
+
+func (x *ActualContainer) GetHealthDetail() string {
+	if x != nil {
+		return x.HealthDetail
+	}
+	return ""
 }
 
 type ActualStack struct {
@@ -2892,7 +2916,7 @@ const file_types_proto_rawDesc = "" +
 	"\brevision\x18\x04 \x01(\x04R\brevision\"L\n" +
 	"\x16RemoveWorkloadResponse\x12\x1a\n" +
 	"\baccepted\x18\x01 \x01(\bR\baccepted\x12\x16\n" +
-	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xe5\x02\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xbc\x03\n" +
 	"\x0fActualContainer\x12\x1f\n" +
 	"\vworkload_id\x18\x01 \x01(\tR\n" +
 	"workloadId\x12!\n" +
@@ -2907,7 +2931,10 @@ const file_types_proto_rawDesc = "" +
 	"\x0ecompose_number\x18\t \x01(\x05R\rcomposeNumber\x12\x14\n" +
 	"\x05state\x18\n" +
 	" \x01(\tR\x05state\x12\x1b\n" +
-	"\texit_code\x18\v \x01(\x05R\bexitCode\"}\n" +
+	"\texit_code\x18\v \x01(\x05R\bexitCode\x12\x18\n" +
+	"\arelease\x18\f \x01(\tR\arelease\x12\x16\n" +
+	"\x06health\x18\r \x01(\tR\x06health\x12#\n" +
+	"\rhealth_detail\x18\x0e \x01(\tR\fhealthDetail\"}\n" +
 	"\vActualStack\x12\x1f\n" +
 	"\vworkload_id\x18\x01 \x01(\tR\n" +
 	"workloadId\x12\x12\n" +

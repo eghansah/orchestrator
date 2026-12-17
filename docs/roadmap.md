@@ -26,8 +26,18 @@ attach a database, roll back.
 
 - **Design:** [`paas-design.md`](paas-design.md)
 - **Status:** deploying an existing image works, see [`apps.md`](apps.md).
-- **Needs:** health checks and rollback, domain wiring, rootless BuildKit, Let's Encrypt,
+- **Needs:** domain wiring, rootless BuildKit, Let's Encrypt,
   Postgres add-on, deploy tokens.
+
+## 🟢 Multi-service apps
+
+`ctl deploy` takes one service today. We want to support a whole Compose file,
+running as one stack on one node, so a web app with a worker and a cache behaves
+as it does locally. Placing services separately across nodes can follow.
+
+- **Status:** wanted; not designed. Comes after the phases in
+  [`paas-implementation-plan.md`](paas-implementation-plan.md). Until then,
+  `ctl stack` runs multi-service files without releases.
 
 ## 🟢 Control-plane and worker roles in one binary
 
@@ -154,6 +164,18 @@ time, so unrelated workloads aren't reachable from each other by default.
     `meshrouterd`, not just a flag.
 - **Needs:** decide scope (local-only first vs. full mesh segmentation);
   design doc once scoped.
+
+**Wanted: DMZ / server farm / database segmentation.** The usual three tiers as
+a real security boundary. Isolation above is only part of it; it also needs:
+
+- choosing nodes for a workload by label (not designed);
+- DMZ nodes that hold no cluster secrets and cannot command other nodes (the
+  worker role below). Today every member gets the whole cluster state;
+- the same for a database zone, including managed databases from the PaaS plan.
+
+Node labels alone would look like segmentation without protecting anything.
+Until then, keep the DMZ and the database outside the cluster. Revisit after the
+PaaS phases.
 
 ## 🟢 Log forwarding (live)
 

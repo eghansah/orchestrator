@@ -22,28 +22,48 @@ type deployCluster struct {
 func newDeployCluster(t *testing.T, nodes ...string) (*deployCluster, []*fakeNode) {
 	t.Helper()
 	c := appCluster(t)
+	c.ctrl.minRunning = 0
 	var fakes []*fakeNode
 	for _, id := range nodes {
 		fakes = append(fakes, c.addNode(id))
 	}
 	c.upgraded()
-	report := reportedReplicasAll{c.peer}
+	report := &fakeReports{peer: c.peer, broken: map[string]bool{}, silent: map[string]bool{}}
 	c.rec.actual = report
 	return &deployCluster{c, NewDeployer(c.ctrl, report)}, fakes
 }
 
-// reportedReplicasAll reports every running workload, replica or not.
-type reportedReplicasAll struct{ peer *internraft.Peer }
+// fakeReports reports every node, and every running workload on it. broken
+// and silent stand in for an app that fails its health check and a node that
+// says nothing.
+type fakeReports struct {
+	peer   *internraft.Peer
+	broken map[string]bool // images that fail their health check
+	silent map[string]bool // nodes
+}
 
-func (r reportedReplicasAll) AllStates() map[string]types.ActualWorkloadState {
+func (f *fakeReports) AllStates() map[string]types.ActualWorkloadState {
 	states := map[string]types.ActualWorkloadState{}
-	for _, wl := range r.peer.State().Workloads {
-		if wl.NodeID == "" || wl.Phase != types.PhaseRunning {
+	for id := range f.peer.State().Nodes {
+		if !f.silent[id] {
+			states[id] = types.ActualWorkloadState{NodeID: id, ReportedAt: time.Now()}
+		}
+	}
+	for _, wl := range f.peer.State().Workloads {
+		node, ok := states[wl.NodeID]
+		if !ok || wl.Phase != types.PhaseRunning || wl.Container == nil {
 			continue
 		}
-		node := states[wl.NodeID]
-		node.NodeID, node.ReportedAt = wl.NodeID, time.Now()
-		node.Containers = append(node.Containers, types.ActualContainer{WorkloadID: wl.ID, Name: wl.Name(), State: types.StateRunning})
+		c := types.ActualContainer{WorkloadID: wl.ID, Name: wl.Name(), State: types.StateRunning,
+			Release: wl.Container.Labels[types.LabelRelease]}
+		if wl.Container.Labels[types.LabelHealth] != "" {
+			c.Health = types.Healthy
+			image, _, _ := strings.Cut(wl.Container.Image, "@")
+			if f.broken[image] {
+				c.Health, c.HealthDetail = types.Unhealthy, "health check GET /up returned 500"
+			}
+		}
+		node.Containers = append(node.Containers, c)
 		states[wl.NodeID] = node
 	}
 	return states
@@ -116,7 +136,7 @@ func TestDeployReplicasAndChangeShape(t *testing.T) {
 			t.Fatalf("deploy %d: %d workloads, want %d", i+1, len(workloads), want)
 		}
 		for _, wl := range workloads {
-			if got := wl.Container.Labels[releaseLabel]; got != string(rune('1'+i)) {
+			if got := wl.Container.Labels[types.LabelRelease]; got != string(rune('1'+i)) {
 				t.Errorf("deploy %d: %s is at release %s", i+1, wl.ID, got)
 			}
 		}

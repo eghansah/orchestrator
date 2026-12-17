@@ -28,7 +28,8 @@ All notable changes to the Orchestrator are documented here.
 - Licensed under Apache-2.0
 
 ### Added
-- `ctl deploy` runs an app from a Compose file, with release history, `ctl app list|releases|cancel` and matching MCP tools (protocol version 3; see `apps.md`). No health check or rollback yet
+- `ctl deploy` runs an app from a Compose file, with release history, `ctl app list|releases|cancel` and matching MCP tools (see `apps.md`)
+- Health checks for apps, automatic rollback of a failed release, and `ctl rollback` (protocol version 4: deploys need every node upgraded)
 - A node pulls an image pinned by digest before replacing the old container
 - Optional read-only token, `ctl --json` with stable exit codes, `ctl run --wait`, `ctl wait` and `ctl mcp` (see `agents.md`)
 
