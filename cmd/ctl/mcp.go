@@ -160,7 +160,7 @@ func mcpTools(allowWrites bool) []mcpTool {
 	return append(tools,
 		mcpTool{
 			Name: "deploy_app", writes: true,
-			Description: "Deploy or update an app from the text of a Compose file: one service with image, environment, expose and deploy.replicas. Anything else is refused. Returns the release; follow it with wait_for_release.",
+			Description: "Deploy or update an app from the text of a Compose file: one service with image, environment, expose, deploy.replicas and x-orchestrator.health (an HTTP path). Anything else is refused. Returns the release; follow it with wait_for_release.",
 			InputSchema: object([]string{"compose"}, map[string]any{"compose": prop("string", "Compose file contents, including the top-level name. Do not put secrets in it.")}),
 			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": true},
 			call: func(ctx context.Context, c gen.ControlServiceClient, a mcpArgs) (proto.Message, error) {
@@ -169,6 +169,14 @@ func mcpTools(allowWrites bool) []mcpTool {
 					return nil, err
 				}
 				return c.Deploy(ctx, req)
+			},
+		},
+		mcpTool{
+			Name: "rollback_app", writes: true, Description: "Restore an earlier release of an app as a new release; follow it with wait_for_release.",
+			InputSchema: object([]string{"name"}, map[string]any{"name": prop("string", "app name"), "number": prop("integer", "release to restore, default the previous good one")}),
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": true},
+			call: func(ctx context.Context, c gen.ControlServiceClient, a mcpArgs) (proto.Message, error) {
+				return c.Rollback(ctx, &gen.RollbackRequest{App: a.Name, Number: a.Number})
 			},
 		},
 		mcpTool{

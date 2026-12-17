@@ -35,6 +35,7 @@ func (s *Server) CreateRelease(ctx context.Context, manifest types.AppManifest, 
 	now := time.Now()
 	r, err := s.peer.CreateRelease(manifest.Name, types.Release{
 		Manifest: manifest, Image: image, Commit: commit, CreatedAt: now, UpdatedAt: now,
+		AutoRollback: true,
 	})
 	if err != nil {
 		return types.Release{}, raftStatus(err, "record release: %v", err)
@@ -57,7 +58,7 @@ func (s *Server) ListApps(context.Context, *gen.ListAppsRequest) (*gen.ListAppsR
 	for _, app := range s.peer.State().Apps {
 		a := &gen.App{Name: app.Name, CreatedAt: app.CreatedAt.Unix(), Live: app.Live}
 		if n := len(app.Releases); n > 0 {
-			a.Latest = releaseToProto(app.Releases[n-1], app.Live)
+			a.Latest = releaseToProto(app, app.Releases[n-1])
 		}
 		resp.Apps = append(resp.Apps, a)
 	}
@@ -72,14 +73,15 @@ func (s *Server) ListReleases(_ context.Context, req *gen.ListReleasesRequest) (
 	}
 	resp := &gen.ListReleasesResponse{}
 	for _, r := range slices.Backward(app.Releases) {
-		resp.Releases = append(resp.Releases, releaseToProto(r, app.Live))
+		resp.Releases = append(resp.Releases, releaseToProto(app, r))
 	}
 	return resp, nil
 }
 
-func releaseToProto(r types.Release, live uint32) *gen.Release {
+func releaseToProto(app types.App, r types.Release) *gen.Release {
 	return &gen.Release{
 		Number: r.Number, Status: string(r.Status), Image: r.Image, Commit: r.Commit, Error: r.Error,
-		CreatedAt: r.CreatedAt.Unix(), UpdatedAt: r.UpdatedAt.Unix(), Current: r.Number == live,
+		CreatedAt: r.CreatedAt.Unix(), UpdatedAt: r.UpdatedAt.Unix(), Current: r.Number == app.Live,
+		RollbackOf: r.RollbackOf, WillRollBack: willRollBack(app, r),
 	}
 }

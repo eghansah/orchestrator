@@ -1,6 +1,7 @@
 package control
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -20,9 +21,9 @@ const (
 	// deployTimeout is how long a release has to be running before it fails.
 	deployTimeout  = 5 * time.Minute
 	deployInterval = 2 * time.Second
-
-	appLabel     = "orchestrator.app"
-	releaseLabel = "orchestrator.release"
+	// appMinRunning is how long a container without a health check must stay
+	// up to count as working.
+	appMinRunning = 30 * time.Second
 )
 
 // appWorkloadID is fixed for an app, so that a retry after a leader change
@@ -35,10 +36,13 @@ func appWorkloadID(app string) string { return "app-" + app }
 type Deployer struct {
 	ctrl   *Server
 	actual ActualStateSource
+	// upSince is when each release without a health check was first seen with
+	// every instance running. A new leader starts counting again.
+	upSince map[string]time.Time
 }
 
 func NewDeployer(ctrl *Server, actual ActualStateSource) *Deployer {
-	return &Deployer{ctrl: ctrl, actual: actual}
+	return &Deployer{ctrl: ctrl, actual: actual, upSince: map[string]time.Time{}}
 }
 
 func (d *Deployer) Run(ctx context.Context) {
@@ -64,6 +68,8 @@ func (d *Deployer) step(ctx context.Context) {
 	for _, name := range slices.Sorted(maps.Keys(apps)) {
 		if r, ok := apps[name].InFlight(); ok {
 			d.advance(ctx, name, r)
+		} else {
+			d.rollBack(name, apps[name])
 		}
 	}
 }
@@ -86,7 +92,10 @@ func appWorkload(app string, r types.Release) types.Workload {
 		RestartPolicy: types.RestartAlways,
 		// The release label changes the spec every time, so each release
 		// recreates the containers.
-		Labels: map[string]string{appLabel: app, releaseLabel: strconv.FormatUint(uint64(r.Number), 10)},
+		Labels: map[string]string{types.LabelApp: app, types.LabelRelease: strconv.FormatUint(uint64(r.Number), 10)},
+	}
+	if r.Manifest.Health != "" {
+		spec.Labels[types.LabelHealth] = r.Manifest.Health
 	}
 	for _, name := range slices.Sorted(maps.Keys(r.Manifest.Env)) {
 		spec.Env = append(spec.Env, name+"="+r.Manifest.Env[name])
@@ -113,7 +122,8 @@ func (d *Deployer) advance(ctx context.Context, app string, r types.Release) {
 	state := d.ctrl.peer.State()
 	desired := appWorkload(app, r)
 	wl, exists := state.Workloads[desired.ID]
-	if time.Now().After(r.Deadline) {
+	current := exists && wl.Container != nil && wl.Container.Labels[types.LabelRelease] == desired.Container.Labels[types.LabelRelease]
+	if time.Now().After(r.Deadline) && !(current && d.onlySilentNodesLeft(wl)) {
 		reason := fmt.Sprintf("not running after %s", deployTimeout)
 		if detail := d.problem(wl); detail != "" {
 			reason += ": " + detail
@@ -151,7 +161,7 @@ func (d *Deployer) advance(ctx context.Context, app string, r types.Release) {
 	case wl.Phase == types.PhaseRemoving:
 		// wait for the teardown
 
-	case wl.Container == nil || wl.Container.Labels[releaseLabel] != desired.Container.Labels[releaseLabel]:
+	case !current:
 		d.update(ctx, app, r, wl, desired)
 
 	default:
@@ -187,21 +197,72 @@ func (d *Deployer) update(ctx context.Context, app string, r types.Release, wl, 
 	d.ctrl.kickReconciler()
 }
 
+// members are the workloads that run wl's current release: itself, or its
+// replicas already at that release.
+func (d *Deployer) members(wl types.Workload) []types.Workload {
+	if !isReplicaParent(wl) {
+		return []types.Workload{wl}
+	}
+	var members []types.Workload
+	for _, child := range replicaChildren(d.ctrl.peer.State(), wl) {
+		if child.Container != nil && child.Container.Labels[types.LabelRelease] == wl.Container.Labels[types.LabelRelease] {
+			members = append(members, child)
+		}
+	}
+	slices.SortFunc(members, func(a, b types.Workload) int { return cmp.Compare(a.ID, b.ID) })
+	return members
+}
+
+// nodeSilent reports whether there is no recent word from a node.
+func nodeSilent(actual map[string]types.ActualWorkloadState, node string) bool {
+	st, ok := actual[node]
+	return !ok || time.Since(st.ReportedAt) > staleReportAge
+}
+
+// appUp reports whether a fresh report shows m running its own release and, if
+// it has a health check, passing it.
+func appUp(m types.Workload, actual map[string]types.ActualWorkloadState) bool {
+	if m.Phase != types.PhaseRunning || m.Container == nil || !observedHealthy(m, actual) ||
+		actual[m.NodeID].ReportedAt.Before(m.PlacedAt) {
+		return false
+	}
+	c, ok := reportedContainer(m, actual[m.NodeID])
+	if !ok || c.Release != m.Container.Labels[types.LabelRelease] {
+		return false
+	}
+	return m.Container.Labels[types.LabelHealth] == "" || c.Health == types.Healthy
+}
+
+// onlySilentNodesLeft reports whether every instance not yet up is on a node
+// that has said nothing. That is unknown rather than failed, so the release is
+// left open; it can be cancelled.
+func (d *Deployer) onlySilentNodesLeft(wl types.Workload) bool {
+	members := d.members(wl)
+	if len(members) != replicas(wl) {
+		return false
+	}
+	actual := d.actual.AllStates()
+	silent := false
+	for _, m := range members {
+		switch {
+		case m.NodeID == "":
+			return false
+		case nodeSilent(actual, m.NodeID):
+			silent = true
+		case !appUp(m, actual):
+			return false
+		}
+	}
+	return silent
+}
+
 // check decides whether the workload, already at release r, is up or has
 // failed.
 func (d *Deployer) check(app string, r types.Release, wl types.Workload) {
-	members := []types.Workload{wl}
-	replicated := isReplicaParent(wl)
-	if replicated {
-		members = members[:0]
-		for _, child := range replicaChildren(d.ctrl.peer.State(), wl) {
-			if child.Container != nil && child.Container.Labels[releaseLabel] == wl.Container.Labels[releaseLabel] {
-				members = append(members, child)
-			}
-		}
-	}
+	members := d.members(wl)
+	actual := d.actual.AllStates()
 	for _, m := range members {
-		if m.Phase == types.PhaseFailed {
+		if m.Phase == types.PhaseFailed && !(m.NodeID != "" && nodeSilent(actual, m.NodeID)) {
 			reason := d.ctrl.placeError(m.ID)
 			if reason == "" {
 				reason = fmt.Sprintf("%s failed to start on node %s; see its log", m.Name(), m.NodeID)
@@ -210,18 +271,28 @@ func (d *Deployer) check(app string, r types.Release, wl types.Workload) {
 			return
 		}
 	}
-	actual := d.actual.AllStates()
 	up := wl.Phase == types.PhaseRunning && len(members) == replicas(wl)
 	for _, m := range members {
-		up = up && m.Phase == types.PhaseRunning && observedHealthy(m, actual) &&
-			!actual[m.NodeID].ReportedAt.Before(m.PlacedAt)
+		up = up && appUp(m, actual)
 	}
+	key := app + "/" + strconv.FormatUint(uint64(r.Number), 10)
 	switch {
-	case up:
+	case !up:
+		delete(d.upSince, key)
+		if isReplicaParent(wl) {
+			// Replicas are rolled one per reconcile cycle; don't wait for the next.
+			d.ctrl.kickReconciler()
+		}
+	case r.Manifest.Health != "":
 		d.finish(app, r, types.ReleaseLive, "")
-	case replicated:
-		// Replicas are rolled one per reconcile cycle; don't wait for the next.
-		d.ctrl.kickReconciler()
+	default:
+		if d.upSince[key].IsZero() {
+			d.upSince[key] = time.Now()
+		}
+		if time.Since(d.upSince[key]) >= d.ctrl.minRunning {
+			delete(d.upSince, key)
+			d.finish(app, r, types.ReleaseLive, "")
+		}
 	}
 }
 
@@ -240,6 +311,17 @@ func (d *Deployer) problem(wl types.Workload) string {
 			return reason
 		}
 	}
+	actual := d.actual.AllStates()
+	for _, m := range d.members(wl) {
+		if c, ok := reportedContainer(m, actual[m.NodeID]); ok {
+			if c.HealthDetail != "" {
+				return c.HealthDetail
+			}
+			if c.State == types.StateExited {
+				return fmt.Sprintf("the container exited with code %d", c.ExitCode)
+			}
+		}
+	}
 	return ""
 }
 
@@ -251,35 +333,35 @@ func (s *Server) Deploy(ctx context.Context, req *gen.DeployRequest) (*gen.Relea
 		return nil, status.Error(codes.InvalidArgument, "manifest is required")
 	}
 	r, err := s.CreateRelease(ctx, types.AppManifest{
-		Name: m.Name, Image: m.Image, Port: m.Port, Replicas: int(m.Replicas), Env: m.Env,
+		Name: m.Name, Image: m.Image, Port: m.Port, Replicas: int(m.Replicas), Env: m.Env, Health: m.Health,
 	}, req.Commit)
 	if err != nil {
 		return nil, err
 	}
 	kick(s.deployKick)
-	return releaseToProto(r, s.peer.State().Apps[m.Name].Live), nil
+	return releaseToProto(s.peer.State().Apps[m.Name], r), nil
 }
 
 // findRelease returns release number of app, or with number 0 the newest.
-func (s *Server) findRelease(app string, number uint32) (types.Release, uint32, error) {
+func (s *Server) findRelease(app string, number uint32) (types.Release, types.App, error) {
 	a, ok := s.peer.State().Apps[app]
 	if !ok {
-		return types.Release{}, 0, status.Errorf(codes.NotFound, "no app %q; see the list of apps", app)
+		return types.Release{}, a, status.Errorf(codes.NotFound, "no app %q; see the list of apps", app)
 	}
 	for _, r := range slices.Backward(a.Releases) {
 		if number == 0 || r.Number == number {
-			return r, a.Live, nil
+			return r, a, nil
 		}
 	}
-	return types.Release{}, 0, status.Errorf(codes.NotFound, "app %q has no release %d", app, number)
+	return types.Release{}, a, status.Errorf(codes.NotFound, "app %q has no release %d", app, number)
 }
 
 func (s *Server) GetRelease(_ context.Context, req *gen.GetReleaseRequest) (*gen.Release, error) {
-	r, live, err := s.findRelease(req.App, req.Number)
+	r, app, err := s.findRelease(req.App, req.Number)
 	if err != nil {
 		return nil, err
 	}
-	return releaseToProto(r, live), nil
+	return releaseToProto(app, r), nil
 }
 
 // CancelRelease stops an unfinished release. It does not roll anything back.

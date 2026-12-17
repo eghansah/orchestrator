@@ -118,6 +118,8 @@ service ControlService {
   rpc Deploy(DeployRequest) returns (Release);
   rpc GetRelease(GetReleaseRequest) returns (Release);
   rpc CancelRelease(CancelReleaseRequest) returns (Release);
+  // Rollback records a new release restoring an earlier one.
+  rpc Rollback(RollbackRequest) returns (Release);
 
   // SetOpenBaoConfig stores the OpenBao connection configuration in cluster state.
   rpc SetOpenBaoConfig(SetOpenBaoConfigRequest) returns (SetOpenBaoConfigResponse);
@@ -526,6 +528,8 @@ message Release {
   int64  created_at = 6;
   int64  updated_at = 7;
   bool   current    = 8; // the release now serving
+  uint32 rollback_of    = 9;  // release this one restores; 0 for a new deploy
+  bool   will_roll_back = 10; // it failed and the live release is being restored
 }
 
 message ListReleasesResponse {
@@ -538,6 +542,7 @@ message AppManifest {
   uint32 port     = 3;
   uint32 replicas = 4;
   map<string, string> env = 5;
+  string health = 6; // HTTP path the node probes before the release is live
 }
 
 message DeployRequest {
@@ -552,4 +557,9 @@ message GetReleaseRequest {
 
 message CancelReleaseRequest {
   string app = 1;
+}
+
+message RollbackRequest {
+  string app    = 1;
+  uint32 number = 2; // release to restore; 0 = pick the previous good one
 }

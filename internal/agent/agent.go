@@ -60,6 +60,7 @@ type Agent struct {
 	// revisions is the newest revision acted on per workload, including
 	// removed ones, so that a late call cannot bring one back. Guarded by mu.
 	revisions map[string]uint64
+	health    map[string]*healthRecord // by container ID; guarded by mu
 
 	meshStatus func() *meshd.Status // nil when the mesh is disabled
 
@@ -126,6 +127,8 @@ func (a *Agent) poll(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("list containers: %w", err)
 	}
+
+	a.checkHealth(ctx, containers)
 
 	if a.logSync != nil {
 		a.logSync(containers)

@@ -56,6 +56,7 @@ const (
 	ControlService_Deploy_FullMethodName                 = "/orchestrator.ControlService/Deploy"
 	ControlService_GetRelease_FullMethodName             = "/orchestrator.ControlService/GetRelease"
 	ControlService_CancelRelease_FullMethodName          = "/orchestrator.ControlService/CancelRelease"
+	ControlService_Rollback_FullMethodName               = "/orchestrator.ControlService/Rollback"
 	ControlService_SetOpenBaoConfig_FullMethodName       = "/orchestrator.ControlService/SetOpenBaoConfig"
 	ControlService_GetOpenBaoStatus_FullMethodName       = "/orchestrator.ControlService/GetOpenBaoStatus"
 	ControlService_GetBaoSealStatus_FullMethodName       = "/orchestrator.ControlService/GetBaoSealStatus"
@@ -147,6 +148,8 @@ type ControlServiceClient interface {
 	Deploy(ctx context.Context, in *DeployRequest, opts ...grpc.CallOption) (*Release, error)
 	GetRelease(ctx context.Context, in *GetReleaseRequest, opts ...grpc.CallOption) (*Release, error)
 	CancelRelease(ctx context.Context, in *CancelReleaseRequest, opts ...grpc.CallOption) (*Release, error)
+	// Rollback records a new release restoring an earlier one.
+	Rollback(ctx context.Context, in *RollbackRequest, opts ...grpc.CallOption) (*Release, error)
 	// SetOpenBaoConfig stores the OpenBao connection configuration in cluster state.
 	SetOpenBaoConfig(ctx context.Context, in *SetOpenBaoConfigRequest, opts ...grpc.CallOption) (*SetOpenBaoConfigResponse, error)
 	// GetOpenBaoStatus returns the current configuration and a live connection health check.
@@ -544,6 +547,16 @@ func (c *controlServiceClient) CancelRelease(ctx context.Context, in *CancelRele
 	return out, nil
 }
 
+func (c *controlServiceClient) Rollback(ctx context.Context, in *RollbackRequest, opts ...grpc.CallOption) (*Release, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Release)
+	err := c.cc.Invoke(ctx, ControlService_Rollback_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *controlServiceClient) SetOpenBaoConfig(ctx context.Context, in *SetOpenBaoConfigRequest, opts ...grpc.CallOption) (*SetOpenBaoConfigResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SetOpenBaoConfigResponse)
@@ -678,6 +691,8 @@ type ControlServiceServer interface {
 	Deploy(context.Context, *DeployRequest) (*Release, error)
 	GetRelease(context.Context, *GetReleaseRequest) (*Release, error)
 	CancelRelease(context.Context, *CancelReleaseRequest) (*Release, error)
+	// Rollback records a new release restoring an earlier one.
+	Rollback(context.Context, *RollbackRequest) (*Release, error)
 	// SetOpenBaoConfig stores the OpenBao connection configuration in cluster state.
 	SetOpenBaoConfig(context.Context, *SetOpenBaoConfigRequest) (*SetOpenBaoConfigResponse, error)
 	// GetOpenBaoStatus returns the current configuration and a live connection health check.
@@ -815,6 +830,9 @@ func (UnimplementedControlServiceServer) GetRelease(context.Context, *GetRelease
 }
 func (UnimplementedControlServiceServer) CancelRelease(context.Context, *CancelReleaseRequest) (*Release, error) {
 	return nil, status.Error(codes.Unimplemented, "method CancelRelease not implemented")
+}
+func (UnimplementedControlServiceServer) Rollback(context.Context, *RollbackRequest) (*Release, error) {
+	return nil, status.Error(codes.Unimplemented, "method Rollback not implemented")
 }
 func (UnimplementedControlServiceServer) SetOpenBaoConfig(context.Context, *SetOpenBaoConfigRequest) (*SetOpenBaoConfigResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SetOpenBaoConfig not implemented")
@@ -1518,6 +1536,24 @@ func _ControlService_CancelRelease_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ControlService_Rollback_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RollbackRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).Rollback(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_Rollback_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).Rollback(ctx, req.(*RollbackRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ControlService_SetOpenBaoConfig_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(SetOpenBaoConfigRequest)
 	if err := dec(in); err != nil {
@@ -1762,6 +1798,10 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CancelRelease",
 			Handler:    _ControlService_CancelRelease_Handler,
+		},
+		{
+			MethodName: "Rollback",
+			Handler:    _ControlService_Rollback_Handler,
 		},
 		{
 			MethodName: "SetOpenBaoConfig",

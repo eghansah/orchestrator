@@ -327,6 +327,9 @@ message ActualContainer {
   // empty when unknown, including reports from older nodes.
   string state     = 10;
   int32  exit_code = 11; // meaningful when state is "exited"
+  string release = 12;       // app release the container runs; "" otherwise
+  string health = 13;        // "healthy", "unhealthy" or "" (unknown or unchecked)
+  string health_detail = 14; // the last failed health check
 }
 
 message ActualStack {
