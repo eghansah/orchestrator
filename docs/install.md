@@ -23,6 +23,20 @@ again when upgrading. To read the script before running it, download it first.
 To publish a release for it, attach the `make release` tarballs and
 `checksums.sha256` to the GitHub release.
 
+## What the installer asks
+
+Run in a terminal, `install.sh` asks for anything not given as an option:
+
+| Question | Option | Notes |
+|---|---|---|
+| Data directory, node ID | `--data-dir`, `--node-id` | |
+| Cluster role | `--bootstrap`, `--join` | Joining also asks for the join token and admin token |
+| This node's IP | `--data-addr` | A list, shown when the machine has several addresses |
+| Where apps are served | `--ingressd-http`, `--ingressd-https` | `127.0.0.1` (behind your own proxy), every interface, or one address |
+| Mesh overlay | `--mesh` | Needed for replicas to be served across nodes |
+| Web console over HTTPS | `--web-tls` | |
+| OpenBao | `--skip-openbao` | First node only |
+
 ## Installer zip (new box, with OpenBao)
 
 Build on a machine with internet access (amd64 only):
@@ -89,6 +103,8 @@ cd orchestrator-offline-<version>-linux-<arch>
 | `--join HOST:PORT` | Join an existing cluster through this node's gRPC address |
 | `--join-token TOKEN` | Cluster join secret |
 | `--node-id`, `--grpc-addr`, `--raft-addr`, `--web-addr`, `--ingress-addr`, `--ingress-tls-addr`, `--dns-addr`, `--data-dir`, `--admin-token`, `--namespace` | Map 1:1 to the orchestrator flags in [production.md's flag reference](production.md#flag-reference) — see there for full semantics |
+| `--data-addr IP` | This node's IP, for traffic between nodes |
+| `--ingressd-http ADDR`, `--ingressd-https ADDR` | Where apps are served (default `127.0.0.1:8080` and `:8443`) |
 | `--nerdctl PATH` | Use this nerdctl binary instead of the vendored/auto-detected one |
 | `--dry-run` | Print what would happen without doing it |
 | `--skip-runtime-setup` | Don't touch the container runtime; assume nerdctl already works |

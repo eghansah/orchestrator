@@ -2,6 +2,9 @@
 
 This guide walks through deploying a production orchestrator cluster on Linux servers. The example uses three nodes — adjust for your topology.
 
+> On x86_64 servers with systemd, [the installer](install.md) does all of this for
+> you. Follow this guide to set nodes up by hand.
+>
 > For a full flag reference, security details, and operations playbook see [production.md](production.md).
 
 ---

@@ -199,8 +199,8 @@ journalctl --user -u orchestrator -f
 | Flag | Default | Description |
 |---|---|---|
 | `--node-id` | hostname | Unique identifier for this node |
-| `--grpc-addr` | `127.0.0.1:7946` | gRPC listen address (set to `0.0.0.0:7946` to accept cluster traffic) |
-| `--raft-addr` | `127.0.0.1:7947` | Raft TCP transport address (must be reachable by all nodes) |
+| `--grpc-addr` | `127.0.0.1:7946` | gRPC listen address (set to `0.0.0.0:7946` to accept cluster traffic). Other nodes are told this address; for `0.0.0.0`, the `--data-addr` IP with the same port |
+| `--raft-addr` | `127.0.0.1:7947` | Raft TCP listen address, advertised like `--grpc-addr`. The first node's is recorded when the cluster is created |
 | `--data-dir` | `~/.local/share/orchestrator` | Persistent storage: Raft log, BoltDB, snapshots, TLS cert |
 | `--bootstrap` | false | Bootstrap a brand-new cluster (use exactly once on the first node) |
 | `--join` | — | gRPC address of an existing node to join through |
@@ -209,7 +209,7 @@ journalctl --user -u orchestrator -f
 | `--ingress-addr` | `:8080` | HTTP ingress proxy listen address; empty to disable |
 | `--dns-addr` | disabled | DNS listen address for `svc.local` zone, e.g. `:5353` |
 | `--web-addr` | `127.0.0.1:7948` | Web console listen address; use `0.0.0.0:7948` with `--web-tls` for remote access; empty to disable |
-| `--data-addr` | auto-detected | Routable IP used as the ingress/service backend address |
+| `--data-addr` | auto-detected (first IPv4) | This node's IP: the ingress/service backend address, and what other nodes connect to when the node listens on `0.0.0.0`. Set it on a machine with several networks |
 | `--nerdctl` | `nerdctl` | Path to the nerdctl binary |
 | `--namespace` | `orchestrator` | nerdctl namespace for managed containers |
 | `--loki-url` | disabled | Forward this node's container logs to Loki, e.g. `http://loki:3100` |

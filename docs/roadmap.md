@@ -16,8 +16,8 @@ small init binary, so values no longer pass through the leader.
 
 - **Design:** [`workload-secrets-design.md`](workload-secrets-design.md)
 - **Status:** built for containers and compose stacks (`ctl`, web console,
-  installer, export/import); not yet in a release. Remaining: retire
-  `--secret ENV=name`. Later items are in the design doc.
+  installer, export/import); released in v0.2.0. Remaining: env delivery and
+  retiring `--secret ENV=name`. Later items are in the design doc.
 
 ## 🟢 PaaS-style app deployment
 
@@ -26,7 +26,7 @@ attach a database, roll back.
 
 - **Design:** [`paas-design.md`](paas-design.md)
 - **Status:** deploying an existing image works, see [`apps.md`](apps.md).
-- **Needs:** domain wiring, rootless BuildKit, Let's Encrypt,
+- **Needs:** rootless BuildKit, Let's Encrypt,
   Postgres add-on, deploy tokens.
 
 ## 🟢 Multi-service apps
