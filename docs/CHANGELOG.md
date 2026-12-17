@@ -21,6 +21,9 @@ All notable changes to the Orchestrator are documented here.
 - Removed nodes have their certificates revoked (`ctl nodes rm`)
 - Licensed under Apache-2.0
 
+### Added
+- Optional read-only token, `ctl --json` with stable exit codes, `ctl run --wait`, `ctl wait` and `ctl mcp` (see `agents.md`)
+
 ---
 
 ## v0.6.0 — Mesh networking, replicas, system services

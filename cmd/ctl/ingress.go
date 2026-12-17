@@ -12,7 +12,7 @@ import (
 func ingressCmd(server string, args []string) {
 	if len(args) == 0 {
 		fmt.Fprintln(os.Stderr, "Usage: ctl ingress <list|create|delete> [flags]")
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
@@ -24,7 +24,7 @@ func ingressCmd(server string, args []string) {
 		ingressDeleteCmd(server, rest)
 	default:
 		fmt.Fprintf(os.Stderr, "ctl ingress: unknown subcommand %q\n", sub)
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 }
 
@@ -40,6 +40,9 @@ func ingressListCmd(server string, args []string) {
 	resp, err := client.ListIngress(c, &gen.ListIngressRequest{})
 	if err != nil {
 		die("list ingress: %v", err)
+	}
+	if emit(resp) {
+		return
 	}
 
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
@@ -85,12 +88,12 @@ func ingressCreateCmd(server string, args []string) {
 	if *fqdn == "" {
 		fmt.Fprintln(os.Stderr, "error: --fqdn is required")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 	if *port == 0 {
 		fmt.Fprintln(os.Stderr, "error: --port is required")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 	if *responseTimeout > 86400 {
 		die("--response-timeout must be at most 86400 seconds")
@@ -114,9 +117,9 @@ func ingressCreateCmd(server string, args []string) {
 		die("create ingress: %v", err)
 	}
 	if !resp.Accepted {
-		die("rejected: %s", resp.Reason)
+		fail(exitRejected, "rejected: %s", resp.Reason)
 	}
-	fmt.Printf("created web service %s (system port %d)\n", resp.RuleId, resp.SystemPort)
+	report(resp, "created web service %s (system port %d)\n", resp.RuleId, resp.SystemPort)
 }
 
 func ingressDeleteCmd(server string, args []string) {
@@ -129,7 +132,7 @@ func ingressDeleteCmd(server string, args []string) {
 	if fs.NArg() == 0 {
 		fmt.Fprintln(os.Stderr, "error: at least one RULE_ID is required")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 
 	conn, client := dial(server)
@@ -143,8 +146,8 @@ func ingressDeleteCmd(server string, args []string) {
 			die("delete ingress %s: %v", id, err)
 		}
 		if !resp.Accepted {
-			die("rejected: %s", resp.Reason)
+			fail(exitRejected, "rejected: %s", resp.Reason)
 		}
-		fmt.Printf("deleted %s\n", id)
+		report(resp, "deleted %s\n", id)
 	}
 }

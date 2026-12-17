@@ -482,7 +482,7 @@ func main() {
 			"listen-port", cfg.meshListenPort, "backend", cfg.meshBackend)
 	}
 
-	grpcSrv := newGRPCServer(tlsCert, isPinned, cfg.adminToken, ns, ctrl)
+	grpcSrv := newGRPCServer(tlsCert, isPinned, cfg.adminToken, ns, ctrl, loadReadOnlyToken(cfg.dataDir, cfg.adminToken))
 
 	lis, err := net.Listen("tcp", cfg.grpcAddr)
 	dieOnErr(err, "listen "+cfg.grpcAddr)
@@ -591,16 +591,16 @@ func pinnedInState(peer *internraft.Peer) func(certDER []byte) bool {
 // verify) client certificates, plus unary and stream interceptors that require
 // a pinned certificate for NodeService (except Heartbeat) and the admin bearer
 // token for ControlService.
-func newGRPCServer(cert tls.Certificate, isPinned func([]byte) bool, adminToken string, node gen.NodeServiceServer, ctrl gen.ControlServiceServer) *grpc.Server {
+func newGRPCServer(cert tls.Certificate, isPinned func([]byte) bool, adminToken string, node gen.NodeServiceServer, ctrl gen.ControlServiceServer, readOnly ...string) *grpc.Server {
 	srv := grpc.NewServer(
 		grpc.Creds(credentials.NewTLS(tlsutil.ServerTLSConfig(cert))),
 		grpc.ChainUnaryInterceptor(
 			tlsutil.NodeAuthInterceptor(isPinned),
-			tlsutil.ControlAuthInterceptor(adminToken),
+			tlsutil.ControlAuthInterceptor(adminToken, readOnly...),
 		),
 		grpc.ChainStreamInterceptor(
 			tlsutil.NodeAuthStreamInterceptor(isPinned),
-			tlsutil.ControlAuthStreamInterceptor(adminToken),
+			tlsutil.ControlAuthStreamInterceptor(adminToken, readOnly...),
 		),
 	)
 	gen.RegisterNodeServiceServer(srv, node)
@@ -1207,6 +1207,27 @@ func resolveJoinToken(dataDir, flagToken string, bootstrap bool) string {
 	// Bootstrap with no token: generate, persist, and print.
 	token := generateToken()
 	announceSecret("Join token", tokenFile, token)
+	return token
+}
+
+// loadReadOnlyToken returns the token in <data-dir>/readonly-token, or "" when
+// there is none. It is opt-in and never generated. Every node needs the same
+// file, because any of them can be asked.
+func loadReadOnlyToken(dataDir, adminToken string) string {
+	path := filepath.Join(dataDir, "readonly-token")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			slog.Warn("could not read the read-only token; it is disabled", "path", path, "err", err)
+		}
+		return ""
+	}
+	token := strings.TrimSpace(string(raw))
+	if len(token) < 32 || token == adminToken {
+		slog.Warn("read-only token ignored: it must be at least 32 characters and differ from the admin token", "path", path)
+		return ""
+	}
+	slog.Info("read-only token enabled", "path", path)
 	return token
 }
 

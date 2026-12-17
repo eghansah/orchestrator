@@ -59,6 +59,9 @@ func main() {
 		case (args[0] == "--data-dir" || args[0] == "-data-dir") && len(args) >= 2:
 			dataDir = args[1]
 			args = args[2:]
+		case args[0] == "--json":
+			jsonOutput = true
+			args = args[1:]
 		case args[0] == "--insecure-skip-verify" || args[0] == "-insecure-skip-verify":
 			insecureSkipVerify = true
 			args = args[1:]
@@ -77,6 +80,7 @@ doneFlags:
 	}
 
 	cmd, rest := args[0], args[1:]
+	rest = stripJSONFlag(cmd, rest)
 	switch cmd {
 	case "run":
 		runContainerCmd(server, rest)
@@ -88,6 +92,10 @@ doneFlags:
 		nodesCmd(server, rest)
 	case "rm":
 		rmCmd(server, rest)
+	case "wait":
+		waitCmd(server, rest)
+	case "mcp":
+		mcpCmd(server, rest)
 	case "drain":
 		drainCmd(server, rest)
 	case "status":
@@ -121,7 +129,7 @@ doneFlags:
 	default:
 		fmt.Fprintf(os.Stderr, "ctl: unknown command %q\n\n", cmd)
 		printUsage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 }
 
@@ -139,6 +147,8 @@ Commands:
   rm      Remove workloads by ID
   drain   Mark a node as draining
   status  Show full cluster state
+  wait    Wait for a workload to be running
+  mcp     Serve the cluster to an AI agent over MCP (stdio)
   ingress Manage ingress routing rules
   service Manage named service endpoints (DNS + TCP proxy)
   secret  Manage cluster secrets
@@ -159,6 +169,10 @@ Flags:
   --data-dir DIR       local node data dir, for verifying localhost (default: ~/.local/share/orchestrator)
   --insecure-skip-verify  do not verify the server (the admin token goes to whoever answers)
   --version            print the ctl version and exit
+  --json               print results and errors as JSON
+
+Exit codes: 1 error, 2 usage, 3 auth, 4 not found, 5 rejected,
+6 retry later, 7 workload failed, 8 still not running at --timeout.
 
 Run 'ctl COMMAND --help' for per-command flags.
 `)
@@ -204,11 +218,6 @@ func resolveToken() string {
 // reqCtx returns a context with a 10-second deadline, suitable for a single RPC.
 func reqCtx() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), dialTimeout)
-}
-
-func die(format string, args ...any) {
-	fmt.Fprintf(os.Stderr, "error: "+format+"\n", args...)
-	os.Exit(1)
 }
 
 // ── Shared formatters ─────────────────────────────────────────────────────────

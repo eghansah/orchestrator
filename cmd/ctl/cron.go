@@ -16,7 +16,7 @@ import (
 func cronCmd(server string, args []string) {
 	if len(args) == 0 {
 		fmt.Fprintln(os.Stderr, "Usage: ctl cron <create|list|delete|pause|resume|run-now|status> [flags]")
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
@@ -36,7 +36,7 @@ func cronCmd(server string, args []string) {
 		cronStatusCmd(server, rest)
 	default:
 		fmt.Fprintf(os.Stderr, "ctl cron: unknown subcommand %q\n", sub)
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 }
 
@@ -59,17 +59,17 @@ func cronCreateCmd(server string, args []string) {
 	if *name == "" {
 		fmt.Fprintln(os.Stderr, "error: --name is required")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 	if *schedule == "" {
 		fmt.Fprintln(os.Stderr, "error: --schedule is required")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 	if fs.NArg() == 0 {
 		fmt.Fprintln(os.Stderr, "error: IMAGE is required")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 	image := fs.Arg(0)
 
@@ -130,9 +130,9 @@ func cronCreateCmd(server string, args []string) {
 		die("create cron job: %v", err)
 	}
 	if !resp.Accepted {
-		die("rejected: %s", resp.Reason)
+		fail(exitRejected, "rejected: %s", resp.Reason)
 	}
-	fmt.Printf("created cron job %s (%s)\n", *name, resp.JobId)
+	report(resp, "created cron job %s (%s)\n", *name, resp.JobId)
 }
 
 func cronListCmd(server string, args []string) {
@@ -147,6 +147,9 @@ func cronListCmd(server string, args []string) {
 	resp, err := client.ListCronJobs(c, &gen.ListCronJobsRequest{})
 	if err != nil {
 		die("list cron jobs: %v", err)
+	}
+	if emit(resp) {
+		return
 	}
 
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
@@ -169,7 +172,7 @@ func cronDeleteCmd(server string, args []string) {
 	if fs.NArg() == 0 {
 		fmt.Fprintln(os.Stderr, "error: at least one JOB_ID is required")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 
 	conn, client := dial(server)
@@ -183,9 +186,9 @@ func cronDeleteCmd(server string, args []string) {
 			die("delete cron job %s: %v", id, err)
 		}
 		if !resp.Accepted {
-			die("rejected: %s", resp.Reason)
+			fail(exitRejected, "rejected: %s", resp.Reason)
 		}
-		fmt.Printf("deleted %s\n", id)
+		report(resp, "deleted %s\n", id)
 	}
 }
 
@@ -207,7 +210,7 @@ func cronSetPaused(server string, args []string, usageName string, paused bool) 
 	if fs.NArg() != 1 {
 		fmt.Fprintln(os.Stderr, "error: exactly one JOB_ID is required")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 	id := fs.Arg(0)
 
@@ -221,12 +224,12 @@ func cronSetPaused(server string, args []string, usageName string, paused bool) 
 		die("set cron job paused: %v", err)
 	}
 	if !resp.Accepted {
-		die("rejected: %s", resp.Reason)
+		fail(exitRejected, "rejected: %s", resp.Reason)
 	}
 	if paused {
-		fmt.Printf("paused %s\n", id)
+		report(resp, "paused %s\n", id)
 	} else {
-		fmt.Printf("resumed %s\n", id)
+		report(resp, "resumed %s\n", id)
 	}
 }
 
@@ -240,7 +243,7 @@ func cronRunNowCmd(server string, args []string) {
 	if fs.NArg() != 1 {
 		fmt.Fprintln(os.Stderr, "error: exactly one JOB_ID is required")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 	id := fs.Arg(0)
 
@@ -254,9 +257,9 @@ func cronRunNowCmd(server string, args []string) {
 		die("run cron job now: %v", err)
 	}
 	if !resp.Accepted {
-		die("rejected: %s", resp.Reason)
+		fail(exitRejected, "rejected: %s", resp.Reason)
 	}
-	fmt.Println(resp.FiringId)
+	report(resp, "%s\n", resp.FiringId)
 }
 
 func cronStatusCmd(server string, args []string) {
@@ -269,7 +272,7 @@ func cronStatusCmd(server string, args []string) {
 	if fs.NArg() != 1 {
 		fmt.Fprintln(os.Stderr, "error: exactly one JOB_ID is required")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 	id := fs.Arg(0)
 
@@ -281,6 +284,9 @@ func cronStatusCmd(server string, args []string) {
 	resp, err := client.ListCronFirings(c, &gen.ListCronFiringsRequest{JobId: id})
 	if err != nil {
 		die("list cron firings: %v", err)
+	}
+	if emit(resp) {
+		return
 	}
 
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)

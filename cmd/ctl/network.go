@@ -13,7 +13,7 @@ import (
 func networkCmd(server string, args []string) {
 	if len(args) == 0 {
 		fmt.Fprintln(os.Stderr, "Usage: ctl network troubleshoot [flags]")
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
@@ -21,7 +21,7 @@ func networkCmd(server string, args []string) {
 		networkTroubleshootCmd(server, rest)
 	default:
 		fmt.Fprintf(os.Stderr, "ctl network: unknown subcommand %q\n\nUsage: ctl network troubleshoot [flags]\n", sub)
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 }
 
@@ -49,6 +49,9 @@ func networkTroubleshootCmd(server string, args []string) {
 		die("network troubleshoot: %v", err)
 	}
 
+	if emit(resp) {
+		return
+	}
 	fmt.Print(resp.ReportText)
 	if resp.LogPath != "" {
 		fmt.Printf("\nReport also saved on the node at: %s\n", resp.LogPath)

@@ -12,7 +12,7 @@ import (
 func configCmd(server string, args []string) {
 	if len(args) == 0 {
 		fmt.Fprintln(os.Stderr, "Usage: ctl config <list|create|update|delete|get> [flags]")
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
@@ -28,7 +28,7 @@ func configCmd(server string, args []string) {
 		configGetCmd(server, rest)
 	default:
 		fmt.Fprintf(os.Stderr, "ctl config: unknown subcommand %q\n", sub)
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 }
 
@@ -44,6 +44,9 @@ func configListCmd(server string, args []string) {
 	resp, err := client.ListConfigValues(c, &gen.ListConfigValuesRequest{})
 	if err != nil {
 		die("list config values: %v", err)
+	}
+	if emit(resp) {
+		return
 	}
 
 	sortByName(resp.ConfigValues, func(cv *gen.ConfigValue) string { return cv.Name })
@@ -69,7 +72,7 @@ func configCreateCmd(server string, args []string) {
 	if *name == "" {
 		fmt.Fprintln(os.Stderr, "error: --name is required")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 
 	val := *value
@@ -83,7 +86,7 @@ func configCreateCmd(server string, args []string) {
 	if val == "" {
 		fmt.Fprintln(os.Stderr, "error: --value or --value-file is required")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 
 	conn, client := dial(server)
@@ -96,9 +99,9 @@ func configCreateCmd(server string, args []string) {
 		die("create config value: %v", err)
 	}
 	if !resp.Accepted {
-		die("rejected: %s", resp.Reason)
+		fail(exitRejected, "rejected: %s", resp.Reason)
 	}
-	fmt.Printf("created config value %s (%s)\n", *name, resp.ConfigId)
+	report(resp, "created config value %s (%s)\n", *name, resp.ConfigId)
 }
 
 func configUpdateCmd(server string, args []string) {
@@ -117,7 +120,7 @@ func configUpdateCmd(server string, args []string) {
 	if len(args) == 0 {
 		fmt.Fprintln(os.Stderr, "error: exactly one NAME is required")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 	name := args[0]
 	_ = fs.Parse(args[1:])
@@ -125,7 +128,7 @@ func configUpdateCmd(server string, args []string) {
 	if fs.NArg() != 0 {
 		fmt.Fprintln(os.Stderr, "error: unexpected extra arguments")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 
 	val := *value
@@ -139,7 +142,7 @@ func configUpdateCmd(server string, args []string) {
 	if val == "" {
 		fmt.Fprintln(os.Stderr, "error: --value or --value-file is required")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 
 	conn, client := dial(server)
@@ -152,9 +155,9 @@ func configUpdateCmd(server string, args []string) {
 		die("update config value: %v", err)
 	}
 	if !resp.Accepted {
-		die("rejected: %s", resp.Reason)
+		fail(exitRejected, "rejected: %s", resp.Reason)
 	}
-	fmt.Printf("updated config value %s\n", name)
+	report(resp, "updated config value %s\n", name)
 }
 
 func configDeleteCmd(server string, args []string) {
@@ -167,7 +170,7 @@ func configDeleteCmd(server string, args []string) {
 	if fs.NArg() == 0 {
 		fmt.Fprintln(os.Stderr, "error: at least one CONFIG_ID is required")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 
 	conn, client := dial(server)
@@ -181,9 +184,9 @@ func configDeleteCmd(server string, args []string) {
 			die("delete config value %s: %v", id, err)
 		}
 		if !resp.Accepted {
-			die("rejected: %s", resp.Reason)
+			fail(exitRejected, "rejected: %s", resp.Reason)
 		}
-		fmt.Printf("deleted %s\n", id)
+		report(resp, "deleted %s\n", id)
 	}
 }
 
@@ -197,7 +200,7 @@ func configGetCmd(server string, args []string) {
 	if fs.NArg() != 1 {
 		fmt.Fprintln(os.Stderr, "error: exactly one NAME is required")
 		fs.Usage()
-		os.Exit(1)
+		os.Exit(exitUsage)
 	}
 	name := fs.Arg(0)
 
@@ -212,9 +215,9 @@ func configGetCmd(server string, args []string) {
 	}
 	for _, cv := range resp.ConfigValues {
 		if cv.Name == name {
-			fmt.Println(cv.Value)
+			report(cv, "%s\n", cv.Value)
 			return
 		}
 	}
-	die("config value %q not found", name)
+	fail(exitNotFound, "config value %q not found", name)
 }

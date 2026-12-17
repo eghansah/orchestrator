@@ -18,6 +18,9 @@ func statusCmd(server string, _ []string) {
 	if err != nil {
 		die("get cluster state: %v", err)
 	}
+	if emit(resp) {
+		return
+	}
 
 	fmt.Printf("Leader: %s\n\n", fmtOrDash(resp.LeaderId))
 
