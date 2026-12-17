@@ -4,6 +4,14 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## Unreleased
+
+- Nodes listening on `0.0.0.0` now tell others to reach them at their IP, so joining needs no `--grpc-addr` or `--raft-addr`. Clusters created earlier keep the addresses they recorded.
+- Fixed: joining with the installer now asks for the admin token, which the printed join command left out. `get.sh` no longer chooses "first node" before the installer can ask.
+- The installer lists the machine's addresses to choose from, for cluster traffic and for where apps are served, and keeps the latter on a re-run.
+
+---
+
 ## v0.2.0 — Apps, workload secrets and security hardening (2026-12-17)
 
 ### Install

@@ -100,8 +100,10 @@ main() {
 		home="$HOME"
 	fi
 
-	# A first install with no cluster to join starts one.
-	if ! installed_for "$home" && [[ " $* " != *" --join "* && " $* " != *" --bootstrap "* ]]; then
+	# With no terminal to ask at, a first install with no cluster to join starts
+	# one.
+	if ! { (: </dev/tty) 2>/dev/null; } && ! installed_for "$home" &&
+		[[ " $* " != *" --join "* && " $* " != *" --bootstrap "* ]]; then
 		args=(--bootstrap "${args[@]}")
 	fi
 

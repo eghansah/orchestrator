@@ -26,10 +26,13 @@ const applyTimeout = 5 * time.Second
 
 // Config holds the parameters needed to start a Raft peer.
 type Config struct {
-	NodeID    string
-	BindAddr  string // host:port for the Raft transport (must be ≥1024 in usermode)
-	DataDir   string // persistent storage: raft.db, snapshots/, trusted-peers.json
-	Bootstrap bool   // set true only for the very first node in a new cluster
+	NodeID   string
+	BindAddr string // host:port for the Raft transport (must be ≥1024 in usermode)
+	// AdvertiseAddr is what other nodes are told to connect to, when BindAddr
+	// is not that (such as 0.0.0.0). Empty means BindAddr.
+	AdvertiseAddr string
+	DataDir       string // persistent storage: raft.db, snapshots/, trusted-peers.json
+	Bootstrap     bool   // set true only for the very first node in a new cluster
 	// TLSCert is this node's identity on the Raft transport, which runs over
 	// mutual TLS (see tlsStreamLayer). Required by NewPeer.
 	TLSCert *tls.Certificate
@@ -72,9 +75,12 @@ func NewPeer(cfg Config) (*Peer, error) {
 	if cfg.TLSCert == nil {
 		return nil, errors.New("raft transport requires a TLS certificate")
 	}
-	addr, err := net.ResolveTCPAddr("tcp", cfg.BindAddr)
+	if cfg.AdvertiseAddr == "" {
+		cfg.AdvertiseAddr = cfg.BindAddr
+	}
+	addr, err := net.ResolveTCPAddr("tcp", cfg.AdvertiseAddr)
 	if err != nil {
-		return nil, fmt.Errorf("resolve bind addr: %w", err)
+		return nil, fmt.Errorf("resolve advertise addr: %w", err)
 	}
 	trust, err := openTrustStore(cfg.DataDir)
 	if err != nil {
@@ -184,10 +190,13 @@ func startPeer(cfg Config, rc *raft.Config, f *fsm, logs raft.LogStore, stable r
 		return nil, fmt.Errorf("create raft: %w", err)
 	}
 
+	if cfg.AdvertiseAddr == "" {
+		cfg.AdvertiseAddr = cfg.BindAddr
+	}
 	if cfg.Bootstrap {
 		configuration := raft.Configuration{
 			Servers: []raft.Server{
-				{ID: raft.ServerID(cfg.NodeID), Address: raft.ServerAddress(cfg.BindAddr)},
+				{ID: raft.ServerID(cfg.NodeID), Address: raft.ServerAddress(cfg.AdvertiseAddr)},
 			},
 		}
 		// ErrCantBootstrap means this node already has state: a normal restart.

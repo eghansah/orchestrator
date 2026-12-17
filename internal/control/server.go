@@ -32,6 +32,7 @@ import (
 // RunNetworkTroubleshoot is the one exception — it's node-local diagnostics,
 // not a Raft mutation, and always runs on whichever node receives it.
 type Server struct {
+	selfDial string // see DialSelfAt
 	gen.UnimplementedControlServiceServer
 	peer         *internraft.Peer
 	nodeID       string
@@ -97,6 +98,10 @@ func New(peer *internraft.Peer, nodeID, grpcAddr string, ownCert tls.Certificate
 		agent: ag, dataDir: dataDir, nettestImage: nettestImage,
 	}
 }
+
+// DialSelfAt sets where the leader reaches its own node service, for a node
+// listening on every interface.
+func (s *Server) DialSelfAt(addr string) { s.selfDial = addr }
 
 // baoClient returns a baoclient.Client configured from the current Raft state,
 // or an error when OpenBao has not been configured yet. Only the current
@@ -682,6 +687,10 @@ func (s *Server) pickNodeExcluding(excluded map[string]bool) (nodeID, addr strin
 
 func (s *Server) dialNode(addr string, serverCertDER []byte) (*grpc.ClientConn, error) {
 	tlsCfg := tlsutil.ClientTLSConfig(s.ownCert, serverCertDER)
+	// Our own address may be on an interface that is down or has changed.
+	if s.selfDial != "" && addr == s.peer.State().Nodes[s.nodeID].Address {
+		addr = s.selfDial
+	}
 	return grpc.NewClient(addr, grpc.WithTransportCredentials(credentials.NewTLS(tlsCfg)))
 }
 
