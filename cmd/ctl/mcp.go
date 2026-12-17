@@ -94,6 +94,17 @@ func mcpTools(allowWrites bool) []mcpTool {
 		read("cluster_status", "Leader, nodes and every workload with its phase.", func(ctx context.Context, c gen.ControlServiceClient) (proto.Message, error) {
 			return c.GetClusterState(ctx, &gen.GetClusterStateRequest{})
 		}),
+		read("list_apps", "Apps, which release of each is serving, and the status of the latest.", func(ctx context.Context, c gen.ControlServiceClient) (proto.Message, error) {
+			return c.ListApps(ctx, &gen.ListAppsRequest{})
+		}),
+		{
+			Name: "list_releases", Description: "Release history of one app, newest first.",
+			InputSchema: object([]string{"name"}, map[string]any{"name": prop("string", "app name")}),
+			Annotations: map[string]any{"readOnlyHint": true},
+			call: func(ctx context.Context, c gen.ControlServiceClient, a mcpArgs) (proto.Message, error) {
+				return c.ListReleases(ctx, &gen.ListReleasesRequest{App: a.Name})
+			},
+		},
 		read("list_services", "Named TCP services and their system ports.", func(ctx context.Context, c gen.ControlServiceClient) (proto.Message, error) {
 			return c.ListService(ctx, &gen.ListServiceRequest{})
 		}),

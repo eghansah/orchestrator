@@ -28,6 +28,7 @@ All notable changes to the Orchestrator are documented here.
 - Licensed under Apache-2.0
 
 ### Added
+- Release records for apps (`ctl app list`, `ctl app releases`), the groundwork for `ctl deploy`; nothing creates them yet (protocol version 3)
 - Optional read-only token, `ctl --json` with stable exit codes, `ctl run --wait`, `ctl wait` and `ctl mcp` (see `agents.md`)
 
 ---

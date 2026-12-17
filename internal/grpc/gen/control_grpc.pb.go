@@ -51,6 +51,8 @@ const (
 	ControlService_SetCronJobPaused_FullMethodName       = "/orchestrator.ControlService/SetCronJobPaused"
 	ControlService_RunCronJobNow_FullMethodName          = "/orchestrator.ControlService/RunCronJobNow"
 	ControlService_ListCronFirings_FullMethodName        = "/orchestrator.ControlService/ListCronFirings"
+	ControlService_ListApps_FullMethodName               = "/orchestrator.ControlService/ListApps"
+	ControlService_ListReleases_FullMethodName           = "/orchestrator.ControlService/ListReleases"
 	ControlService_SetOpenBaoConfig_FullMethodName       = "/orchestrator.ControlService/SetOpenBaoConfig"
 	ControlService_GetOpenBaoStatus_FullMethodName       = "/orchestrator.ControlService/GetOpenBaoStatus"
 	ControlService_GetBaoSealStatus_FullMethodName       = "/orchestrator.ControlService/GetBaoSealStatus"
@@ -135,6 +137,9 @@ type ControlServiceClient interface {
 	RunCronJobNow(ctx context.Context, in *RunCronJobNowRequest, opts ...grpc.CallOption) (*RunCronJobNowResponse, error)
 	// ListCronFirings returns the bounded firing history for one cron job.
 	ListCronFirings(ctx context.Context, in *ListCronFiringsRequest, opts ...grpc.CallOption) (*ListCronFiringsResponse, error)
+	// Apps and their release history.
+	ListApps(ctx context.Context, in *ListAppsRequest, opts ...grpc.CallOption) (*ListAppsResponse, error)
+	ListReleases(ctx context.Context, in *ListReleasesRequest, opts ...grpc.CallOption) (*ListReleasesResponse, error)
 	// SetOpenBaoConfig stores the OpenBao connection configuration in cluster state.
 	SetOpenBaoConfig(ctx context.Context, in *SetOpenBaoConfigRequest, opts ...grpc.CallOption) (*SetOpenBaoConfigResponse, error)
 	// GetOpenBaoStatus returns the current configuration and a live connection health check.
@@ -482,6 +487,26 @@ func (c *controlServiceClient) ListCronFirings(ctx context.Context, in *ListCron
 	return out, nil
 }
 
+func (c *controlServiceClient) ListApps(ctx context.Context, in *ListAppsRequest, opts ...grpc.CallOption) (*ListAppsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListAppsResponse)
+	err := c.cc.Invoke(ctx, ControlService_ListApps_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) ListReleases(ctx context.Context, in *ListReleasesRequest, opts ...grpc.CallOption) (*ListReleasesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListReleasesResponse)
+	err := c.cc.Invoke(ctx, ControlService_ListReleases_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *controlServiceClient) SetOpenBaoConfig(ctx context.Context, in *SetOpenBaoConfigRequest, opts ...grpc.CallOption) (*SetOpenBaoConfigResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SetOpenBaoConfigResponse)
@@ -609,6 +634,9 @@ type ControlServiceServer interface {
 	RunCronJobNow(context.Context, *RunCronJobNowRequest) (*RunCronJobNowResponse, error)
 	// ListCronFirings returns the bounded firing history for one cron job.
 	ListCronFirings(context.Context, *ListCronFiringsRequest) (*ListCronFiringsResponse, error)
+	// Apps and their release history.
+	ListApps(context.Context, *ListAppsRequest) (*ListAppsResponse, error)
+	ListReleases(context.Context, *ListReleasesRequest) (*ListReleasesResponse, error)
 	// SetOpenBaoConfig stores the OpenBao connection configuration in cluster state.
 	SetOpenBaoConfig(context.Context, *SetOpenBaoConfigRequest) (*SetOpenBaoConfigResponse, error)
 	// GetOpenBaoStatus returns the current configuration and a live connection health check.
@@ -731,6 +759,12 @@ func (UnimplementedControlServiceServer) RunCronJobNow(context.Context, *RunCron
 }
 func (UnimplementedControlServiceServer) ListCronFirings(context.Context, *ListCronFiringsRequest) (*ListCronFiringsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListCronFirings not implemented")
+}
+func (UnimplementedControlServiceServer) ListApps(context.Context, *ListAppsRequest) (*ListAppsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListApps not implemented")
+}
+func (UnimplementedControlServiceServer) ListReleases(context.Context, *ListReleasesRequest) (*ListReleasesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListReleases not implemented")
 }
 func (UnimplementedControlServiceServer) SetOpenBaoConfig(context.Context, *SetOpenBaoConfigRequest) (*SetOpenBaoConfigResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SetOpenBaoConfig not implemented")
@@ -1344,6 +1378,42 @@ func _ControlService_ListCronFirings_Handler(srv interface{}, ctx context.Contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ControlService_ListApps_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListAppsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ListApps(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ListApps_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ListApps(ctx, req.(*ListAppsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_ListReleases_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListReleasesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ListReleases(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ListReleases_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ListReleases(ctx, req.(*ListReleasesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ControlService_SetOpenBaoConfig_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(SetOpenBaoConfigRequest)
 	if err := dec(in); err != nil {
@@ -1568,6 +1638,14 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListCronFirings",
 			Handler:    _ControlService_ListCronFirings_Handler,
+		},
+		{
+			MethodName: "ListApps",
+			Handler:    _ControlService_ListApps_Handler,
+		},
+		{
+			MethodName: "ListReleases",
+			Handler:    _ControlService_ListReleases_Handler,
 		},
 		{
 			MethodName: "SetOpenBaoConfig",

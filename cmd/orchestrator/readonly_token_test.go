@@ -51,6 +51,7 @@ func TestReadOnlyTokenCanOnlyRead(t *testing.T) {
 		"ListWorkloads": true, "ListNodes": true, "GetClusterState": true, "ListIngress": true,
 		"ListService": true, "ListSecrets": true, "ListDeletedItems": true, "ListConfigValues": true,
 		"ListCronJobs": true, "ListCronFirings": true, "GetBaoSealStatus": true,
+		"ListApps": true, "ListReleases": true,
 	}
 	// Every method in the service, so a new one is checked too.
 	for _, m := range gen.ControlService_ServiceDesc.Methods {

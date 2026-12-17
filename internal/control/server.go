@@ -49,6 +49,9 @@ type Server struct {
 	// exist, and pre-upgrade followers would not apply the same rule.
 	submitMu sync.Mutex
 
+	// pin replaces the registry lookup of a release's image; tests set it.
+	pin func(context.Context, string) (string, error)
+
 	// placing holds the IDs of workloads with a PlaceWorkload RPC in flight
 	// from this leader, so the reconciler does not re-place a workload whose
 	// placement is merely slow (e.g. pulling an image).

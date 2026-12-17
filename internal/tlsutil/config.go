@@ -70,7 +70,7 @@ var readOnlyMethods = func() map[string]struct{} {
 	for _, name := range []string{
 		"ListWorkloads", "ListNodes", "GetClusterState", "ListIngress", "ListService",
 		"ListSecrets", "ListDeletedItems", "ListConfigValues", "ListCronJobs",
-		"ListCronFirings", "GetBaoSealStatus",
+		"ListCronFirings", "GetBaoSealStatus", "ListApps", "ListReleases",
 	} {
 		m["/orchestrator.ControlService/"+name] = struct{}{}
 	}

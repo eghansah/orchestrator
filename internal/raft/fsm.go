@@ -61,6 +61,8 @@ const (
 
 	cmdRemoveNode    // drop nodes and revoke their certificates
 	cmdWriteWorkload // create or update a workload only if unchanged since read
+	cmdCreateRelease // record a new release of an app
+	cmdUpdateRelease // move a release to its next status
 
 	cmdTypeCount // not a command; keep last
 )
@@ -140,6 +142,7 @@ type ClusterState struct {
 	// RevokedCerts holds the certificates of removed nodes, by fingerprint.
 	// They are never trusted or registered again.
 	RevokedCerts map[string]types.RevokedNode `json:"revoked_certs,omitempty"`
+	Apps         map[string]types.App         `json:"apps,omitempty"` // by name
 }
 
 func newClusterState() ClusterState {
@@ -333,6 +336,16 @@ func (f *fsm) Apply(l *raft.Log) any {
 			}
 		}
 		f.state.Workloads[wl.ID] = wl
+
+	case cmdCreateRelease:
+		if err := f.applyCreateRelease(cmd.Data); err != nil {
+			return err
+		}
+
+	case cmdUpdateRelease:
+		if err := f.applyUpdateRelease(cmd.Data); err != nil {
+			return err
+		}
 
 	case cmdRemoveWorkload:
 		var id string
