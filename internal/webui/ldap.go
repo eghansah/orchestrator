@@ -3,6 +3,7 @@ package webui
 import (
 	"crypto/tls"
 	"fmt"
+	"net"
 	"strings"
 
 	ldap "github.com/go-ldap/ldap/v3"
@@ -21,6 +22,16 @@ type LDAPConfig struct {
 	GroupDN    string // optional: user must be a direct member of this group DN
 }
 
+// ldapTLSConfig names the server to verify. LDAPS would infer it from the
+// address; StartTLS does not, and fails without it.
+func ldapTLSConfig(cfg LDAPConfig) *tls.Config {
+	host, _, err := net.SplitHostPort(cfg.Addr)
+	if err != nil {
+		host = cfg.Addr
+	}
+	return &tls.Config{ServerName: host, InsecureSkipVerify: cfg.Insecure} //nolint:gosec
+}
+
 // ldapAuthenticate verifies username+password against the configured LDAP/AD server.
 // The supplied credentials are used directly for the bind — no service account is needed.
 // If GroupDN is set, a post-bind self-search checks the user's memberOf attribute.
@@ -29,7 +40,7 @@ func ldapAuthenticate(cfg LDAPConfig, username, password string) error {
 		return fmt.Errorf("empty password rejected")
 	}
 
-	tlsCfg := &tls.Config{InsecureSkipVerify: cfg.Insecure} //nolint:gosec
+	tlsCfg := ldapTLSConfig(cfg)
 
 	var conn *ldap.Conn
 	var err error
