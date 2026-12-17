@@ -97,10 +97,6 @@ node, not on a multi-node cluster. `Workload.Revision` is the Raft log index of
 the last checked write (`Peer.CreateWorkload`/`UpdateWorkload`, protocol 2).
 Still open:
 
-- The web console's redeploy of a single-instance workload, and of a stack or
-  container going down to one replica, removes it and submits a new one, which
-  may land on another node with empty volumes. Phase 3 (D1) should update the
-  record in place.
 - An agent forgets removals when it restarts, so a very late placement for a
   removed workload is only refused while the agent has stayed up.
 
