@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -200,7 +201,7 @@ func (s *Server) scheduleAndPlace(ctx context.Context, wl types.Workload) (*gen.
 	// produce one extra container and makes export/import non-round-trippable.
 	if replicas(wl) > 1 {
 		wl.Phase = types.PhasePending
-		err := s.peer.ApplyWorkload(wl)
+		_, err := s.peer.CreateWorkload(wl)
 		s.submitMu.Unlock()
 		if err != nil {
 			return nil, raftStatus(err, "apply workload: %v", err)
@@ -216,15 +217,10 @@ func (s *Server) scheduleAndPlace(ctx context.Context, wl types.Workload) (*gen.
 	wl.NodeID = nodeID
 	wl.Phase = types.PhaseScheduled
 	wl.ScheduledAt = time.Now()
-	err = s.peer.ApplyWorkload(wl)
+	wl, err = s.peer.CreateWorkload(wl)
 	s.submitMu.Unlock()
 	if err != nil {
 		return nil, raftStatus(err, "apply workload: %v", err)
-	}
-
-	// Read back from state so we have the FSM-assigned port allocations.
-	if committed, ok := s.peer.State().Workloads[wl.ID]; ok {
-		wl = committed
 	}
 
 	// Build a placement copy with config refs resolved into env vars first —
@@ -233,7 +229,7 @@ func (s *Server) scheduleAndPlace(ctx context.Context, wl types.Workload) (*gen.
 	placed, err := s.resolveConfigRefs(wl)
 	if err != nil {
 		wl.Phase = types.PhaseFailed
-		_ = s.peer.ApplyWorkload(wl)
+		_, _ = s.peer.UpdateWorkload(wl) // a newer write wins
 		// The ID is returned because the workload stays and will be retried.
 		return &gen.SubmitResponse{WorkloadId: wl.ID, Accepted: false, Reason: "resolve config: " + err.Error()}, nil
 	}
@@ -243,7 +239,7 @@ func (s *Server) scheduleAndPlace(ctx context.Context, wl types.Workload) (*gen.
 	placed, err = s.resolveSecrets(ctx, placed)
 	if err != nil {
 		wl.Phase = types.PhaseFailed
-		_ = s.peer.ApplyWorkload(wl)
+		_, _ = s.peer.UpdateWorkload(wl) // a newer write wins
 		// The ID is returned because the workload stays and will be retried.
 		return &gen.SubmitResponse{WorkloadId: wl.ID, Accepted: false, Reason: "resolve secrets: " + err.Error()}, nil
 	}
@@ -252,14 +248,14 @@ func (s *Server) scheduleAndPlace(ctx context.Context, wl types.Workload) (*gen.
 	if err := s.placeOnNode(ctx, nodeAddr, nodeCert, placed); err != nil {
 		// Mark failed in Raft — the agent never ran it.
 		wl.Phase = types.PhaseFailed
-		_ = s.peer.ApplyWorkload(wl)
+		_, _ = s.peer.UpdateWorkload(wl) // a newer write wins
 		// The ID is returned because the workload stays and will be retried.
 		return &gen.SubmitResponse{WorkloadId: wl.ID, Accepted: false, Reason: err.Error()}, nil
 	}
 
 	wl.Phase = types.PhaseRunning
 	wl.PlacedAt = time.Now()
-	_ = s.peer.ApplyWorkload(wl)
+	_, _ = s.peer.UpdateWorkload(wl) // a newer write wins; the reconciler follows it
 	return &gen.SubmitResponse{WorkloadId: wl.ID, Accepted: true}, nil
 }
 
@@ -530,11 +526,11 @@ func (s *Server) removeWorkloads(ctx context.Context, targets []types.Workload) 
 		if t.Phase == types.PhaseRemoving {
 			continue
 		}
-		t.Phase = types.PhaseRemoving
-		if err := s.peer.ApplyWorkload(t); err != nil {
+		marked, err := s.markRemoving(t)
+		if err != nil {
 			return fmt.Errorf("mark %s removing: %w", t.ID, err)
 		}
-		targets[i] = t
+		targets[i] = marked
 	}
 	state := s.peer.State()
 	var firstErr error
@@ -675,6 +671,26 @@ func (s *Server) placementInFlight(workloadID string) bool {
 	return s.placing[workloadID]
 }
 
+// markRemoving marks t for removal and returns the record as it now stands, so
+// teardown goes to the node it is on now, not the one the caller read.
+func (s *Server) markRemoving(t types.Workload) (types.Workload, error) {
+	var err error
+	for range 5 {
+		if current, ok := s.peer.State().Workloads[t.ID]; ok {
+			t = current
+		}
+		t.Phase = types.PhaseRemoving
+		var marked types.Workload
+		if marked, err = s.peer.UpdateWorkload(t); err == nil {
+			return marked, nil
+		}
+		if !errors.Is(err, internraft.ErrStaleWorkload) {
+			break
+		}
+	}
+	return t, err
+}
+
 func (s *Server) placeOnNode(ctx context.Context, addr string, certDER []byte, wl types.Workload) error {
 	s.placingMu.Lock()
 	if s.placing == nil {
@@ -721,6 +737,7 @@ func (s *Server) removeFromNode(ctx context.Context, addr string, certDER []byte
 	defer conn.Close()
 	resp, err := gen.NewNodeServiceClient(conn).RemoveWorkload(ctx, &gen.RemoveWorkloadRequest{
 		WorkloadId:   wl.ID,
+		Revision:     wl.Revision,
 		WorkloadName: wl.Name(),
 		IsStack:      wl.Kind == types.KindStack,
 	})

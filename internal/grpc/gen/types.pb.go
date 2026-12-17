@@ -1573,6 +1573,7 @@ type Workload struct {
 	// so stack env-secrets never reached the target node's ComposeUp)
 	SpecHash      string       `protobuf:"bytes,11,opt,name=spec_hash,json=specHash,proto3" json:"spec_hash,omitempty"`          // types.SpecHash of the committed workload; leader→agent placement only
 	SecretFetch   *SecretFetch `protobuf:"bytes,12,opt,name=secret_fetch,json=secretFetch,proto3" json:"secret_fetch,omitempty"` // one-time logins for declared secrets; leader→agent only, never Raft-persisted
+	Revision      uint64       `protobuf:"varint,13,opt,name=revision,proto3" json:"revision,omitempty"`                         // agents refuse a placement older than one they have seen
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1700,6 +1701,13 @@ func (x *Workload) GetSecretFetch() *SecretFetch {
 		return x.SecretFetch
 	}
 	return nil
+}
+
+func (x *Workload) GetRevision() uint64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
 }
 
 type isWorkload_Spec interface {
@@ -2268,6 +2276,7 @@ type RemoveWorkloadRequest struct {
 	// workloads even when its in-memory placement map was lost on restart.
 	WorkloadName  string `protobuf:"bytes,2,opt,name=workload_name,json=workloadName,proto3" json:"workload_name,omitempty"`
 	IsStack       bool   `protobuf:"varint,3,opt,name=is_stack,json=isStack,proto3" json:"is_stack,omitempty"`
+	Revision      uint64 `protobuf:"varint,4,opt,name=revision,proto3" json:"revision,omitempty"` // set by the control plane; ignored from clients
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2321,6 +2330,13 @@ func (x *RemoveWorkloadRequest) GetIsStack() bool {
 		return x.IsStack
 	}
 	return false
+}
+
+func (x *RemoveWorkloadRequest) GetRevision() uint64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
 }
 
 type RemoveWorkloadResponse struct {
@@ -2791,7 +2807,7 @@ const file_types_proto_rawDesc = "" +
 	"\x0ePortAllocation\x12%\n" +
 	"\x0econtainer_port\x18\x01 \x01(\rR\rcontainerPort\x12%\n" +
 	"\x0eallocated_port\x18\x02 \x01(\rR\rallocatedPort\x12\x1a\n" +
-	"\bprotocol\x18\x03 \x01(\tR\bprotocol\"\xbe\x04\n" +
+	"\bprotocol\x18\x03 \x01(\tR\bprotocol\"\xda\x04\n" +
 	"\bWorkload\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12;\n" +
 	"\tcontainer\x18\x02 \x01(\v2\x1b.orchestrator.ContainerSpecH\x00R\tcontainer\x126\n" +
@@ -2807,7 +2823,8 @@ const file_types_proto_rawDesc = "" +
 	"\fresolved_env\x18\n" +
 	" \x03(\tR\vresolvedEnv\x12\x1b\n" +
 	"\tspec_hash\x18\v \x01(\tR\bspecHash\x12<\n" +
-	"\fsecret_fetch\x18\f \x01(\v2\x19.orchestrator.SecretFetchR\vsecretFetchB\x06\n" +
+	"\fsecret_fetch\x18\f \x01(\v2\x19.orchestrator.SecretFetchR\vsecretFetch\x12\x1a\n" +
+	"\brevision\x18\r \x01(\x04R\brevisionB\x06\n" +
 	"\x04spec\"\x92\x01\n" +
 	"\vSecretFetch\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x1b\n" +
@@ -2866,12 +2883,13 @@ const file_types_proto_rawDesc = "" +
 	"\tcpu_cores\x18\x01 \x01(\rR\bcpuCores\x12!\n" +
 	"\fmemory_bytes\x18\x02 \x01(\x04R\vmemoryBytes\x12\x1d\n" +
 	"\n" +
-	"disk_bytes\x18\x03 \x01(\x04R\tdiskBytes\"x\n" +
+	"disk_bytes\x18\x03 \x01(\x04R\tdiskBytes\"\x94\x01\n" +
 	"\x15RemoveWorkloadRequest\x12\x1f\n" +
 	"\vworkload_id\x18\x01 \x01(\tR\n" +
 	"workloadId\x12#\n" +
 	"\rworkload_name\x18\x02 \x01(\tR\fworkloadName\x12\x19\n" +
-	"\bis_stack\x18\x03 \x01(\bR\aisStack\"L\n" +
+	"\bis_stack\x18\x03 \x01(\bR\aisStack\x12\x1a\n" +
+	"\brevision\x18\x04 \x01(\x04R\brevision\"L\n" +
 	"\x16RemoveWorkloadResponse\x12\x1a\n" +
 	"\baccepted\x18\x01 \x01(\bR\baccepted\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xe5\x02\n" +

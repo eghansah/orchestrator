@@ -770,9 +770,9 @@ A workload on a node that has stopped answering is ambiguous: the node may be pa
 
 - its node was drained (`ctl drain`). Failed workloads move straight away; running ones move once the node has sent no report for two minutes.
 - `--node-dead-after` is set and the node has sent no state report for that long. A newly elected leader first waits that long itself, because it starts with no reports.
-- it is a replica. Losing one replica is what replicas are for, so a failed replica is re-placed on another node.
+- it is a replica without volumes. Losing one replica is what replicas are for, so a failed replica is re-placed on another node.
 
-Even when one of those conditions holds, a workload that declares volumes (container `-v` volumes other than secret/config files, or any compose volume) moves only if it was submitted with `--relocatable` (`relocatable: true` in the API, templates and exports). Otherwise the reconciler logs why it is leaving the workload where it is. Until then a failed workload is retried on its own node.
+Even when one of those conditions holds, a workload that declares volumes (container `-v` volumes other than secret/config files, or any compose volume) moves only if it was submitted with `--relocatable` (`relocatable: true` in the API, templates and exports). Otherwise the reconciler logs why it is leaving the workload where it is. Until then a failed workload is retried on its own node. This includes replicas, and a redeploy updates a replica with volumes on the node it is on. A drained node that still reports restarts such a workload itself, relocatable or not.
 
 ### Restarting a node
 
@@ -793,7 +793,7 @@ Rolling upgrade is safe between versions that share a Raft transport:
 
 The Raft log and BoltDB store are forward-compatible as long as the command types and state schema have not changed.
 
-**Protocol versions.** Each node reports a protocol version, shown by `ctl nodes` (`—` means an older build, or one that has not reported yet). A node that meets a Raft command it does not know now stops with `unknown command type` instead of skipping it; upgrade that node and start it again. Builds from before this change still skip unknown commands silently. To protect them, the leader refuses newer features until every node has reported a current version, naming the nodes that have not: workload secrets, deleting or restoring definitions, headless services, the HTTPS ingress policy, OpenBao-managed certificates and node removal. Other newer settings on existing objects (restart policy, `relocatable`, response timeouts) are not checked, so still finish the upgrade promptly. An older node cannot join a cluster.
+**Protocol versions.** Each node reports a protocol version, shown by `ctl nodes` (`—` means an older build, or one that has not reported yet). A node that meets a Raft command it does not know now stops with `unknown command type` instead of skipping it; upgrade that node and start it again. Builds from before this change still skip unknown commands silently. To protect them, the leader refuses newer features until every node has reported a current version, naming the nodes that have not: workload secrets, deleting or restoring definitions, headless services, the HTTPS ingress policy, OpenBao-managed certificates and node removal. Until every node is current, the leader also writes workloads without checking that they are unchanged since it read them, so a slow placement can still overwrite a newer change. Other newer settings on existing objects (restart policy, `relocatable`, response timeouts) are not checked, so still finish the upgrade promptly. An older node cannot join a cluster.
 
 **What "stops on an unknown command" means.** Nothing upgrades itself: the process exits with an error, and exits again on restart until you install a newer binary. Its containers keep running. Only the leader writes commands, and it refuses newer ones while any node is older, so this should happen only after a downgrade. Downgrading is unsupported.
 

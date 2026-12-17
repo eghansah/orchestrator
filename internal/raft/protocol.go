@@ -24,6 +24,8 @@ var commandProtocol = map[cmdType]uint32{
 	cmdDeleteTemplate: 1, cmdAddDeletedItem: 1, cmdSchedulePurge: 1, cmdRestoreDeletedItem: 1,
 	cmdPurgeDeletedItem: 1, cmdRecordSecrets: 1, cmdForgetSecrets: 1, cmdRemoveSecretRecord: 1,
 	cmdRemoveNode: 1,
+
+	cmdWriteWorkload: 2,
 }
 
 // requiredProtocol also covers newer data carried by an older command, where
@@ -32,6 +34,9 @@ var commandProtocol = map[cmdType]uint32{
 func requiredProtocol(t cmdType, payload any) uint32 {
 	required := commandProtocol[t]
 	var secrets bool
+	if w, ok := payload.(workloadWrite); ok {
+		payload = w.Workload
+	}
 	switch p := payload.(type) {
 	case types.Workload:
 		secrets = (p.Container != nil && len(p.Container.Secrets) > 0) || (p.Stack != nil && len(p.Stack.Secrets) > 0)

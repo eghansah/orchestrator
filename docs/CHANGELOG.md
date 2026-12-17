@@ -6,6 +6,11 @@ All notable changes to the Orchestrator are documented here.
 
 ## Unreleased — Security hardening
 
+### Safer workload updates
+- A slow placement no longer overwrites a newer change or brings back a removed workload, and nodes refuse out-of-date placement and removal calls. Takes effect once every node is upgraded (protocol version 2).
+- **Replicas with volumes now need `relocatable` to move**, as other workloads with volumes do, and are redeployed on their own node.
+- A workload with volumes that fails on a drained node which still reports is restarted there, not moved.
+
 ### Upgrade notes
 - **The web console now listens on `127.0.0.1:7948` by default.** A node started without `--web-addr` is no longer reachable over the network. Use an SSH tunnel, or set `--web-addr 0.0.0.0:7948 --web-tls`. Re-running `install.sh` keeps the address already installed.
 - **Generated tokens and passwords are no longer printed**; read them from the data directory.

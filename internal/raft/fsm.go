@@ -59,7 +59,8 @@ const (
 	cmdForgetSecrets                        // note secret names removed from OpenBao
 	cmdRemoveSecretRecord                   // forget a workload's secret record
 
-	cmdRemoveNode // drop nodes and revoke their certificates
+	cmdRemoveNode    // drop nodes and revoke their certificates
+	cmdWriteWorkload // create or update a workload only if unchanged since read
 
 	cmdTypeCount // not a command; keep last
 )
@@ -236,9 +237,22 @@ func (f *fsm) Apply(l *raft.Log) any {
 	f.published = nil
 
 	switch cmd.Type {
-	case cmdApplyWorkload:
+	case cmdApplyWorkload, cmdWriteWorkload:
 		var wl types.Workload
-		if err := json.Unmarshal(cmd.Data, &wl); err != nil {
+		if cmd.Type == cmdWriteWorkload {
+			var w workloadWrite
+			if err := json.Unmarshal(cmd.Data, &w); err != nil {
+				return err
+			}
+			wl = w.Workload
+			existing, ok := f.state.Workloads[wl.ID]
+			if ok == w.Create || (ok && existing.Revision != wl.Revision) {
+				return fmt.Errorf("workload %s: %w", wl.ID, ErrStaleWorkload)
+			}
+			// The log index is the same on every member and never repeats,
+			// even for a replica removed and created again under one ID.
+			wl.Revision = l.Index
+		} else if err := json.Unmarshal(cmd.Data, &wl); err != nil {
 			return err
 		}
 		// Removal is one-way: a writer holding an older snapshot (e.g. a

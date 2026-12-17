@@ -1,6 +1,6 @@
 # PaaS deployment: implementation plan
 
-Date: 2026-12-17. Status: proposed. Nothing here is built.
+Date: 2026-12-17. Status: phases 0 and 1 implemented; the rest is proposed.
 Design: [`paas-design.md`](paas-design.md).
 
 The design's build order is mostly sound, but several things in the current code
@@ -9,7 +9,7 @@ need fixing before releases can be safe. Findings come from reading the code on
 
 ## Fix these first
 
-1. **A slow placement can overwrite a newer spec.** `tryPlace` and
+1. **(Fixed by phase 1.) A slow placement can overwrite a newer spec.** `tryPlace` and
    `scheduleAndPlace` hold a workload copy across the placement RPC, then write
    all of it back (`internal/control/reconciler.go`, `server.go`). The state
    machine only protects the `removing` phase. A deploy landing during an image
@@ -18,10 +18,10 @@ need fixing before releases can be safe. Findings come from reading the code on
    `internal/raft/fsm.go` `Apply` has no default case, and old nodes drop unknown
    JSON fields. In a mixed cluster their state diverges, and losses surface if one
    becomes leader.
-3. **Replicas with volumes move without `relocatable`.** `mayRelocate` returns
+3. **(Fixed by phase 1.) Replicas with volumes move without `relocatable`.** `mayRelocate` returns
    true for any replica before it checks volumes (`reconciler.go:414-417`).
    `production.md` says otherwise.
-4. **A drained node can lose a relocatable workload's data from view.** If its
+4. **(Fixed by phase 1.) A drained node can lose a relocatable workload's data from view.** If its
    container exits while the node is draining, `tryPlace` can start it elsewhere
    on an empty volume.
 5. **(Removal added by phase 0; undrain still missing.) Nodes cannot be removed or
@@ -91,6 +91,18 @@ nodes can be removed (`ctl nodes rm`). A new command must be listed in
   behaviour is unchanged.
 
 #### 1. Safe workload updates and relocation
+
+**Implemented 2026-12-17.** Unit-tested; upgrade and restart checked on one
+node, not on a multi-node cluster. `Workload.Revision` is the Raft log index of
+the last checked write (`Peer.CreateWorkload`/`UpdateWorkload`, protocol 2).
+Still open:
+
+- The web console's redeploy of a single-instance workload, and of a stack or
+  container going down to one replica, removes it and submits a new one, which
+  may land on another node with empty volumes. Phase 3 (D1) should update the
+  record in place.
+- An agent forgets removals when it restarts, so a very late placement for a
+  removed workload is only refused while the agent has stayed up.
 
 - **Packages:** `raft`, `control`, `agent`, `nerdctl`.
 - **State/API:** `Workload.Revision`, compare-and-swap command, revision in

@@ -13,6 +13,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -2823,8 +2824,12 @@ func (s *Server) handleDeployTemplate(w http.ResponseWriter, r *http.Request) {
 			if rolling {
 				updated.Phase = types.PhasePending
 				updated.Rollout++ // replace every replica, changed or not
-				if err := s.peer.ApplyWorkload(updated); err != nil {
-					writeError(w, raftHTTPStatus(err), "start rolling redeploy: "+err.Error())
+				if _, err := s.peer.UpdateWorkload(updated); err != nil {
+					code := raftHTTPStatus(err)
+					if errors.Is(err, internraft.ErrStaleWorkload) {
+						code = http.StatusConflict // try again
+					}
+					writeError(w, code, "start rolling redeploy: "+err.Error())
 					return
 				}
 				writeJSON(w, &gen.SubmitResponse{WorkloadId: wl.ID, Accepted: true})
