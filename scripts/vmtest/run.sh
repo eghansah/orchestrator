@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# vmtest/run.sh — install the orchestrator from the installer zip on a fresh
+# VM and check that it comes up. Needs qemu-system-x86_64, qemu-img,
+# genisoimage, ssh and /dev/kvm; no root, no libvirt.
+#
+#   scripts/vmtest/run.sh [path/to/orchestrator-installer-*.zip]
+#
+# Env: DISTRO=debian12 (default) | ubuntu2404
+#      KEEP=1     leave the VM running afterwards (ssh command is printed)
+#      MEM=4096 CPUS=4 DISK=20G SSH_PORT=2222
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo="$(cd "$here/../.." && pwd)"
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/orchestrator-vmtest"
+work="$cache/run-$$"
+DISTRO="${DISTRO:-debian12}"
+MEM="${MEM:-4096}" CPUS="${CPUS:-4}" DISK="${DISK:-20G}" SSH_PORT="${SSH_PORT:-2222}"
+
+log()  { printf '\033[1m[vmtest]\033[0m %s\n' "$*"; }
+fail() { printf '\033[1;31m[vmtest][FAIL]\033[0m %s\n' "$*" >&2; exit 1; }
+
+for t in qemu-system-x86_64 qemu-img genisoimage ssh scp ssh-keygen curl; do
+	command -v "$t" >/dev/null || fail "missing $t"
+done
+[ -w /dev/kvm ] || fail "/dev/kvm is not writable"
+
+case "$DISTRO" in
+debian12)
+	base_url=https://cloud.debian.org/images/cloud/bookworm/latest
+	image=debian-12-genericcloud-amd64.qcow2
+	sums=SHA512SUMS; algo=sha512sum ;;
+ubuntu2404)
+	base_url=https://cloud-images.ubuntu.com/noble/current
+	image=noble-server-cloudimg-amd64.img
+	sums=SHA256SUMS; algo=sha256sum ;;
+*) fail "unknown DISTRO $DISTRO" ;;
+esac
+
+zip="${1:-}"
+if [ -z "$zip" ]; then
+	zip="$(ls "$repo"/dist/orchestrator-installer-*-linux-amd64.zip 2>/dev/null | sort -V | tail -1 || true)"
+fi
+[ -f "$zip" ] || fail "no installer zip; run 'make installer' or pass one"
+log "installer: $zip"
+
+mkdir -p "$cache" "$work"
+pidfile="$work/qemu.pid"
+cleanup() {
+	if [ "${KEEP:-0}" = 1 ]; then
+		log "VM left running (pid $(cat "$pidfile" 2>/dev/null)); stop with: kill \$(cat $pidfile)"
+		return
+	fi
+	[ -f "$pidfile" ] && kill "$(cat "$pidfile")" 2>/dev/null || true
+	rm -rf "$work"
+}
+trap cleanup EXIT
+
+# Base image: downloaded once, checked against the distro's published sums.
+if [ ! -f "$cache/$image" ]; then
+	log "downloading $image"
+	curl -fL --retry 3 -o "$cache/$image.tmp" "$base_url/$image"
+	curl -fsSL "$base_url/$sums" -o "$cache/$sums.$DISTRO"
+	want="$(awk -v f="$image" '$2==f || $2=="*"f {print $1}' "$cache/$sums.$DISTRO")"
+	[ -n "$want" ] || fail "no checksum for $image"
+	got="$($algo "$cache/$image.tmp" | cut -d' ' -f1)"
+	[ "$want" = "$got" ] || { rm -f "$cache/$image.tmp"; fail "checksum mismatch for $image"; }
+	mv "$cache/$image.tmp" "$cache/$image"
+fi
+
+[ -f "$cache/id_ed25519" ] || ssh-keygen -q -t ed25519 -N '' -f "$cache/id_ed25519"
+pub="$(cat "$cache/id_ed25519.pub")"
+
+# Disk is a throwaway overlay; the cached base image is never written.
+qemu-img create -q -f qcow2 -b "$cache/$image" -F qcow2 "$work/disk.qcow2" "$DISK"
+
+cat >"$work/user-data" <<EOF
+#cloud-config
+users:
+  - name: tester
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    shell: /bin/bash
+    ssh_authorized_keys: ["$pub"]
+EOF
+printf 'instance-id: vmtest-%s\nlocal-hostname: vmtest\n' "$$" >"$work/meta-data"
+genisoimage -quiet -output "$work/seed.iso" -volid cidata -joliet -rock "$work/user-data" "$work/meta-data"
+
+log "booting $DISTRO ($CPUS cpu, ${MEM}M) on ssh port $SSH_PORT"
+qemu-system-x86_64 -enable-kvm -cpu host -smp "$CPUS" -m "$MEM" \
+	-drive file="$work/disk.qcow2",if=virtio -drive file="$work/seed.iso",if=virtio,media=cdrom \
+	-netdev user,id=n0,hostfwd=tcp:127.0.0.1:"$SSH_PORT"-:22 -device virtio-net-pci,netdev=n0 \
+	-display none -serial file:"$work/console.log" -daemonize -pidfile "$pidfile"
+
+sshopts=(-i "$cache/id_ed25519" -p "$SSH_PORT" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
+	-o LogLevel=ERROR -o ConnectTimeout=5 -o IdentitiesOnly=yes -o IdentityAgent=none)
+vm()  { ssh "${sshopts[@]}" tester@127.0.0.1 "$@"; }
+orch() { ssh "${sshopts[@]}" orch@127.0.0.1 "$@"; }
+# install.sh shows OpenBao's unseal keys on /dev/tty and waits for "saved".
+# The VM is thrown away, so the harness answers for it.
+orchtty() { printf 'saved\n' | ssh -tt "${sshopts[@]}" orch@127.0.0.1 "$@"; }
+
+log "waiting for ssh"
+for _ in $(seq "${SSH_WAIT:-120}"); do vm true 2>/dev/null && break; sleep 3; done
+vm true 2>/dev/null || { tail -30 "$work/console.log" >&2; fail "VM never accepted ssh"; }
+vm 'cloud-init status --wait' >/dev/null || true
+
+log "copying installer"
+scp -i "$cache/id_ed25519" -P "$SSH_PORT" -o IdentitiesOnly=yes -o IdentityAgent=none -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+	"$zip" tester@127.0.0.1:/tmp/installer.zip
+
+log "prepare-host.sh (root, one-time)"
+vm 'sudo apt-get update -qq && sudo apt-get install -y -qq unzip >/dev/null &&
+	rm -rf /tmp/inst && mkdir /tmp/inst && cd /tmp/inst && unzip -q /tmp/installer.zip &&
+	cd orchestrator-installer-* && sudo bash prepare-host.sh orch &&
+	sudo install -d -m 700 -o orch -g orch /home/orch/.ssh &&
+	echo "'"$pub"'" | sudo tee /home/orch/.ssh/authorized_keys >/dev/null &&
+	sudo chown orch:orch /home/orch/.ssh/authorized_keys && sudo chmod 600 /home/orch/.ssh/authorized_keys &&
+	sudo cp -r /tmp/inst/orchestrator-installer-* /home/orch/installer && sudo chown -R orch:orch /home/orch/installer'
+
+log "install.sh --bootstrap (as orch, real ssh login)"
+orchtty 'cd ~/installer && bash install.sh --bootstrap --non-interactive' | tee "$work/install.out"
+
+check() { # description, command run as orch
+	if orch "$2" >/dev/null 2>&1; then log "ok   $1"; else printf '\033[1;31m[vmtest] FAIL\033[0m %s\n' "$1" >&2; failed=1; fi
+}
+failed=0
+check "orchestrator.service active" 'systemctl --user is-active orchestrator.service'
+check "containerd.service active"   'systemctl --user is-active containerd.service'
+check "proxyd.service active"       'systemctl --user is-active proxyd.service'
+check "web console answers"         'curl -fsS -o /dev/null http://127.0.0.1:7948/'
+check "nerdctl can run a container" '~/.local/share/orchestrator/vendor/nerdctl-full/bin/nerdctl info'
+
+log "re-running install.sh (must be idempotent)"
+orchtty 'cd ~/installer && bash install.sh --bootstrap --non-interactive' >"$work/rerun.out" 2>&1 \
+	&& log "ok   re-run succeeded" || { tail -20 "$work/rerun.out" >&2; failed=1; }
+
+if [ "$failed" = 0 ]; then log "PASS"; else
+	orch 'journalctl --user -u orchestrator.service -n 30 --no-pager' >&2 || true
+	fail "one or more checks failed"
+fi
+if [ "${KEEP:-0}" = 1 ]; then log "ssh -i $cache/id_ed25519 -p $SSH_PORT orch@127.0.0.1"; fi
