@@ -30,6 +30,8 @@ var commandProtocol = map[cmdType]uint32{
 	cmdCreateRelease: 4, cmdUpdateRelease: 4,
 
 	cmdSetAppState: 5, cmdRemoveApp: 5,
+
+	cmdApplyAPIToken: 7, cmdRemoveAPIToken: 7,
 }
 
 // ACMEProtocol is the first protocol version that stores ACME domain state.

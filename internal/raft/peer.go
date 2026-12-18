@@ -593,6 +593,16 @@ func (p *Peer) RemoveTrustedCA(id string) error {
 	return p.apply(cmdRemoveTrustedCA, id)
 }
 
+// ApplyAPIToken stores an API token (its hash, never the secret).
+func (p *Peer) ApplyAPIToken(t types.APIToken) error {
+	return p.apply(cmdApplyAPIToken, t)
+}
+
+// RemoveAPIToken revokes an API token.
+func (p *Peer) RemoveAPIToken(id string) error {
+	return p.apply(cmdRemoveAPIToken, id)
+}
+
 // ApplyHeadlessService adds or updates a headless service. Callers validate
 // the target and mesh-name collisions; the FSM enforces alias uniqueness.
 func (p *Peer) ApplyHeadlessService(hs types.HeadlessService) error {

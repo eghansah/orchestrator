@@ -79,7 +79,7 @@ var readOnlyMethods = func() map[string]struct{} {
 
 // authorizeControl enforces bearer-token authentication for ControlService
 // methods. Non-ControlService methods are left to their own interceptors.
-func authorizeControl(ctx context.Context, fullMethod, token string, readOnly []string) error {
+func authorizeControl(ctx context.Context, fullMethod, token string, readOnly []string, lookup TokenLookup) error {
 	if !strings.HasPrefix(fullMethod, "/orchestrator.ControlService/") {
 		return nil
 	}
@@ -106,15 +106,36 @@ func authorizeControl(ctx context.Context, fullMethod, token string, readOnly []
 			return status.Error(codes.PermissionDenied, "this token is read-only")
 		}
 	}
+	if lookup != nil {
+		switch lookup(provided) {
+		case "admin":
+			return nil
+		case "readonly":
+			if _, ok := readOnlyMethods[fullMethod]; ok {
+				return nil
+			}
+			return status.Error(codes.PermissionDenied, "this token is read-only")
+		}
+	}
 	return status.Error(codes.Unauthenticated, "invalid token")
 }
+
+// TokenLookup maps a presented bearer token to "admin" or "readonly" when it
+// is a valid API token, and to "" otherwise.
+type TokenLookup func(presented string) string
 
 // ControlAuthInterceptor is a gRPC unary server interceptor that enforces bearer
 // token authentication for all ControlService RPCs. NodeService RPCs are skipped
 // because NodeAuthInterceptor covers them.
 func ControlAuthInterceptor(token string, readOnly ...string) grpc.UnaryServerInterceptor {
+	return ControlAuthInterceptorLookup(token, nil, readOnly...)
+}
+
+// ControlAuthInterceptorLookup is ControlAuthInterceptor that also accepts the
+// API tokens lookup recognises.
+func ControlAuthInterceptorLookup(token string, lookup TokenLookup, readOnly ...string) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-		if err := authorizeControl(ctx, info.FullMethod, token, readOnly); err != nil {
+		if err := authorizeControl(ctx, info.FullMethod, token, readOnly, lookup); err != nil {
 			return nil, err
 		}
 		return handler(ctx, req)
@@ -125,8 +146,14 @@ func ControlAuthInterceptor(token string, readOnly ...string) grpc.UnaryServerIn
 // ControlAuthInterceptor, so a streaming ControlService method cannot bypass
 // the bearer token.
 func ControlAuthStreamInterceptor(token string, readOnly ...string) grpc.StreamServerInterceptor {
+	return ControlAuthStreamInterceptorLookup(token, nil, readOnly...)
+}
+
+// ControlAuthStreamInterceptorLookup is the streaming counterpart of
+// ControlAuthInterceptorLookup.
+func ControlAuthStreamInterceptorLookup(token string, lookup TokenLookup, readOnly ...string) grpc.StreamServerInterceptor {
 	return func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
-		if err := authorizeControl(ss.Context(), info.FullMethod, token, readOnly); err != nil {
+		if err := authorizeControl(ss.Context(), info.FullMethod, token, readOnly, lookup); err != nil {
 			return err
 		}
 		return handler(srv, ss)

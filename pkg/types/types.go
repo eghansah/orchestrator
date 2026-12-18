@@ -294,7 +294,7 @@ type NodeResources struct {
 // ProtocolVersion is what this build understands of cluster state. Raise it
 // when adding a Raft command or a persisted field that an older node would
 // silently drop, and check Peer.RequireProtocol before writing it.
-const ProtocolVersion uint32 = 6
+const ProtocolVersion uint32 = 7
 
 // RevokedNode records a node removed from the cluster.
 type RevokedNode struct {
@@ -421,6 +421,26 @@ type Domain struct {
 	ACMERetryAfter  time.Time // no new attempt before this time (backoff after failure)
 	ACMEFailures    uint32    // consecutive failed attempts
 	ACMEForceRenew  bool      // issue now even if the current certificate is not due
+}
+
+// API token roles.
+const (
+	TokenRoleAdmin    = "admin"
+	TokenRoleReadOnly = "readonly"
+)
+
+// APIToken is a named, revocable bearer token for ctl and automation. The
+// secret is shown once at creation; only its hash is stored. Revoking a token
+// removes it.
+type APIToken struct {
+	ID        string
+	Name      string
+	Role      string // TokenRoleAdmin or TokenRoleReadOnly
+	Owner     string // who created it, for display
+	OwnerID   string // creating user's ID; "" when created by the bootstrap admin or the shared admin token
+	Hash      string // hex SHA-256 of the secret part
+	CreatedAt time.Time
+	ExpiresAt time.Time // zero = never expires
 }
 
 // Registry is a configured Docker Registry v2 endpoint.
