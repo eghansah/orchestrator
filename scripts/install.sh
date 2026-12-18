@@ -791,6 +791,9 @@ $WEB_TLS && RUNTIME_FLAGS="$RUNTIME_FLAGS --web-tls"
 [ -n "$LOKI_PASSWORD_FILE" ] && RUNTIME_FLAGS="$RUNTIME_FLAGS --loki-password-file $LOKI_PASSWORD_FILE"
 [ -n "$LOKI_TENANT" ] && RUNTIME_FLAGS="$RUNTIME_FLAGS --loki-tenant $LOKI_TENANT"
 
+# No PrivateTmp=: in a user service it runs the process in a namespace of its own,
+# and on Ubuntu 24.04 and Debian 13 nsenter into rootlesskit then fails with
+# "Operation not permitted", so the orchestrator exits at its nerdctl probe.
 render_orchestrator_unit() {
 	cat <<EOF
 [Unit]
@@ -824,7 +827,6 @@ StandardError=journal
 SyslogIdentifier=orchestrator
 
 NoNewPrivileges=yes
-PrivateTmp=yes
 
 [Install]
 WantedBy=default.target
@@ -855,7 +857,6 @@ StandardError=journal
 SyslogIdentifier=proxyd
 
 NoNewPrivileges=yes
-PrivateTmp=yes
 
 [Install]
 WantedBy=default.target

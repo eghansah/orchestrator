@@ -34,7 +34,8 @@ StandardError=journal
 SyslogIdentifier=proxyd
 
 NoNewPrivileges=yes
-PrivateTmp=yes
+# PrivateTmp is left off: in a user service it breaks nsenter into rootlesskit on
+# Ubuntu 24.04 and Debian 13 ("Operation not permitted").
 
 [Install]
 WantedBy=default.target
