@@ -370,6 +370,32 @@ yes_no() {
 	done
 }
 
+# prompt_web_addr asks which interface the web console listens on, keeping its
+# port. The default is the address already installed (so a re-run changes
+# nothing), otherwise the address the other nodes reach this node on, otherwise
+# this server only. Skipped when --web-addr was given.
+prompt_web_addr() {
+	local host default
+	! $WEB_ADDR_GIVEN || return 0
+	if [ -n "$(previous --web-addr)" ]; then
+		default="${WEB_ADDR%:*}"
+	elif [ -n "$DATA_ADDR" ]; then
+		default="$DATA_ADDR"
+	elif [ "$(addresses | wc -l)" -eq 1 ]; then
+		default="$(addresses | awk '{print $1}')"
+	else
+		default="${WEB_ADDR%:*}"
+	fi
+	choose_address host "Where the web console listens (port ${WEB_ADDR##*:})" "$default" \
+		"this server only|127.0.0.1" "every interface|0.0.0.0"
+	WEB_ADDR="$host:${WEB_ADDR##*:}"
+}
+
+# web_addr_is_local succeeds when the console is reachable only from this server.
+web_addr_is_local() {
+	[[ "$WEB_ADDR" == 127.0.0.1:* || "$WEB_ADDR" == localhost:* ]]
+}
+
 prompt_settings() {
 	interactive || return 0
 	local answer default
@@ -446,9 +472,12 @@ prompt_settings() {
 		ask MESH_ENDPOINT "Public mesh endpoint host:port (Enter for the default)" "$(previous --mesh-endpoint)"
 	fi
 
+	prompt_web_addr
 	if ! $WEB_TLS; then
 		default=n
 		had --web-tls && default=y
+		# A console reachable from the network carries passwords: lean towards TLS.
+		web_addr_is_local || default=y
 		yes_no "Serve the web console over HTTPS?" "$default" && WEB_TLS=true
 	fi
 	if $WEB_TLS; then
@@ -538,7 +567,7 @@ if [ -n "$LDAP_ADDR" ]; then
 	if [ -n "$LDAP_GROUP_DN" ] && { [ -z "$LDAP_BASE_DN" ] || [ -z "$LDAP_USER_FILTER" ]; }; then
 		fail "--ldap-group-dn also needs --ldap-base-dn and --ldap-user-filter"
 	fi
-	if ! $WEB_TLS && [[ "$WEB_ADDR" != 127.0.0.1:* && "$WEB_ADDR" != localhost:* ]]; then
+	if ! $WEB_TLS && ! web_addr_is_local; then
 		warn "the web console is reachable over the network without TLS: directory passwords would be sent in clear; add --web-tls"
 	fi
 fi
