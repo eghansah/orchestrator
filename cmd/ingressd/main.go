@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/eghansah/orchestrator/internal/acmecert"
 	"github.com/eghansah/orchestrator/internal/ingresscfg"
 	"github.com/eghansah/orchestrator/pkg/types"
 )
@@ -341,6 +342,16 @@ func (d *daemon) generateHAProxyCfg(cfg ingresscfg.Config) string {
 			fmt.Fprintf(&sb, "    http-response set-header Strict-Transport-Security \"max-age=%d\"\n", policy.HSTSMaxAge)
 		} else {
 			sb.WriteString("    http-request set-header X-Forwarded-Proto http\n")
+			// ACME HTTP-01 answers come first so a certificate can be issued and
+			// renewed for a host that is otherwise redirected to HTTPS.
+			for i, c := range cfg.ACMEChallenges {
+				if !acmecert.ValidToken(c.Token, c.KeyAuth) || acmecert.ValidateName(c.Host) != nil {
+					continue
+				}
+				fmt.Fprintf(&sb, "    acl acme_h%d hdr(host),field(1,:),lower -i %s\n", i, strings.ToLower(c.Host))
+				fmt.Fprintf(&sb, "    acl acme_p%d path %s%s\n", i, acmecert.ChallengePath, c.Token)
+				fmt.Fprintf(&sb, "    http-request return status 200 content-type text/plain string \"%s\" if acme_h%d acme_p%d\n", c.KeyAuth, i, i)
+			}
 			// Redirect only names with a configured certificate. Other HTTP routes
 			// remain reachable when they have no HTTPS counterpart.
 			hosts := make([]string, 0, len(tlsHosts))

@@ -139,3 +139,22 @@ func RenewalDue(certPEM string, now time.Time) bool {
 	}
 	return !now.Add(window).Before(leaf.NotAfter)
 }
+
+// RenewalDueFor decides renewal per certificate source. ACME certificates are
+// renewed with a third of their lifetime left (30 days for Let's Encrypt's
+// 90-day certificates), which leaves many retries before expiry. Other sources
+// keep RenewalDue's shorter, capped window.
+func RenewalDueFor(source, certPEM string, now time.Time) bool {
+	if source != "acme" {
+		return RenewalDue(certPEM, now)
+	}
+	block, _ := pem.Decode([]byte(certPEM))
+	if block == nil {
+		return true
+	}
+	leaf, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return true
+	}
+	return !now.Add(leaf.NotAfter.Sub(leaf.NotBefore) / 3).Before(leaf.NotAfter)
+}

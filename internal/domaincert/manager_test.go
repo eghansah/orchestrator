@@ -93,3 +93,35 @@ func TestIssueRejectsWrongHostname(t *testing.T) {
 		t.Fatal("certificate for another hostname accepted")
 	}
 }
+
+func TestRenewalDueForACMERenewsWithAThirdOfTheLifetimeLeft(t *testing.T) {
+	notBefore := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	cert := testCertPEM(t, notBefore, notBefore.AddDate(0, 0, 90))
+	if RenewalDueFor("acme", cert, notBefore.AddDate(0, 0, 59)) {
+		t.Fatal("renewed with more than 30 days left")
+	}
+	if !RenewalDueFor("acme", cert, notBefore.AddDate(0, 0, 61)) {
+		t.Fatal("not renewed with fewer than 30 days left")
+	}
+	// Other sources keep the capped 7-day window.
+	if RenewalDueFor("openbao", cert, notBefore.AddDate(0, 0, 61)) {
+		t.Fatal("OpenBao window changed")
+	}
+	if !RenewalDueFor("acme", "", notBefore) {
+		t.Fatal("no certificate yet must count as due")
+	}
+}
+
+func testCertPEM(t *testing.T, notBefore, notAfter time.Time) string {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "app.example.com"}, NotBefore: notBefore, NotAfter: notAfter}
+	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+}

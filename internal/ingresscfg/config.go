@@ -6,8 +6,10 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
+	"github.com/eghansah/orchestrator/internal/acmecert"
 	"github.com/eghansah/orchestrator/internal/meshidx"
 	internraft "github.com/eghansah/orchestrator/internal/raft"
 	"github.com/eghansah/orchestrator/pkg/types"
@@ -30,10 +32,19 @@ type Backend struct {
 	Unavailable            bool     `json:"unavailable,omitempty"` // replica group has no live mesh endpoint
 }
 
+// ACMEChallenge is a pending HTTP-01 challenge that ingressd answers directly,
+// ahead of any redirect or route, for the given host.
+type ACMEChallenge struct {
+	Host    string `json:"host"`
+	Token   string `json:"token"`
+	KeyAuth string `json:"key_auth"`
+}
+
 // Config is the full contents of <dataDir>/ingress/config.json.
 type Config struct {
-	Backends  []Backend              `json:"backends"`
-	TLSPolicy types.IngressTLSPolicy `json:"tls_policy"`
+	Backends       []Backend              `json:"backends"`
+	TLSPolicy      types.IngressTLSPolicy `json:"tls_policy"`
+	ACMEChallenges []ACMEChallenge        `json:"acme_challenges,omitempty"`
 }
 
 // parseFQDN extracts the workload name from a container FQDN.
@@ -66,6 +77,20 @@ func Write(dataDir string, state internraft.ClusterState, meshEntries []meshidx.
 	for _, me := range meshEntries {
 		meshByName[me.Name] = me.MeshIPs
 	}
+
+	// Challenges do not depend on any ingress rule: the first certificate is
+	// requested before the domain is routed anywhere.
+	for _, d := range state.Domains {
+		if d.CertificateSource != "acme" || !d.Enabled || d.ACMEToken == "" {
+			continue
+		}
+		if !acmecert.ValidToken(d.ACMEToken, d.ACMEKeyAuth) || acmecert.ValidateName(d.Name) != nil {
+			slog.Warn("ACME challenge left out of the proxy configuration", "domain", d.Name)
+			continue
+		}
+		cfg.ACMEChallenges = append(cfg.ACMEChallenges, ACMEChallenge{Host: d.Name, Token: d.ACMEToken, KeyAuth: d.ACMEKeyAuth})
+	}
+	sort.Slice(cfg.ACMEChallenges, func(i, j int) bool { return cfg.ACMEChallenges[i].Host < cfg.ACMEChallenges[j].Host })
 
 	for _, rule := range state.IngressRules {
 		if rule.SystemPort == 0 {

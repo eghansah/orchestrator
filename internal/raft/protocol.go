@@ -32,6 +32,9 @@ var commandProtocol = map[cmdType]uint32{
 	cmdSetAppState: 5, cmdRemoveApp: 5,
 }
 
+// ACMEProtocol is the first protocol version that stores ACME domain state.
+const ACMEProtocol uint32 = 6
+
 // requiredProtocol also covers newer data carried by an older command, where
 // an older node dropping it would matter: declared workload secrets and
 // OpenBao-managed certificates.
@@ -48,6 +51,9 @@ func requiredProtocol(t cmdType, payload any) uint32 {
 		secrets = (p.Container != nil && len(p.Container.Secrets) > 0) || (p.Stack != nil && len(p.Stack.Secrets) > 0)
 	case types.Domain:
 		secrets = p.PKIMount != ""
+		if p.CertificateSource == "acme" {
+			required = max(required, ACMEProtocol)
+		}
 	}
 	if secrets {
 		required = max(required, 1)

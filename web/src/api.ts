@@ -280,11 +280,30 @@ export interface Domain {
   csr?: string;     // PEM CSR; empty on domains created before this feature
   enabled: boolean;
   created_at: number; // unix seconds
-  certificate_source?: "manual" | "openbao";
+  certificate_source?: "manual" | "openbao" | "acme";
   pki_mount?: string;
   pki_role?: string;
   cert_ttl_seconds?: number;
   cert_expires_at?: number;
+  acme?: ACMEStatus;
+}
+
+export interface ACMEStatus {
+  email: string;
+  directory: string;
+  pending: boolean;       // no certificate yet, or an issue is queued
+  failures?: number;
+  last_error?: string;
+  last_attempt?: number;  // unix seconds
+  retry_after?: number;   // unix seconds
+}
+
+export interface ACMEDomainRequest {
+  enabled: boolean;
+  email: string;
+  staging: boolean;
+  directory?: string;
+  accept_tos: boolean;
 }
 
 export interface IngressTLSPolicy {
@@ -300,10 +319,11 @@ export interface CreateDomainRequest {
   name: string;
   tls_cert?: string;
   tls_key?: string;
-  certificate_source?: "manual" | "openbao";
+  certificate_source?: "manual" | "openbao" | "acme";
   pki_mount?: string;
   pki_role?: string;
   cert_ttl_seconds?: number;
+  acme?: ACMEDomainRequest;
 }
 
 export interface OpenBaoDomainRequest {
@@ -833,6 +853,8 @@ export const api = {
     request<Domain>("POST", `/api/domains/${id}/import-cert`, { tls_cert: cert }),
   setDomainOpenBao: (id: string, config: OpenBaoDomainRequest) =>
     request<Domain>("POST", `/api/domains/${id}/openbao`, config),
+  setDomainACME: (id: string, config: ACMEDomainRequest) =>
+    request<Domain>("POST", `/api/domains/${id}/acme`, config),
   renewDomainOpenBao: (id: string) =>
     request<Domain>("POST", `/api/domains/${id}/renew`, {}),
   getIngressTLSPolicy: () => request<IngressTLSPolicy>("GET", "/api/ingress-tls-policy"),

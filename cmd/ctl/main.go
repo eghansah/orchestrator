@@ -122,6 +122,8 @@ doneFlags:
 		baoCmd(server, rest)
 	case "network":
 		networkCmd(server, rest)
+	case "domain":
+		domainCmd(webBase, rest)
 	case "export":
 		exportCmd(webBase, rest)
 	case "import":
@@ -156,6 +158,7 @@ Commands:
   wait    Wait for a workload to be running
   mcp     Serve the cluster to an AI agent over MCP (stdio)
   ingress Manage ingress routing rules
+  domain  Manage domains and their TLS certificates (including Let's Encrypt)
   deploy  Deploy an app from a Compose file and follow it
   rollback Restore an earlier release of an app
   app     List apps and releases, or cancel a deploy
@@ -172,7 +175,7 @@ Commands:
 
 Flags:
   --server HOST:PORT   orchestrator gRPC address (default: localhost:7946)
-  --web URL            web console base URL for export/import (default: http://localhost:7948)
+  --web URL            web console base URL for domain/export/import (default: http://localhost:7948)
   --token TOKEN        admin token (default: ORCHESTRATOR_TOKEN env or ~/.config/orchestrator/token)
   --server-pin PIN     expected server certificate pin (sha256:...); see 'ctl login'
   --data-dir DIR       local node data dir, for verifying localhost (default: ~/.local/share/orchestrator)

@@ -264,3 +264,36 @@ func backendBlock(t *testing.T, cfg, name string) string {
 	}
 	return rest[:end]
 }
+
+func TestGenerateHAProxyCfgAnswersACMEChallengeBeforeRedirect(t *testing.T) {
+	d := newTestDaemon()
+	token := "tok" + strings.Repeat("A", 40)
+	auth := token + "." + strings.Repeat("B", 43)
+	cfg := ingresscfg.Config{
+		Backends:       []ingresscfg.Backend{{ID: "secure", Host: "secure.example.com", TLSCert: "cert", TLSKey: "key"}},
+		ACMEChallenges: []ingresscfg.ACMEChallenge{{Host: "Secure.Example.com", Token: token, KeyAuth: auth}},
+	}
+	http := frontendBlock(t, d.generateHAProxyCfg(cfg), "fe_http")
+	answer := "http-request return status 200 content-type text/plain string \"" + auth + "\" if acme_h0 acme_p0"
+	redirect := "http-request redirect scheme https"
+	if !strings.Contains(http, answer) || !strings.Contains(http, "acl acme_p0 path /.well-known/acme-challenge/"+token) || !strings.Contains(http, "acl acme_h0 hdr(host),field(1,:),lower -i secure.example.com") {
+		t.Fatalf("challenge is not answered:\n%s", http)
+	}
+	if strings.Index(http, answer) > strings.Index(http, redirect) {
+		t.Fatalf("the challenge must be answered before the HTTPS redirect:\n%s", http)
+	}
+	if strings.Contains(frontendBlock(t, d.generateHAProxyCfg(cfg), "fe_https"), "acme") {
+		t.Fatal("challenges belong on the plain HTTP listener only")
+	}
+}
+
+func TestGenerateHAProxyCfgDropsMalformedACMEChallenge(t *testing.T) {
+	d := newTestDaemon()
+	cfg := ingresscfg.Config{ACMEChallenges: []ingresscfg.ACMEChallenge{
+		{Host: "a.example.com", Token: "tok", KeyAuth: "\"\nhttp-request allow"},
+		{Host: "*.example.com", Token: strings.Repeat("a", 43), KeyAuth: strings.Repeat("a", 43) + "." + strings.Repeat("b", 43)},
+	}}
+	if got := d.generateHAProxyCfg(cfg); strings.Contains(got, "acme") || strings.Contains(got, "http-request allow") {
+		t.Fatalf("malformed challenge reached the HAProxy config:\n%s", got)
+	}
+}
