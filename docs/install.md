@@ -200,6 +200,70 @@ existing install, and the RHEL family.
 - Host HAProxy for ports 80/443 — [deploy.md §9](deploy.md#9-deploy-proxyd-and-ingressd) (stays root-owned and manual, consistent with this project's usermode-only design)
 - `ingressd` running directly on the host instead of as an auto-deployed container — see [docs/ingressd.service](ingressd.service) and [production.md](production.md)
 
+## Recovering from a failed install
+
+`install.sh` is safe to repeat: it skips what is done and restarts only services
+whose configuration changed. Fix the cause, then run it again with the same
+flags. Answers you gave at the prompts are offered as defaults; settings it never
+asks about (such as `--ingressd-http`) must be given again. Run it as `orch`,
+logged in directly (ssh), from the folder you installed from.
+
+| Where it stopped | What to do |
+|---|---|
+| Preflight (`newuidmap`, `/etc/subuid`, cgroup delegation) | Fix it as described under Troubleshooting, then run it again |
+| The orchestrator keeps restarting | `systemctl --user status orchestrator` and `journalctl --user -u orchestrator -n 60`, fix what they name, run it again. A newer `install.sh` rewrites out-of-date unit files, so upgrading and running it again also repairs those |
+| OpenBao, before it showed the keys (for example "needs an interactive terminal") | Run it again in a terminal |
+| OpenBao, after it showed the keys, or "initialised but not connected" | See below |
+
+### OpenBao is initialised but not connected
+
+The keys are shown only once, so a second run cannot show them again. It needs
+the root token you saved, and OpenBao must be unsealed (`ctl bao unseal`, three
+times):
+
+```bash
+read -rs -p 'OpenBao root token: ' BAO_TOKEN; echo; export BAO_TOKEN
+bash install.sh --bootstrap       # with the flags you used before
+unset BAO_TOKEN
+```
+
+If the root token is lost but you have three of the unseal keys, OpenBao can
+issue a new one (`bao operator generate-root`; not tested here). If you have
+neither, that OpenBao cannot be recovered, and the only way on is to start over
+as below, which discards what it holds.
+
+### Starting over on the same machine
+
+There is no uninstall command. These steps tear down one node and leave the
+user, `/etc/subuid` and lingering as they are, so `prepare-host.sh` does not
+need to run again. Run them as `orch`. They move the data aside and do not
+delete it:
+
+```bash
+export PATH=$HOME/.local/share/orchestrator/vendor/nerdctl-full/bin:$PATH
+systemctl --user disable --now proxyd.service orchestrator.service openbao.service
+containerd-rootless-setuptool.sh uninstall
+rm -f ~/.config/systemd/user/{orchestrator,proxyd,openbao}.service
+systemctl --user daemon-reload
+stamp=$(date +%Y%m%d-%H%M%S)
+mv ~/.local/share/orchestrator ~/.local/share/orchestrator.old-$stamp
+mv ~/.local/share/containerd   ~/.local/share/containerd.old-$stamp
+mv ~/.local/share/nerdctl      ~/.local/share/nerdctl.old-$stamp
+```
+
+Then run `install.sh` again for a fresh install. The data directory holds the
+cluster state, the tokens and OpenBao's data, and the other two hold containers
+and images. Delete the `.old-*` folders only once you are sure you do not need
+them. The vendored nerdctl lives inside the data directory, so run the
+`containerd-rootless-setuptool.sh uninstall` step before moving it. This tears
+down only this node. In a cluster, the other nodes still know about it; how to
+remove it from the cluster is not covered here and not tested.
+
+Tested on an Ubuntu 24.04 VM: an install that failed after OpenBao was
+initialised, run again with and without `BAO_TOKEN`, and this reset followed by a
+fresh install. Not tested: `bao operator generate-root`, a sealed OpenBao, a
+failed join, and the RHEL family.
+
 ## Troubleshooting
 
 **"newuidmap not found" / "no /etc/subuid entry"**
@@ -211,10 +275,13 @@ These must come from your OS's own trusted package (`shadow-utils` on Fedora/RHE
 `journalctl --user -u orchestrator` shows `nerdctl probe failed ... nsenter:
 ... Operation not permitted`. The units written by v0.2.2 and earlier set
 `PrivateTmp=yes`, which on Ubuntu 24.04 and Debian 13 stops the orchestrator
-entering rootlesskit's namespace. v0.2.3 no longer sets it. To repair a node,
-delete the `PrivateTmp=yes` line from `~/.config/systemd/user/orchestrator.service`
-and `proxyd.service`, then `systemctl --user daemon-reload` and
-`systemctl --user restart orchestrator proxyd`, and run `install.sh` again.
+entering rootlesskit's namespace. v0.2.3 no longer sets it. Run the v0.2.3
+`install.sh` again: it rewrites the old unit files and restarts the services.
+Then see [Recovering from a failed install](#recovering-from-a-failed-install) if
+the OpenBao step still asks for a token. To repair by hand instead, delete the
+`PrivateTmp=yes` line from `~/.config/systemd/user/orchestrator.service` and
+`proxyd.service`, then `systemctl --user daemon-reload` and
+`systemctl --user restart orchestrator proxyd`.
 
 **"cgroup controllers ... are not delegated"**
 
