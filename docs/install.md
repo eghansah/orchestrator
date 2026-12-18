@@ -34,7 +34,8 @@ Run in a terminal, `install.sh` asks for anything not given as an option:
 | This node's IP | `--data-addr` | A list, shown when the machine has several addresses |
 | Where apps are served | `--ingressd-http`, `--ingressd-https` | `127.0.0.1` (behind your own proxy), every interface, or one address |
 | Mesh overlay | `--mesh` | Needed for replicas to be served across nodes |
-| Web console over HTTPS | `--web-tls` | |
+| Where the web console listens | `--web-addr` | This server only (`127.0.0.1`), every interface, or one address from the list. The default is the address other nodes reach this node on (`--data-addr`), so the console listens where the cluster does; a re-run offers the address already in use |
+| Web console over HTTPS | `--web-tls` | Offered as the default when the console is reachable from the network |
 | LDAP / Active Directory sign-in | `--ldap-addr` and the other `--ldap-*` | See below |
 | OpenBao | `--skip-openbao` | First node only |
 
