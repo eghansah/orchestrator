@@ -4,6 +4,15 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## v0.2.4 — The installer asks for the OpenBao token (2026-12-18)
+
+- The installer asks for the OpenBao root token when OpenBao is already initialised and `BAO_TOKEN` is not set, instead of stopping with "initialised but not connected". Typing is hidden, there are three tries, and each token is checked before it is used. Without a terminal, or with `--non-interactive`, it still stops and says to set `BAO_TOKEN`.
+- Fixed: running the OpenBao step again could fail at random with "path is already in use at secret/" (3 of 40 runs in a test), because the check for an existing secrets engine could miss it.
+- Fixed: running the installer again after the OpenBao CA was registered failed with HTTP 409; it is now treated as already registered.
+- New: "Recovering from a failed install" in `docs/install.md`, covering each place an install can stop, the root-token rerun, and a tested reset-and-reinstall procedure.
+
+---
+
 ## v0.2.3 — Install fix for Ubuntu 24.04 and Debian 13 (2026-12-18)
 
 - Fixed: on Ubuntu 24.04 and Debian 13 the orchestrator exited at startup (`nsenter: ... Operation not permitted` at its nerdctl probe) and restarted in a loop, so the installer failed at the OpenBao step with "connection refused" on the web console. The generated `orchestrator` and `proxyd` user units no longer set `PrivateTmp`, and neither do the sample units in `docs/`. To repair a node installed with an earlier release, delete the `PrivateTmp=yes` line from `~/.config/systemd/user/orchestrator.service` and `proxyd.service`, then `systemctl --user daemon-reload` and restart both.
