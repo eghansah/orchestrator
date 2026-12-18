@@ -4,6 +4,13 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## v0.2.3 — Install fix for Ubuntu 24.04 and Debian 13 (2026-12-18)
+
+- Fixed: on Ubuntu 24.04 and Debian 13 the orchestrator exited at startup (`nsenter: ... Operation not permitted` at its nerdctl probe) and restarted in a loop, so the installer failed at the OpenBao step with "connection refused" on the web console. The generated `orchestrator` and `proxyd` user units no longer set `PrivateTmp`, and neither do the sample units in `docs/`. To repair a node installed with an earlier release, delete the `PrivateTmp=yes` line from `~/.config/systemd/user/orchestrator.service` and `proxyd.service`, then `systemctl --user daemon-reload` and restart both.
+- New: `make test-installer` installs the installer zip on a fresh QEMU/KVM VM (Debian 12 or 13, Ubuntu 24.04) and checks that the services come up (`scripts/vmtest/`).
+
+---
+
 ## v0.2.2 — LDAP sign-in in the installer (2026-12-17)
 
 - The installer can set up LDAP / Active Directory sign-in (`--ldap-*`, or asked for in a terminal) and keeps it on a re-run.

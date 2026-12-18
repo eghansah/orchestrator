@@ -56,7 +56,7 @@ OPENBAO_RELEASE_URL := https://github.com/openbao/openbao/releases/download/v$(O
 OPENBAO_AMD64       := openbao_$(OPENBAO_VERSION)_linux_amd64.tar.gz
 include mk/openbao-checksums.mk
 
-.PHONY: all build web images registry-image meshrouterd-image nettest-image secret-fetcher-image release check-image-platforms vendor-nerdctl offline-release installer clean
+.PHONY: all build web images registry-image meshrouterd-image nettest-image secret-fetcher-image release check-image-platforms vendor-nerdctl offline-release installer test-installer clean
 
 # ── Local build ───────────────────────────────────────────────────────────────
 
@@ -287,6 +287,12 @@ $(DIST)/$(INSTALLER_NAME).zip: \
 	cd $(DIST)/tmp && zip -qr ../$(INSTALLER_NAME).zip $(INSTALLER_NAME)
 	cd $(DIST) && sha256sum $(INSTALLER_NAME).zip > $(INSTALLER_NAME).zip.sha256
 	rm -rf $(DIST)/tmp/$(INSTALLER_NAME)
+
+# Installs the newest dist/ installer zip on a fresh QEMU/KVM VM (Debian 12 by
+# default; DISTRO=ubuntu2404) and checks that the services come up. Needs
+# qemu, genisoimage and /dev/kvm; no root. Run `make installer` first.
+test-installer:
+	scripts/vmtest/run.sh $(INSTALLER_ZIP)
 
 # ── Housekeeping ──────────────────────────────────────────────────────────────
 # `clean` wipes dist/ including the vendored nerdctl-full cache, so the next
