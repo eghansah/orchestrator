@@ -4,6 +4,13 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## v0.4.1 — Mesh network on newer nerdctl; installer asks where the console listens (2026-12-18)
+
+- Fixed: on nerdctl 2.x the mesh network `mesh0` was never created. A missing network was reported as `no network found matching: mesh0`, which was not recognised as "missing", so `meshrouterd` failed every 5 seconds with `mesh network is not ready` and `ingressd` started without the mesh. It is now created as intended.
+- New: the installer asks which interface the web console listens on (this server only, every interface, or one address). The default is the address already installed, otherwise the address other nodes reach this node on (`--data-addr`), otherwise the machine's only address, otherwise loopback. `--web-addr` skips the question, and non-interactive installs are unchanged. The HTTPS question defaults to yes when the console is reachable from the network.
+
+---
+
 ## v0.4.0 — Sign in with `ctl login`; revocable tokens and contexts (2026-12-18)
 
 - New: `ctl login --context NAME --user USER` signs in with the same account as the web console (including MFA), creates a named, expiring, revocable API token and saves it for that cluster. `ctl logout` revokes it. Tokens work for `ctl` and the web API, are checked on every call, and stop working when revoked, expired, or when their owner is disabled.
