@@ -5,8 +5,10 @@ only over [Tailscale](https://tailscale.com). Replace `example.com` with your
 domain.
 
 > **How far this is tested.** The orchestrator, `ingressd` and Tailscale node
-> addresses have been run together on one Linux machine. This guide as a whole
-> has not been followed on a fresh Ubuntu server; the firewall, HAProxy,
+> addresses have been run together on one Linux machine. The installer itself
+> is tested end to end on fresh Debian 12, Debian 13 and Ubuntu 24.04 VMs
+> ([install.md](install.md#testing-the-installer-on-a-vm)). This guide as a whole
+> has not been followed on a fresh server; the firewall, HAProxy,
 > `certbot`, `tailscale serve` and Cloudflare Tunnel steps are untested (the
 > HAProxy configuration passes a syntax check).
 

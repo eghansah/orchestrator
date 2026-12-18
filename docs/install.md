@@ -67,7 +67,7 @@ Build on a machine with internet access (amd64 only):
 make installer   # dist/orchestrator-installer-<version>-linux-amd64.zip
 ```
 
-On the new box (Debian/Ubuntu or RHEL family, kernel 5.11+):
+On the new box (Debian/Ubuntu or RHEL family, kernel 5.11+; the installer is tested in VMs on Debian 12, Debian 13 and Ubuntu 24.04, see [Testing the installer](#testing-the-installer-on-a-vm)):
 
 ```bash
 unzip orchestrator-installer-*.zip && cd orchestrator-installer-*/
@@ -163,6 +163,33 @@ so choose it then.
 
 Each run is idempotent — re-running `install.sh` with the same flags is safe and only restarts services whose configuration actually changed.
 
+## Testing the installer on a VM
+
+```bash
+make installer         # build dist/orchestrator-installer-<version>-linux-amd64.zip
+make test-installer    # install it on a fresh VM and check that it works
+```
+
+[`scripts/vmtest/run.sh`](../scripts/vmtest/run.sh) boots a cloud image under
+QEMU/KVM (no root, no libvirt; it needs `qemu-system-x86_64`, `qemu-img`,
+`genisoimage` and `/dev/kvm`). It runs `prepare-host.sh` and
+`install.sh --bootstrap` as `orch`, checks that `orchestrator`, `containerd` and
+`proxyd` are active, the web console answers and `nerdctl info` works, then runs
+`install.sh` again to check that it is safe to repeat. The base image is
+downloaded once, checked against the distribution's checksums, and cached in
+`~/.cache/orchestrator-vmtest/`; each run uses a throwaway disk.
+
+| Variable | Effect |
+|---|---|
+| `DISTRO=debian12` (default), `debian13`, `ubuntu2404` | Guest image |
+| `INSTALL_ARGS='--mesh'` | Extra `install.sh` flags |
+| `SCRIPTS_FROM_TREE=0` | Use the zip's own scripts. By default `install.sh`, `prepare-host.sh` and `install-openbao.sh` come from your checkout, so a script change is tested without rebuilding the zip |
+| `KEEP=1`, `BOOT_ONLY=1` | Leave the VM running and print the ssh command, or only boot it |
+
+On a failed install it prints the orchestrator's journal and any AppArmor
+denials. Not covered: joining a second node, the mesh across hosts, upgrading an
+existing install, and the RHEL family.
+
 ## Out of scope
 
 `install.sh` sets up the rootless container runtime and the orchestrator/proxyd systemd services only, and does so entirely as an unprivileged user — it never runs as root and never shells out to `sudo`. A couple of one-time host settings are still genuinely root-only; `install.sh` only *checks* for them and, if missing, fails (or warns) with the exact command an administrator needs to run once, out-of-band:
@@ -178,6 +205,16 @@ Each run is idempotent — re-running `install.sh` with the same flags is safe a
 **"newuidmap not found" / "no /etc/subuid entry"**
 
 These must come from your OS's own trusted package (`shadow-utils` on Fedora/RHEL, `uidmap` on Debian/Ubuntu) or an existing `/etc/subuid`/`/etc/subgid` entry. `install.sh` deliberately does not install packages — stage the package through your normal air-gapped provisioning process (internal mirror, pre-baked image, etc.) and re-run.
+
+**The orchestrator restarts in a loop; the install fails with "could not register the OpenBao CA ... Connection refused"**
+
+`journalctl --user -u orchestrator` shows `nerdctl probe failed ... nsenter:
+... Operation not permitted`. The units written by v0.2.2 and earlier set
+`PrivateTmp=yes`, which on Ubuntu 24.04 and Debian 13 stops the orchestrator
+entering rootlesskit's namespace. v0.2.3 no longer sets it. To repair a node,
+delete the `PrivateTmp=yes` line from `~/.config/systemd/user/orchestrator.service`
+and `proxyd.service`, then `systemctl --user daemon-reload` and
+`systemctl --user restart orchestrator proxyd`, and run `install.sh` again.
 
 **"cgroup controllers ... are not delegated"**
 

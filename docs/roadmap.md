@@ -39,6 +39,36 @@ as it does locally. Placing services separately across nodes can follow.
   [`paas-implementation-plan.md`](paas-implementation-plan.md). Until then,
   `ctl stack` runs multi-service files without releases.
 
+## 🟡 App files: secrets, volumes and service names
+
+An app file (`ctl deploy`) holds one service. Several things a real app needs are
+not there yet. The workarounds use `ctl stack`, which has no releases or rollback.
+
+- **Secrets.** Environment values are stored in plain text, and `secrets`,
+  `volumes` and `${VARIABLES}` are refused ([`apps.md`](apps.md)). Want: secret
+  references in the app file, delivered the way `ctl stack` does into
+  `/run/secrets`. Until then, run the workload as a `ctl stack`. Rotating a
+  secret that signs sessions (such as a JWT key) logs everyone out; see the
+  rotation policies below.
+- **Volumes and databases.** Apps cannot have volumes, so there is no Postgres as
+  an app. Use an external database, or a `ctl stack` workload with a volume
+  pinned to one node. The Postgres add-on under PaaS-style app deployment is the
+  same gap.
+- **A stable internal address.** An app cannot register itself as a named
+  service. `ctl service create` by hand gives it a port from 40000–42767, which
+  you learn afterwards. Want: a line in the app file that registers the service,
+  with a name and port known in advance.
+
+## 🟡 App releases: ordering and health
+
+- **Pre-deploy step and ordering.** There is no migration job before a release
+  and no ordering between apps, so sequence deploys yourself, or run migrations
+  when the app starts.
+- **Restart on unhealthy.** A health check decides only whether a release goes
+  live ([`apps.md`](apps.md)). A container that turns unhealthy later is not
+  restarted, and `restart: always` covers only a process that exits. Want:
+  restart or replace an instance that keeps failing its check.
+
 ## 🟢 Control-plane and worker roles in one binary
 
 Run the same `orchestrator` binary as control plane, worker, or both. Keep Raft
