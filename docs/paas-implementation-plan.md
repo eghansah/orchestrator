@@ -224,6 +224,16 @@ must land before app files accept `secrets`. See
 
 #### 6. Let's Encrypt
 
+**Built (HTTP-01, named hosts).** `internal/acmecert`, the leader loop in
+`cmd/orchestrator/acme_certificates.go`, challenge serving in `ingresscfg` and
+`ingressd`, `ctl domain` and the web console. Differences from the plan below:
+the challenge lives on the `Domain` record (one order per domain at a time), a
+stored order is not resumed (a new order starts), renewal is 30 days early
+through `domaincert.RenewalDueFor`, the account key is per domain, and the
+cluster protocol is 6. Still open: wildcard certificates (DNS-01), MCP tools for
+domains, and the acceptance run against Let's Encrypt staging on a real host.
+Operator documentation is in `production.md`.
+
 - **Packages:** `domaincert`, `ingresscfg`, `cmd/ingressd`, `cmd/orchestrator`.
 - **State/API:** ACME account, pending order and token; certificate source
   `acme`. `golang.org/x/crypto` is already a dependency.

@@ -16,7 +16,7 @@ import {
   Textarea,
 } from "@cloudscape-design/components";
 import Table from "../components/SortedTable";
-import { api, Domain, CreateDomainRequest } from "../api";
+import { api, Domain, CreateDomainRequest, ACMEDomainRequest } from "../api";
 import { formatAge } from "../api";
 
 interface Props {
@@ -54,7 +54,7 @@ export default function Domains({ onNavigate }: Props) {
   }
 
   function openCreate() {
-    setForm({ name: "", tls_cert: "", tls_key: "", certificate_source: "manual", pki_mount: "pki", pki_role: "", cert_ttl_seconds: 2592000 });
+    setForm({ name: "", tls_cert: "", tls_key: "", certificate_source: "manual", pki_mount: "pki", pki_role: "", cert_ttl_seconds: 2592000, acme: { enabled: true, email: "", staging: false, accept_tos: false } });
     setShowCreate(true);
   }
 
@@ -78,7 +78,7 @@ export default function Domains({ onNavigate }: Props) {
     if (!form.name) { addFlash("error", "Domain name is required"); return; }
     try {
       const resp = await api.createDomain(form);
-      const userProvidedCert = form.certificate_source === "openbao" || !!(form.tls_cert && form.tls_key);
+      const userProvidedCert = form.certificate_source === "openbao" || form.certificate_source === "acme" || !!(form.tls_cert && form.tls_key);
       closeCreate();
       load();
       if (!userProvidedCert) {
@@ -195,6 +195,12 @@ export default function Domains({ onNavigate }: Props) {
             >
               Issue and renew this domain's certificate with OpenBao
             </Checkbox>
+            <Checkbox
+              checked={form.certificate_source === "acme"}
+              onChange={(e) => setForm((f) => ({ ...f, certificate_source: e.detail.checked ? "acme" : "manual" }))}
+            >
+              Get and renew this domain's certificate from Let's Encrypt (ACME)
+            </Checkbox>
             {form.certificate_source === "openbao" ? (
               <>
                 <Alert type="info">OpenBao must have a PKI intermediate and a signing role for this hostname. The orchestrator uses its configured OpenBao connection.</Alert>
@@ -207,6 +213,21 @@ export default function Domains({ onNavigate }: Props) {
                 <FormField label="Requested certificate lifetime (days)" description="OpenBao may apply a shorter role limit. Allowed: 1 hour to 90 days.">
                   <Input type="number" value={String((form.cert_ttl_seconds ?? 2592000) / 86400)} onChange={(e) => setForm((f) => ({ ...f, cert_ttl_seconds: Math.round(Number(e.detail.value) * 86400) }))} />
                 </FormField>
+              </>
+            ) : form.certificate_source === "acme" ? (
+              <>
+                <Alert type="info">
+                  The leader requests the certificate within a minute and renews it 30 days before it expires. The name must be public, point at this cluster, and reach ingressd on port 80 (the CA fetches /.well-known/acme-challenge/ over plain HTTP). Wildcards are not supported.
+                </Alert>
+                <FormField label="Account email" description="The CA sends expiry and problem notices here.">
+                  <Input value={form.acme?.email ?? ""} onChange={(e) => setForm((f) => ({ ...f, acme: { ...(f.acme as ACMEDomainRequest), email: e.detail.value } }))} placeholder="ops@example.com" />
+                </FormField>
+                <Checkbox checked={!!form.acme?.staging} onChange={(e) => setForm((f) => ({ ...f, acme: { ...(f.acme as ACMEDomainRequest), staging: e.detail.checked } }))}>
+                  Use Let's Encrypt staging (certificates are not trusted by browsers; use it to test)
+                </Checkbox>
+                <Checkbox checked={!!form.acme?.accept_tos} onChange={(e) => setForm((f) => ({ ...f, acme: { ...(f.acme as ACMEDomainRequest), accept_tos: e.detail.checked } }))}>
+                  I accept the CA's terms of service
+                </Checkbox>
               </>
             ) : (
               <>

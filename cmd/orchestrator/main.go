@@ -532,6 +532,7 @@ func main() {
 	ctrl.SetCronScheduler(cronSched)
 	go cronSched.Run(ctx)
 	go managedCertificateLoop(ctx, peer, ctrl)
+	go acmeCertificateLoop(ctx, peer)
 
 	// Once we are leader, register this node in the cluster state.
 	go selfRegisterLoop(ctx, peer, cfg.nodeID, grpcAdvertise, cfg.dataAddr, ownCertDER, meshPubKey, meshEndpoint)
@@ -2136,7 +2137,7 @@ func ingressStateHash(state internraft.ClusterState) uint64 {
 		h ^= fnvStr(svc.Name) ^ uint64(svc.SystemPort)*2654435761
 	}
 	for _, d := range state.Domains {
-		h ^= fnvStr(d.ID) ^ fnvStr(d.Name) ^ fnvStr(d.TLSCert)
+		h ^= fnvStr(d.ID) ^ fnvStr(d.Name) ^ fnvStr(d.TLSCert) ^ fnvStr(d.ACMEToken) ^ fnvStr(d.ACMEKeyAuth)<<1
 		if d.Enabled {
 			h ^= 1
 		}

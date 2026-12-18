@@ -26,8 +26,7 @@ attach a database, roll back.
 
 - **Design:** [`paas-design.md`](paas-design.md)
 - **Status:** deploying an existing image works, see [`apps.md`](apps.md).
-- **Needs:** rootless BuildKit, Let's Encrypt,
-  Postgres add-on, deploy tokens.
+- **Needs:** rootless BuildKit, Postgres add-on, deploy tokens.
 
 ## 🟢 Multi-service apps
 

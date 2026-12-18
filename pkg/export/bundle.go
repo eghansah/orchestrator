@@ -59,6 +59,8 @@ type DomainEntry struct {
 	PKIMount          string `yaml:"pki_mount,omitempty"`
 	PKIRole           string `yaml:"pki_role,omitempty"`
 	CertTTLSeconds    uint32 `yaml:"cert_ttl_seconds,omitempty"`
+	ACMEEmail         string `yaml:"acme_email,omitempty"` // the account key is not exported; the importing cluster registers its own
+	ACMEDirectory     string `yaml:"acme_directory,omitempty"`
 }
 
 type IngressEntry struct {
@@ -177,6 +179,8 @@ func FromState(state internraft.ClusterState) Bundle {
 			PKIMount:          d.PKIMount,
 			PKIRole:           d.PKIRole,
 			CertTTLSeconds:    d.CertTTLSeconds,
+			ACMEEmail:         d.ACMEEmail,
+			ACMEDirectory:     d.ACMEDirectory,
 		})
 	}
 

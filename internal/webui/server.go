@@ -34,6 +34,7 @@ import (
 	"github.com/pquerna/otp/totp"
 
 	"github.com/eghansah/orchestrator/docs"
+	"github.com/eghansah/orchestrator/internal/acmecert"
 	"github.com/eghansah/orchestrator/internal/agent"
 	"github.com/eghansah/orchestrator/internal/baoclient"
 	"github.com/eghansah/orchestrator/internal/control"
@@ -235,6 +236,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/domains/{id}/regenerate", a(s.handleRegenerateDomainKeys))
 	mux.Handle("POST /api/domains/{id}/import-cert", a(s.handleImportDomainCert))
 	mux.Handle("POST /api/domains/{id}/openbao", a(s.handleSetDomainOpenBao))
+	mux.Handle("POST /api/domains/{id}/acme", a(s.handleSetDomainACME))
 	mux.Handle("POST /api/domains/{id}/renew", a(s.handleRenewDomainOpenBao))
 	mux.Handle("GET /api/ingress-tls-policy", a(s.handleGetIngressTLSPolicy))
 	mux.Handle("POST /api/ingress-tls-policy", a(s.handleSetIngressTLSPolicy))
@@ -1569,17 +1571,18 @@ func (s *Server) handleSetIngressTLSPolicy(w http.ResponseWriter, r *http.Reques
 // domainJSON is the public representation of a Domain — the private key is
 // intentionally omitted and never returned after the initial create response.
 type domainJSON struct {
-	ID                string `json:"id"`
-	Name              string `json:"name"`
-	TLSCert           string `json:"tls_cert"`
-	CSR               string `json:"csr"`
-	Enabled           bool   `json:"enabled"`
-	CreatedAt         int64  `json:"created_at"`
-	CertificateSource string `json:"certificate_source"`
-	PKIMount          string `json:"pki_mount,omitempty"`
-	PKIRole           string `json:"pki_role,omitempty"`
-	CertTTLSeconds    uint32 `json:"cert_ttl_seconds,omitempty"`
-	CertExpiresAt     int64  `json:"cert_expires_at,omitempty"`
+	ID                string          `json:"id"`
+	Name              string          `json:"name"`
+	TLSCert           string          `json:"tls_cert"`
+	CSR               string          `json:"csr"`
+	Enabled           bool            `json:"enabled"`
+	CreatedAt         int64           `json:"created_at"`
+	CertificateSource string          `json:"certificate_source"`
+	PKIMount          string          `json:"pki_mount,omitempty"`
+	PKIRole           string          `json:"pki_role,omitempty"`
+	CertTTLSeconds    uint32          `json:"cert_ttl_seconds,omitempty"`
+	CertExpiresAt     int64           `json:"cert_expires_at,omitempty"`
+	ACME              *acmeStatusJSON `json:"acme,omitempty"`
 }
 
 // domainWithKeyJSON is returned only once, at creation or key regeneration,
@@ -1601,6 +1604,7 @@ func domainToJSON(d types.Domain) domainJSON {
 		PKIMount:          d.PKIMount,
 		PKIRole:           d.PKIRole,
 		CertTTLSeconds:    d.CertTTLSeconds,
+		ACME:              acmeStatus(d),
 	}
 	if block, _ := pem.Decode([]byte(d.TLSCert)); block != nil {
 		if cert, err := x509.ParseCertificate(block.Bytes); err == nil {
@@ -1627,13 +1631,14 @@ func (s *Server) handleListDomains(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handleCreateDomain(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Name              string `json:"name"`
-		TLSCert           string `json:"tls_cert"`
-		TLSKey            string `json:"tls_key"`
-		CertificateSource string `json:"certificate_source"`
-		PKIMount          string `json:"pki_mount"`
-		PKIRole           string `json:"pki_role"`
-		CertTTLSeconds    uint32 `json:"cert_ttl_seconds"`
+		Name              string      `json:"name"`
+		TLSCert           string      `json:"tls_cert"`
+		TLSKey            string      `json:"tls_key"`
+		CertificateSource string      `json:"certificate_source"`
+		PKIMount          string      `json:"pki_mount"`
+		PKIRole           string      `json:"pki_role"`
+		CertTTLSeconds    uint32      `json:"cert_ttl_seconds"`
+		ACME              acmeRequest `json:"acme"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -1650,6 +1655,21 @@ func (s *Server) handleCreateDomain(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, "domain name already exists")
 			return
 		}
+	}
+	if req.CertificateSource == "acme" {
+		// No certificate yet: the domain serves plain HTTP (which the CA needs
+		// for the challenge) until the leader's next pass issues one.
+		d := types.Domain{ID: newDomainID(), Name: req.Name, Enabled: true, CreatedAt: time.Now()}
+		if err := applyACMEConfig(&d, req.ACME); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if err := s.peer.ApplyDomain(d); err != nil {
+			writeError(w, raftHTTPStatus(err), "apply domain: "+err.Error())
+			return
+		}
+		writeJSON(w, domainToJSON(d))
+		return
 	}
 	if req.CertificateSource == "openbao" {
 		if !s.peer.IsLeader() {
@@ -1758,6 +1778,29 @@ func (s *Server) handleUpdateDomain(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+	}
+	if existing.CertificateSource == "acme" {
+		if (req.TLSCert != "" && req.TLSCert != existing.TLSCert) || req.TLSKey != "" {
+			writeError(w, http.StatusBadRequest, "turn off ACME management before uploading a certificate")
+			return
+		}
+		if newName != existing.Name {
+			if err := acmecert.ValidateName(newName); err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			// The old certificate does not cover the new name; serve none until
+			// the leader issues one.
+			existing.Name = newName
+			existing.TLSCert, existing.TLSKey, existing.CSR = "", "", ""
+			existing.ACMEForceRenew, existing.ACMEFailures, existing.ACMERetryAfter = true, 0, time.Time{}
+			if err := s.peer.ApplyDomain(existing); err != nil {
+				writeError(w, raftHTTPStatus(err), "apply domain: "+err.Error())
+				return
+			}
+		}
+		writeJSON(w, domainToJSON(existing))
+		return
 	}
 	if existing.CertificateSource == "openbao" {
 		if (req.TLSCert != "" && req.TLSCert != existing.TLSCert) || req.TLSKey != "" {
@@ -1881,8 +1924,8 @@ func (s *Server) handleRegenerateDomainKeys(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusNotFound, "domain not found")
 		return
 	}
-	if existing.CertificateSource == "openbao" {
-		writeError(w, http.StatusBadRequest, "disable OpenBao management before regenerating keys")
+	if existing.CertificateSource == "openbao" || existing.CertificateSource == "acme" {
+		writeError(w, http.StatusBadRequest, "turn off automatic certificate management before regenerating keys")
 		return
 	}
 	var csrDetails csrSubject
@@ -1939,8 +1982,8 @@ func (s *Server) handleImportDomainCert(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusNotFound, "domain not found")
 		return
 	}
-	if existing.CertificateSource == "openbao" {
-		writeError(w, http.StatusBadRequest, "disable OpenBao management before importing a certificate")
+	if existing.CertificateSource == "openbao" || existing.CertificateSource == "acme" {
+		writeError(w, http.StatusBadRequest, "turn off automatic certificate management before importing a certificate")
 		return
 	}
 	if err := validateDomainCertificate(existing.Name, req.TLSCert, existing.TLSKey); err != nil {
@@ -1983,6 +2026,7 @@ func (s *Server) handleSetDomainOpenBao(w http.ResponseWriter, r *http.Request) 
 		d.CertificateSource = "manual"
 		d.PKIMount, d.PKIRole, d.CertTTLSeconds = "", "", 0
 	} else {
+		clearACME(&d)
 		d.CertificateSource = "openbao"
 		d.PKIMount, d.PKIRole, d.CertTTLSeconds = req.PKIMount, req.PKIRole, req.CertTTLSeconds
 		if err := domaincert.ValidateConfig(d); err != nil {
@@ -2008,17 +2052,21 @@ func (s *Server) handleSetDomainOpenBao(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleRenewDomainOpenBao(w http.ResponseWriter, r *http.Request) {
-	if !s.peer.IsLeader() {
-		writeError(w, http.StatusServiceUnavailable, "not the leader")
-		return
-	}
 	d, ok := s.peer.State().Domains[r.PathValue("id")]
 	if !ok {
 		writeError(w, http.StatusNotFound, "domain not found")
 		return
 	}
+	if d.CertificateSource == "acme" {
+		s.requestACMERenewal(w, d) // the leader issues it on its next pass
+		return
+	}
+	if !s.peer.IsLeader() {
+		writeError(w, http.StatusServiceUnavailable, "not the leader")
+		return
+	}
 	if d.CertificateSource != "openbao" {
-		writeError(w, http.StatusBadRequest, "domain is not managed by OpenBao")
+		writeError(w, http.StatusBadRequest, "domain is not managed by OpenBao or ACME")
 		return
 	}
 	bao, err := s.ctrl.BaoClient(r.Context())
@@ -4182,6 +4230,16 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 			PKIRole:           de.PKIRole,
 			CertTTLSeconds:    de.CertTTLSeconds,
 			CreatedAt:         time.Now(),
+		}
+		if d.CertificateSource == "acme" {
+			// Issued by this cluster's leader on its next pass; the terms were
+			// accepted when the bundle's source cluster was set up.
+			d.ACMEEmail, d.ACMEDirectory = de.ACMEEmail, de.ACMEDirectory
+			d.ACMEForceRenew = d.TLSCert == ""
+			if err := acmecert.ValidateName(d.Name); err != nil {
+				report.Errors = append(report.Errors, "domain "+de.Name+": "+err.Error())
+				continue
+			}
 		}
 		if d.CertificateSource == "openbao" {
 			if err := domaincert.ValidateConfig(d); err != nil {

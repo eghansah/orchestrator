@@ -468,7 +468,7 @@ SIGTERM/SIGINT forwarded to ingressd are passed to the HAProxy child so it drain
 
 ### TLS / HTTPS
 
-Domains with TLS certs stored in cluster state (via `ctl domain` or the web console) are written as `<id>.pem` files in `--certs-dir`. HAProxy loads all `.pem` files from the directory and performs SNI-based certificate selection automatically.
+Domains with TLS certs stored in cluster state (via `ctl domain`, the web console, or [Let's Encrypt](#lets-encrypt-acme-certificates)) are written as `<id>.pem` files in `--certs-dir`. HAProxy loads all `.pem` files from the directory and performs SNI-based certificate selection automatically.
 An ingress rule created with `ctl ingress create --host` uses the certificate of an enabled domain with the same hostname.
 
 The generated HTTPS listener requires TLS 1.2 or newer, permits only ECDHE AEAD cipher suites for TLS 1.2, and rejects connections whose SNI does not match a loaded certificate. For hostnames with a certificate, the HTTP listener redirects requests to HTTPS with status 308. HTTPS responses include `Strict-Transport-Security: max-age=31536000`, and both listeners set `X-Forwarded-Proto` for the backend. Routes without a certificate remain available over HTTP. No HTTPS listener or redirect is generated when `--https-addr` is empty.
@@ -479,9 +479,61 @@ The web console generates a self-signed domain certificate when none is supplied
 
 ```bash
 # Ingress with TLS — domain cert must exist in cluster state
-ctl domain create --name api.example.com --cert cert.pem --key key.pem
+ctl domain create api.example.com --cert cert.pem --key key.pem
 ctl ingress create --host api.example.com --path / --service api
+ctl domain list      # name, certificate source, expiry
 ```
+
+To have a CA sign a request while the private key stays in the cluster:
+
+```bash
+ctl domain create api.example.com               # self-signed placeholder, plus a CSR
+ctl domain csr api.example.com --output api.csr # send this to your CA
+ctl domain import-cert api.example.com --cert signed-fullchain.pem
+```
+
+`import-cert` refuses a certificate that does not match the stored key, does not cover the name, or is outside its validity period. Manual certificates are not renewed; repeat the steps before they expire. Both commands are refused for domains managed by ACME or OpenBao (turn that management off first).
+
+### Let's Encrypt (ACME) certificates
+
+The cluster can get and renew a domain's certificate itself, using the ACME HTTP-01 challenge (Let's Encrypt by default).
+
+```bash
+# Try it against Let's Encrypt staging first (untrusted certificates, generous limits)
+ctl domain create api.example.com --acme --email ops@example.com --accept-tos --staging
+ctl domain status api.example.com --wait      # exit 0 when issued, 7 if the attempt failed, 8 on timeout
+
+# Then switch the same domain to production
+ctl domain cert api.example.com --acme --email ops@example.com --accept-tos
+# Existing domains work too; the current certificate stays in place until the new one arrives
+ctl domain renew api.example.com               # issue now, ahead of schedule
+ctl domain cert api.example.com --off          # stop managing it; the certificate stays
+```
+
+The web console has the same options under Domains (create form) and on a domain's page (**Let's Encrypt**). `--json` is accepted everywhere. `--directory URL` selects another ACME CA.
+
+**What has to be true**
+
+- The name is a public DNS name pointing at the cluster. Wildcards, IP addresses and single-label names are refused; wildcards need DNS-01, which is not built.
+- Port 80 reaches `ingressd`. The CA fetches `http://<name>/.well-known/acme-challenge/<token>`, and the request can land on any node that the name resolves to.
+- Behind the host HAProxy, the TCP-passthrough setup in [deploy.md](deploy.md#configure-the-host-haproxy) already forwards port 80 to ingressd. If the host HAProxy terminates TLS instead, give port 80 a frontend that forwards at least `/.well-known/acme-challenge/` to `127.0.0.1:8080`, and let ingressd keep the certificate for the names it serves, or keep using `certbot` there.
+- Every node runs this release or newer. ACME domains need cluster protocol 6; until all nodes report it, the request is refused (or, for an existing domain, the issue waits) rather than risk an older node dropping the ACME settings. Nodes whose `ingressd` is the embedded image pick up the new image on upgrade; an `ingressd` you run by hand must be rebuilt, or it will not answer challenges.
+
+**How it works**
+
+1. The leader checks every ACME domain every 15 seconds. A domain is due when it has no certificate, when an issue was requested, or when less than a third of the certificate's lifetime is left (30 days for Let's Encrypt's 90-day certificates).
+2. It opens an order and writes the challenge token and key authorization into the domain record in Raft. Every node writes it into `ingress/config.json`, and `ingressd` answers that path on its HTTP listener, ahead of the HTTPS redirect and any route. This works before the domain has a route or a certificate.
+3. The leader waits 10 seconds for the challenge to reach every ingressd, then asks the CA to validate. On success the certificate and a fresh key replace the old ones and the challenge is removed; HAProxy reloads gracefully.
+4. A failed attempt (unreachable port 80, wrong DNS, CA error) keeps the current certificate, records the reason (`ctl domain status`, shown on the domain's page) and retries after 5 minutes, doubling up to 6 hours. This keeps a misconfigured domain well below Let's Encrypt's limit on failed validations. `ctl domain renew` or saving the configuration again resets the backoff.
+5. A leader change mid-order simply starts a new order; the old challenge is cleared. The account key is created once per domain and reused for renewals.
+
+**Limits**
+
+- HTTP-01 only. There is no wildcard support and no TLS-ALPN-01.
+- The ACME account key is stored in the Raft log in plaintext, like domain private keys. Protect Raft snapshots and backups accordingly.
+- Each ACME domain has its own account, so a cluster with many domains makes many registrations (Let's Encrypt allows 10 per 3 hours per IP).
+- Export bundles carry the account email and CA but not the account key; an imported ACME domain registers a new account and is issued on the importing cluster.
+- Changing a domain's name drops its certificate (it would not cover the new name) and requests a new one; the host is served over plain HTTP until it arrives.
 
 ---
 

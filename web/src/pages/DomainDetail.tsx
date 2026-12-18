@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Alert,
+  Checkbox,
   Badge,
   Box,
   Button,
@@ -17,10 +18,10 @@ import {
   Textarea,
 } from "@cloudscape-design/components";
 import Table from "../components/SortedTable";
-import { api, Domain, IngressRule, CreateDomainRequest, CSRSubject, OpenBaoDomainRequest } from "../api";
+import { api, Domain, IngressRule, CreateDomainRequest, CSRSubject, OpenBaoDomainRequest, ACMEDomainRequest } from "../api";
 import { formatAge } from "../api";
 
-type ModalMode = "edit" | "credentials" | "import" | "add-route" | "delete-confirm" | "regen-csr" | "openbao";
+type ModalMode = "edit" | "credentials" | "import" | "add-route" | "delete-confirm" | "regen-csr" | "openbao" | "acme";
 
 interface Props {
   domainId: string;
@@ -58,6 +59,7 @@ export default function DomainDetail({ domainId, onNavigate }: Props) {
   const [routeContainerPort, setRouteContainerPort] = useState("");
   const [csrForm, setCsrForm] = useState<CSRSubject>({});
   const [baoForm, setBaoForm] = useState<OpenBaoDomainRequest>({ enabled: true, pki_mount: "pki", pki_role: "", cert_ttl_seconds: 2592000 });
+  const [acmeForm, setAcmeForm] = useState<ACMEDomainRequest>({ enabled: true, email: "", staging: false, accept_tos: false });
   const [certBusy, setCertBusy] = useState(false);
 
   function addFlash(type: FlashbarProps.Type, msg: string) {
@@ -85,6 +87,14 @@ export default function DomainDetail({ domainId, onNavigate }: Props) {
   }, [domainId]);
 
   useEffect(() => { load(); }, [load]);
+
+  // While a Let's Encrypt certificate is being issued, follow it.
+  const acmePending = domain?.certificate_source === "acme" && !!domain.acme?.pending;
+  useEffect(() => {
+    if (!acmePending) return;
+    const t = setInterval(load, 5000);
+    return () => clearInterval(t);
+  }, [acmePending, load]);
 
   function closeModal() {
     setMode(null);
@@ -154,6 +164,27 @@ export default function DomainDetail({ domainId, onNavigate }: Props) {
     setMode("openbao");
   }
 
+  function openAcmeModal() {
+    if (!domain) return;
+    setAcmeForm({ enabled: true, email: domain.acme?.email ?? "", staging: (domain.acme?.directory ?? "").includes("staging"), accept_tos: false });
+    setMode("acme");
+  }
+
+  async function handleSetAcme(enabled: boolean) {
+    if (!domain) return;
+    setCertBusy(true);
+    try {
+      await api.setDomainACME(domain.id, { ...acmeForm, enabled });
+      addFlash("success", enabled ? "Certificate requested; the leader issues it within a minute" : "Automatic renewal disabled; current certificate retained");
+      closeModal();
+      load();
+    } catch (e) {
+      addFlash("error", String(e));
+    } finally {
+      setCertBusy(false);
+    }
+  }
+
   async function handleSetOpenBao(enabled: boolean) {
     if (!domain) return;
     setCertBusy(true);
@@ -174,7 +205,7 @@ export default function DomainDetail({ domainId, onNavigate }: Props) {
     setCertBusy(true);
     try {
       await api.renewDomainOpenBao(domain.id);
-      addFlash("success", "New certificate issued and queued for ingress deployment");
+      addFlash("success", domain.certificate_source === "acme" ? "Renewal requested; the leader issues it within a minute" : "New certificate issued and queued for ingress deployment");
       load();
     } catch (e) {
       addFlash("error", String(e));
@@ -253,6 +284,7 @@ export default function DomainDetail({ domainId, onNavigate }: Props) {
     mode === "delete-confirm" ? "Delete domain" :
     mode === "regen-csr" ? "Regenerate keys — CSR details" :
     mode === "openbao" ? "OpenBao certificate management" :
+    mode === "acme" ? "Let's Encrypt certificate" :
     "";
 
   return (
@@ -332,20 +364,21 @@ export default function DomainDetail({ domainId, onNavigate }: Props) {
                 actions={
                   <SpaceBetween direction="horizontal" size="xs">
                     <Button
-                      disabled={!domain.csr || domain.certificate_source === "openbao"}
+                      disabled={!domain.csr || (domain.certificate_source === "openbao" || domain.certificate_source === "acme")}
                       onClick={() => downloadCSR(domain)}
                     >
                       Download CSR
                     </Button>
                     <Button
-                      disabled={!domain.csr || domain.certificate_source === "openbao"}
+                      disabled={!domain.csr || (domain.certificate_source === "openbao" || domain.certificate_source === "acme")}
                       onClick={() => setMode("import")}
                     >
                       Import signed cert
                     </Button>
-                    <Button disabled={domain.certificate_source === "openbao"} onClick={openRegenModal}>Regenerate keys</Button>
+                    <Button disabled={(domain.certificate_source === "openbao" || domain.certificate_source === "acme")} onClick={openRegenModal}>Regenerate keys</Button>
                     <Button onClick={openBaoModal}>OpenBao</Button>
-                    {domain.certificate_source === "openbao" && <Button loading={certBusy} onClick={handleRenewNow}>Renew now</Button>}
+                    <Button onClick={openAcmeModal}>Let's Encrypt</Button>
+                    {(domain.certificate_source === "openbao" || domain.certificate_source === "acme") && <Button loading={certBusy} onClick={handleRenewNow}>Renew now</Button>}
                   </SpaceBetween>
                 }
               >
@@ -360,8 +393,21 @@ export default function DomainDetail({ domainId, onNavigate }: Props) {
               </div>
               <div>
                 <Box variant="awsui-key-label">Source</Box>
-                <Box>{domain.certificate_source === "openbao" ? "OpenBao managed" : "Manual / self-signed"}</Box>
+                <Box>{domain.certificate_source === "openbao" ? "OpenBao managed" : domain.certificate_source === "acme" ? "Let's Encrypt (ACME)" : "Manual / self-signed"}</Box>
               </div>
+              {domain.certificate_source === "acme" && domain.acme && (
+                <div>
+                  <Box variant="awsui-key-label">Issuance</Box>
+                  {domain.acme.last_error ? (
+                    <Alert type="error">
+                      Last attempt failed ({domain.acme.failures ?? 0} in a row): {domain.acme.last_error}
+                      {!!domain.acme.retry_after && ` — next try ${new Date(domain.acme.retry_after * 1000).toLocaleTimeString()}`}
+                    </Alert>
+                  ) : (
+                    <Box>{domain.acme.pending ? "Waiting for the leader to issue the certificate…" : "Issued; renewed automatically 30 days before it expires"}</Box>
+                  )}
+                </div>
+              )}
               {!!domain.cert_expires_at && (
                 <div>
                   <Box variant="awsui-key-label">Expires</Box>
@@ -448,6 +494,12 @@ export default function DomainDetail({ domainId, onNavigate }: Props) {
               <Button variant="link" onClick={closeModal}>Cancel</Button>
               <Button variant="primary" onClick={handleDelete}>Delete</Button>
             </SpaceBetween>
+          ) : mode === "acme" ? (
+            <SpaceBetween direction="horizontal" size="xs">
+              <Button variant="link" onClick={closeModal}>Cancel</Button>
+              {domain?.certificate_source === "acme" && <Button loading={certBusy} onClick={() => handleSetAcme(false)}>Stop auto renewal</Button>}
+              <Button variant="primary" loading={certBusy} onClick={() => handleSetAcme(true)}>Request certificate</Button>
+            </SpaceBetween>
           ) : mode === "openbao" ? (
             <SpaceBetween direction="horizontal" size="xs">
               <Button variant="link" onClick={closeModal}>Cancel</Button>
@@ -517,6 +569,25 @@ export default function DomainDetail({ domainId, onNavigate }: Props) {
                   rows={10}
                 />
               </FormField>
+            </SpaceBetween>
+          </Form>
+        )}
+
+        {mode === "acme" && (
+          <Form>
+            <SpaceBetween size="m">
+              <Alert type="info">
+                The leader requests a certificate for {domain?.name} from Let's Encrypt using the HTTP-01 challenge, then renews it 30 days before expiry. The name must point at this cluster and reach ingressd on port 80. The current certificate stays in place until the new one arrives, and after a failed attempt.
+              </Alert>
+              <FormField label="Account email" description="The CA sends expiry and problem notices here.">
+                <Input value={acmeForm.email} onChange={(e) => setAcmeForm((f) => ({ ...f, email: e.detail.value }))} placeholder="ops@example.com" />
+              </FormField>
+              <Checkbox checked={acmeForm.staging} onChange={(e) => setAcmeForm((f) => ({ ...f, staging: e.detail.checked }))}>
+                Use Let's Encrypt staging (certificates are not trusted by browsers; use it to test)
+              </Checkbox>
+              <Checkbox checked={acmeForm.accept_tos} onChange={(e) => setAcmeForm((f) => ({ ...f, accept_tos: e.detail.checked }))}>
+                I accept the CA's terms of service
+              </Checkbox>
             </SpaceBetween>
           </Form>
         )}

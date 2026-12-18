@@ -294,7 +294,7 @@ type NodeResources struct {
 // ProtocolVersion is what this build understands of cluster state. Raise it
 // when adding a Raft command or a persisted field that an older node would
 // silently drop, and check Peer.RequireProtocol before writing it.
-const ProtocolVersion uint32 = 5
+const ProtocolVersion uint32 = 6
 
 // RevokedNode records a node removed from the cluster.
 type RevokedNode struct {
@@ -403,12 +403,24 @@ type Domain struct {
 	TLSCert           string // PEM-encoded certificate
 	TLSKey            string // PEM-encoded private key
 	CSR               string // PEM-encoded certificate signing request; empty on old records
-	CertificateSource string // "" or "manual" for uploaded certs, "openbao" for managed certs
+	CertificateSource string // "" or "manual" for uploaded certs, "openbao" or "acme" for managed certs
 	PKIMount          string // OpenBao PKI engine mount, e.g. "pki"
 	PKIRole           string // OpenBao PKI signing role
 	CertTTLSeconds    uint32 // requested leaf validity; 0 uses the 30-day default
 	Enabled           bool   // when false the ingress ignores this domain's cert
 	CreatedAt         time.Time
+
+	// ACME (Let's Encrypt, HTTP-01) — used when CertificateSource is "acme".
+	ACMEEmail       string    // account contact
+	ACMEDirectory   string    // ACME directory URL
+	ACMEAccountKey  string    // PEM account key, kept in Raft like TLSKey
+	ACMEToken       string    // pending HTTP-01 challenge token; ingressd answers for it
+	ACMEKeyAuth     string    // key authorization served for ACMEToken
+	ACMELastError   string    // why the last attempt failed; empty after success
+	ACMELastAttempt time.Time // start of the last attempt
+	ACMERetryAfter  time.Time // no new attempt before this time (backoff after failure)
+	ACMEFailures    uint32    // consecutive failed attempts
+	ACMEForceRenew  bool      // issue now even if the current certificate is not due
 }
 
 // Registry is a configured Docker Registry v2 endpoint.

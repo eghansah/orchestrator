@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/eghansah/orchestrator/internal/meshidx"
@@ -185,5 +187,21 @@ func TestWriteMeshIPsEmptyOnNilMeshEntries(t *testing.T) {
 	}
 	if b.NodeDataIP != "10.0.0.5" || b.SystemPort != 43000 {
 		t.Errorf("fallback fields not preserved: NodeDataIP=%q SystemPort=%d", b.NodeDataIP, b.SystemPort)
+	}
+}
+
+func TestWriteCarriesPendingACMEChallenge(t *testing.T) {
+	state := minimalIngressState() // the domain has no ingress rule yet
+	token := "tok" + strings.Repeat("A", 40)
+	auth := token + "." + strings.Repeat("B", 43)
+	state.Domains["d1"] = types.Domain{ID: "d1", Name: "new.example.com", Enabled: true, CertificateSource: "acme", ACMEToken: token, ACMEKeyAuth: auth}
+	state.Domains["d2"] = types.Domain{ID: "d2", Name: "off.example.com", Enabled: false, CertificateSource: "acme", ACMEToken: token, ACMEKeyAuth: auth}
+	state.Domains["d3"] = types.Domain{ID: "d3", Name: "manual.example.com", Enabled: true, ACMEToken: token, ACMEKeyAuth: auth}
+	state.Domains["d4"] = types.Domain{ID: "d4", Name: "evil.example.com", Enabled: true, CertificateSource: "acme", ACMEToken: token, ACMEKeyAuth: token + ".x\nhttp-request deny"}
+
+	cfg := writeAndLoad(t, state, nil)
+	want := []ACMEChallenge{{Host: "new.example.com", Token: token, KeyAuth: auth}}
+	if !reflect.DeepEqual(cfg.ACMEChallenges, want) {
+		t.Fatalf("challenges = %+v, want only the enabled ACME domain with a well-formed challenge: %+v", cfg.ACMEChallenges, want)
 	}
 }

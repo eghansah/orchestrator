@@ -88,10 +88,11 @@ Gaps:
 
 ## Domains
 
-Domains, ingress rules and `ingressd` exist. New: Let's Encrypt certificates
-(HTTP-01, issued and renewed by the leader, challenge path served by
-`ingressd`). Until then, import a certificate. DNS records stay manual; a
-wildcard record covers all apps under one parent domain.
+Domains, ingress rules and `ingressd` exist, and so do Let's Encrypt
+certificates (HTTP-01, issued and renewed by the leader, challenge path served
+by `ingressd`; see [production.md](production.md#lets-encrypt-acme-certificates)).
+DNS records stay manual; a wildcard record covers all apps under one parent
+domain, but a wildcard certificate needs DNS-01, which is not built.
 
 ## Databases
 
