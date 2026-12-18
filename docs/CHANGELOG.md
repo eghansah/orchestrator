@@ -4,7 +4,7 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
-## Unreleased — Sign in with `ctl login`; revocable tokens and contexts
+## v0.4.0 — Sign in with `ctl login`; revocable tokens and contexts (2026-12-18)
 
 - New: `ctl login --context NAME --user USER` signs in with the same account as the web console (including MFA), creates a named, expiring, revocable API token and saves it for that cluster. `ctl logout` revokes it. Tokens work for `ctl` and the web API, are checked on every call, and stop working when revoked, expired, or when their owner is disabled.
 - New: contexts. `ctl --context NAME …`, `ORCHESTRATOR_CONTEXT`, `ctl context list|current|use|add|rm`. Commands that change a cluster name the context on stderr. A context's token is never sent to a different `--server`.
