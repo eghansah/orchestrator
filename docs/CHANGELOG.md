@@ -7,7 +7,7 @@ All notable changes to the Orchestrator are documented here.
 ## Unreleased — Let's Encrypt certificates
 
 - New: a domain's certificate can come from Let's Encrypt (or another ACME CA) over HTTP-01 and renews itself 30 days before expiry. `ctl domain create NAME --acme --email … --accept-tos [--staging]`, `ctl domain cert NAME --acme …`, `ctl domain status NAME --wait`, `ctl domain renew NAME`, and a **Let's Encrypt** option in the web console. See `docs/production.md`.
-- New: `ctl domain list|create|status|cert|renew`. Domains could only be managed in the web console before; the docs mentioned a `ctl domain` command that did not exist.
+- New: `ctl domain list|create|status|cert|renew|csr|import-cert`. Domains could only be managed in the web console before; the docs mentioned a `ctl domain` command that did not exist.
 - `ingressd` answers pending ACME challenges on its HTTP listener ahead of the HTTPS redirect, so a host that already has a certificate can still renew. It needs the matching `ingressd` image.
 - Cluster protocol is now 6. Turning on ACME for a domain is refused until every node has been upgraded.
 - Not included: wildcard certificates (DNS-01) and MCP tools for domains.

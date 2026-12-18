@@ -5,6 +5,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -22,7 +25,7 @@ func stubConsole(t *testing.T) (string, func() []recorded) {
 	var got []recorded
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/api/domains" {
-			_, _ = w.Write([]byte(`[{"id":"d1","name":"app.example.com","enabled":true,"certificate_source":"acme","acme":{"email":"o@e.com","pending":true}}]`))
+			_, _ = w.Write([]byte(`[{"id":"d1","name":"app.example.com","enabled":true,"csr":"-----BEGIN CERTIFICATE REQUEST-----\nabc\n-----END CERTIFICATE REQUEST-----\n","certificate_source":"acme","acme":{"email":"o@e.com","pending":true}}]`))
 			return
 		}
 		raw, _ := io.ReadAll(r.Body)
@@ -85,5 +88,28 @@ func TestAcmeDone(t *testing.T) {
 	}
 	if done, _ := acmeDone(domainInfo{ACME: &st{}}); !done {
 		t.Error("issued reported as pending")
+	}
+}
+
+func TestDomainCSRWritesTheRequestToAFile(t *testing.T) {
+	base, _ := stubConsole(t)
+	out := filepath.Join(t.TempDir(), "app.csr")
+	domainCSRCmd(base, []string{"app.example.com", "--output", out})
+	got, err := os.ReadFile(out)
+	if err != nil || !strings.Contains(string(got), "BEGIN CERTIFICATE REQUEST") {
+		t.Fatalf("%q %v", got, err)
+	}
+}
+
+func TestDomainImportCertPostsTheCertificate(t *testing.T) {
+	base, sent := stubConsole(t)
+	file := filepath.Join(t.TempDir(), "signed.pem")
+	if err := os.WriteFile(file, []byte("-----BEGIN CERTIFICATE-----\nxyz\n-----END CERTIFICATE-----\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	domainImportCertCmd(base, []string{"app.example.com", "--cert", file})
+	reqs := sent()
+	if len(reqs) != 1 || reqs[0].path != "/api/domains/d1/import-cert" || !strings.Contains(reqs[0].body["tls_cert"].(string), "BEGIN CERTIFICATE") {
+		t.Fatalf("%+v", reqs)
 	}
 }

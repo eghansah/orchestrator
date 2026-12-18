@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"text/tabwriter"
@@ -17,6 +18,7 @@ type domainInfo struct {
 	Enabled           bool   `json:"enabled"`
 	CertificateSource string `json:"certificate_source"`
 	CertExpiresAt     int64  `json:"cert_expires_at"`
+	CSR               string `json:"csr"`
 	ACME              *struct {
 		Email       string `json:"email"`
 		Directory   string `json:"directory"`
@@ -30,7 +32,7 @@ type domainInfo struct {
 
 func domainCmd(webBase string, args []string) {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "Usage: ctl domain <list|status|create|cert|renew> [flags]")
+		fmt.Fprintln(os.Stderr, "Usage: ctl domain <list|status|create|cert|renew|csr|import-cert> [flags]")
 		os.Exit(exitUsage)
 	}
 	sub, rest := args[0], args[1:]
@@ -45,6 +47,10 @@ func domainCmd(webBase string, args []string) {
 		domainCertCmd(webBase, rest)
 	case "renew":
 		domainRenewCmd(webBase, rest)
+	case "csr":
+		domainCSRCmd(webBase, rest)
+	case "import-cert":
+		domainImportCertCmd(webBase, rest)
 	default:
 		fmt.Fprintf(os.Stderr, "ctl domain: unknown subcommand %q\n", sub)
 		os.Exit(exitUsage)
@@ -303,4 +309,76 @@ func domainRenewCmd(webBase string, args []string) {
 		return
 	}
 	fmt.Printf("renewal of %s requested; follow it with: ctl domain status %s --wait\n", d.Name, d.Name)
+}
+
+// domainCSRCmd prints the domain's certificate signing request, for a CA to
+// sign. The matching private key stays in the cluster.
+func domainCSRCmd(webBase string, args []string) {
+	fs := flag.NewFlagSet("domain csr", flag.ExitOnError)
+	output := fs.String("output", "", "write the CSR to this file instead of stdout")
+	fs.Usage = func() {
+		fmt.Fprintln(os.Stderr, "Usage: ctl domain csr NAME [--output FILE]")
+		fs.PrintDefaults()
+	}
+	name, flagArgs := splitName(args)
+	_ = fs.Parse(flagArgs)
+	if name == "" {
+		fs.Usage()
+		os.Exit(exitUsage)
+	}
+	d := findDomain(webBase, name)
+	if d.CSR == "" {
+		fail(exitRejected, "domain %s has no certificate signing request (certificates issued by OpenBao or ACME have none, and older domains need their keys regenerated in the web console)", d.Name)
+	}
+	if *output != "" {
+		if err := os.WriteFile(*output, []byte(d.CSR), 0o644); err != nil {
+			fail(exitError, "write %s: %v", *output, err)
+		}
+		if jsonOutput {
+			fmt.Printf("{\"name\":%q,\"file\":%q}\n", d.Name, *output)
+		} else {
+			fmt.Fprintf(os.Stderr, "CSR for %s written to %s\n", d.Name, *output)
+		}
+		return
+	}
+	if jsonOutput {
+		out, _ := json.Marshal(map[string]string{"name": d.Name, "csr": d.CSR})
+		fmt.Println(string(out))
+		return
+	}
+	fmt.Print(d.CSR)
+}
+
+// domainImportCertCmd installs a certificate signed from the domain's CSR. The
+// server checks it against the stored private key and the domain name.
+func domainImportCertCmd(webBase string, args []string) {
+	fs := flag.NewFlagSet("domain import-cert", flag.ExitOnError)
+	cert := fs.String("cert", "", "signed certificate PEM file, leaf first, with the chain (- for stdin)")
+	fs.Usage = func() {
+		fmt.Fprintln(os.Stderr, "Usage: ctl domain import-cert NAME --cert FILE")
+		fs.PrintDefaults()
+	}
+	name, flagArgs := splitName(args)
+	_ = fs.Parse(flagArgs)
+	if name == "" || *cert == "" {
+		fs.Usage()
+		os.Exit(exitUsage)
+	}
+	var pemData []byte
+	var err error
+	if *cert == "-" {
+		pemData, err = io.ReadAll(os.Stdin)
+	} else {
+		pemData, err = os.ReadFile(*cert)
+	}
+	if err != nil {
+		fail(exitUsage, "read certificate: %v", err)
+	}
+	d := findDomain(webBase, name)
+	raw := postJSON(webBase, "/api/domains/"+d.ID+"/import-cert", map[string]string{"tls_cert": string(pemData)})
+	if jsonOutput {
+		fmt.Println(strings.TrimSpace(string(raw)))
+		return
+	}
+	fmt.Printf("certificate for %s installed\n", d.Name)
 }

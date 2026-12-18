@@ -484,6 +484,16 @@ ctl ingress create --host api.example.com --path / --service api
 ctl domain list      # name, certificate source, expiry
 ```
 
+To have a CA sign a request while the private key stays in the cluster:
+
+```bash
+ctl domain create api.example.com               # self-signed placeholder, plus a CSR
+ctl domain csr api.example.com --output api.csr # send this to your CA
+ctl domain import-cert api.example.com --cert signed-fullchain.pem
+```
+
+`import-cert` refuses a certificate that does not match the stored key, does not cover the name, or is outside its validity period. Manual certificates are not renewed; repeat the steps before they expire. Both commands are refused for domains managed by ACME or OpenBao (turn that management off first).
+
 ### Let's Encrypt (ACME) certificates
 
 The cluster can get and renew a domain's certificate itself, using the ACME HTTP-01 challenge (Let's Encrypt by default).
