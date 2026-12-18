@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"strings"
 )
 
 // exportCmd downloads a YAML cluster bundle from the web console and writes it
@@ -112,45 +111,12 @@ func importCmd(webBase string, args []string) {
 
 // webGet makes an authenticated GET request to the web console.
 func webGet(base, path string) ([]byte, error) {
-	req, err := http.NewRequest(http.MethodGet, base+path, nil)
-	if err != nil {
-		return nil, err
-	}
-	if adminToken != "" {
-		req.Header.Set("Authorization", "Bearer "+adminToken)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		msg := strings.TrimSpace(string(body))
-		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, msg)
-	}
-	return body, nil
+	raw, _, err := webDo(http.MethodGet, base, path, adminToken, "", nil)
+	return raw, err
 }
 
 // webPost makes an authenticated POST request to the web console.
 func webPost(base, path, contentType string, body []byte) ([]byte, error) {
-	req, err := http.NewRequest(http.MethodPost, base+path, strings.NewReader(string(body)))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", contentType)
-	if adminToken != "" {
-		req.Header.Set("Authorization", "Bearer "+adminToken)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	respBody, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		msg := strings.TrimSpace(string(respBody))
-		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, msg)
-	}
-	return respBody, nil
+	raw, _, err := webDo(http.MethodPost, base, path, adminToken, contentType, body)
+	return raw, err
 }

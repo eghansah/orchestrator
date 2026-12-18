@@ -25,6 +25,7 @@ import Registries from "./pages/Registries";
 import Secrets from "./pages/Secrets";
 import Config from "./pages/Config";
 import TrustedCAs from "./pages/TrustedCAs";
+import Tokens from "./pages/Tokens";
 import WorkflowBuilder from "./pages/WorkflowBuilder";
 import WorkloadDetail from "./pages/WorkloadDetail";
 import NodeDetail from "./pages/NodeDetail";
@@ -107,6 +108,7 @@ function buildNavItems(version: string): SideNavigationProps.Item[] {
       { type: "link", text: "Registries", href: "#registries" },
       { type: "link", text: "Secrets", href: "#secrets" },
       { type: "link", text: "System Services", href: "#system-services" },
+      { type: "link", text: "Tokens", href: "#tokens" },
       { type: "link", text: "Trusted CAs", href: "#trusted-cas" },
       { type: "link", text: "Users", href: "#users" },
     ],
@@ -337,6 +339,7 @@ export default function App() {
     secrets: <Secrets state={state} loading={loading} refetch={refetch} onNavigate={setActivePage} />,
     config: <Config state={state} loading={loading} refetch={refetch} />,
     "trusted-cas": <TrustedCAs state={state} loading={loading} refetch={refetch} />,
+    tokens: <Tokens />,
     "workflow-builder": <WorkflowBuilder onNavigate={setActivePage} />,
     docs: <Docs />,
     networks: <Networks onNavigate={setActivePage} />,

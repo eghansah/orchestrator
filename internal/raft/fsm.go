@@ -66,6 +66,9 @@ const (
 	cmdSetAppState   // detach an app, or mark it for removal
 	cmdRemoveApp     // forget an app marked for removal
 
+	cmdApplyAPIToken  // create an API token
+	cmdRemoveAPIToken // revoke an API token
+
 	cmdTypeCount // not a command; keep last
 )
 
@@ -129,6 +132,7 @@ type ClusterState struct {
 	Secrets      map[string]types.Secret           `json:"secrets"`
 	ConfigValues map[string]types.ConfigValue      `json:"config_values"`
 	TrustedCAs   map[string]types.TrustedCA        `json:"trusted_cas"`
+	APITokens    map[string]types.APIToken         `json:"api_tokens"`
 	CronJobs     map[string]types.CronJobSpec      `json:"cron_jobs"`
 	CronFirings  map[string]types.CronFiring       `json:"cron_firings"`
 	// HeadlessServices are mesh DNS aliases. Pre-upgrade followers ignore
@@ -162,6 +166,7 @@ func newClusterState() ClusterState {
 		Secrets:          make(map[string]types.Secret),
 		ConfigValues:     make(map[string]types.ConfigValue),
 		TrustedCAs:       make(map[string]types.TrustedCA),
+		APITokens:        make(map[string]types.APIToken),
 		CronJobs:         make(map[string]types.CronJobSpec),
 		CronFirings:      make(map[string]types.CronFiring),
 		HeadlessServices: make(map[string]types.HeadlessService),
@@ -353,6 +358,23 @@ func (f *fsm) Apply(l *raft.Log) any {
 		if err := f.applySetAppState(cmd.Data); err != nil {
 			return err
 		}
+
+	case cmdApplyAPIToken:
+		var t types.APIToken
+		if err := json.Unmarshal(cmd.Data, &t); err != nil {
+			return err
+		}
+		if f.state.APITokens == nil {
+			f.state.APITokens = make(map[string]types.APIToken)
+		}
+		f.state.APITokens[t.ID] = t
+
+	case cmdRemoveAPIToken:
+		var id string
+		if err := json.Unmarshal(cmd.Data, &id); err != nil {
+			return err
+		}
+		delete(f.state.APITokens, id)
 
 	case cmdRemoveApp:
 		var name string

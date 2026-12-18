@@ -447,6 +447,26 @@ export interface ConfigValue {
   updated_at: number; // unix seconds
 }
 
+export interface APIToken {
+  id: string;
+  name: string;
+  role: "admin" | "readonly";
+  owner: string;
+  created_at: number; // unix seconds
+  expires_at?: number; // unix seconds; absent = never
+  current?: boolean; // the token this console session is using
+}
+
+export interface CreatedAPIToken extends APIToken {
+  token: string; // the secret; returned only once
+}
+
+export interface CreateAPITokenRequest {
+  name: string;
+  role: "admin" | "readonly";
+  expires_days: number; // 0 = never
+}
+
 export interface TrustedCA {
   id: string;
   label: string;
@@ -954,6 +974,9 @@ export const api = {
   getBaoSealStatus: () => request<BaoSealStatus>("GET", "/api/openbao/seal-status"),
   unsealBao: (key: string) =>
     request<BaoSealStatus>("POST", "/api/openbao/unseal", { key }),
+  listTokens: () => request<APIToken[]>("GET", "/api/tokens"),
+  createToken: (req: CreateAPITokenRequest) => request<CreatedAPIToken>("POST", "/api/tokens", req),
+  revokeToken: (id: string) => request<{ revoked: boolean }>("POST", `/api/tokens/${id}/revoke`),
   listTrustedCAs: () => request<TrustedCA[]>("GET", "/api/trusted-cas"),
   createTrustedCA: (req: CreateTrustedCARequest) =>
     request<TrustedCA>("POST", "/api/trusted-cas", req),

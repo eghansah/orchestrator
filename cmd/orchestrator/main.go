@@ -35,6 +35,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/eghansah/orchestrator/internal/agent"
+	"github.com/eghansah/orchestrator/internal/apitoken"
 	"github.com/eghansah/orchestrator/internal/control"
 	gen "github.com/eghansah/orchestrator/internal/grpc/gen"
 	"github.com/eghansah/orchestrator/internal/ingress"
@@ -490,7 +491,16 @@ func main() {
 			"listen-port", cfg.meshListenPort, "backend", cfg.meshBackend)
 	}
 
-	grpcSrv := newGRPCServer(tlsCert, isPinned, cfg.adminToken, ns, ctrl, loadReadOnlyToken(cfg.dataDir, cfg.adminToken))
+	// API tokens live in Raft, so any node can check them. Checked on every call:
+	// a revoked token, or one whose owner was disabled, stops working at once.
+	apiTokenRole := func(presented string) string {
+		st := peer.State()
+		if t, ok := apitoken.Verify(st.APITokens, st.Users, presented, time.Now()); ok {
+			return t.Role
+		}
+		return ""
+	}
+	grpcSrv := newGRPCServerWithTokens(tlsCert, isPinned, cfg.adminToken, apiTokenRole, ns, ctrl, loadReadOnlyToken(cfg.dataDir, cfg.adminToken))
 
 	lis, err := net.Listen("tcp", cfg.grpcAddr)
 	dieOnErr(err, "listen "+cfg.grpcAddr)
@@ -602,15 +612,21 @@ func pinnedInState(peer *internraft.Peer) func(certDER []byte) bool {
 // a pinned certificate for NodeService (except Heartbeat) and the admin bearer
 // token for ControlService.
 func newGRPCServer(cert tls.Certificate, isPinned func([]byte) bool, adminToken string, node gen.NodeServiceServer, ctrl gen.ControlServiceServer, readOnly ...string) *grpc.Server {
+	return newGRPCServerWithTokens(cert, isPinned, adminToken, nil, node, ctrl, readOnly...)
+}
+
+// newGRPCServerWithTokens is newGRPCServer that also accepts the cluster's API
+// tokens, which lookup resolves.
+func newGRPCServerWithTokens(cert tls.Certificate, isPinned func([]byte) bool, adminToken string, lookup tlsutil.TokenLookup, node gen.NodeServiceServer, ctrl gen.ControlServiceServer, readOnly ...string) *grpc.Server {
 	srv := grpc.NewServer(
 		grpc.Creds(credentials.NewTLS(tlsutil.ServerTLSConfig(cert))),
 		grpc.ChainUnaryInterceptor(
 			tlsutil.NodeAuthInterceptor(isPinned),
-			tlsutil.ControlAuthInterceptor(adminToken, readOnly...),
+			tlsutil.ControlAuthInterceptorLookup(adminToken, lookup, readOnly...),
 		),
 		grpc.ChainStreamInterceptor(
 			tlsutil.NodeAuthStreamInterceptor(isPinned),
-			tlsutil.ControlAuthStreamInterceptor(adminToken, readOnly...),
+			tlsutil.ControlAuthStreamInterceptorLookup(adminToken, lookup, readOnly...),
 		),
 	)
 	gen.RegisterNodeServiceServer(srv, node)

@@ -559,6 +559,32 @@ ctl --token <token> ps
 
 **Token rotation:** replace `<data-dir>/admin-token` with a new random value and restart the orchestrator. All connected clients need to update their stored token. Currently a single token is supported — all operators share it.
 
+### Signing in with `ctl login` (API tokens and contexts)
+
+Instead of sharing the admin token, each person or script can have its own **revocable token**. Signing in uses the same accounts as the web console (the bootstrap `admin` password, or an LDAP / Active Directory user with MFA) and saves a token for a named cluster, a *context*:
+
+```bash
+# First time: see the node's certificate pin, compare it with the node's startup log, then save it
+ctl --server 10.0.0.5:7946 login
+ctl --server 10.0.0.5:7946 login --pin sha256:…
+
+# Sign in and save the context (asks for the password, and the MFA code if the account has one)
+ctl --server 10.0.0.5:7946 login --context prod --user alice
+
+ctl ps                          # uses the current context (the first one you add)
+ctl --context staging ps        # or ORCHESTRATOR_CONTEXT=staging
+ctl context list                # * marks the current one
+ctl context use staging         # needs a terminal; scripts and agents pass --context instead
+ctl --context prod logout       # revokes the token on the cluster and deletes the local copy
+```
+
+- **Where things go.** `~/.config/orchestrator/ctl.json` holds each context's server, web address and the path of its token file, next to the certificate pins. The token itself is in `~/.config/orchestrator/tokens/<context>` (owner-only). Signing in again to the same name replaces the token and revokes the old one (`--keep-old` keeps it).
+- **Precedence.** `--server`, `--web` and `--token` come first, then `ORCHESTRATOR_TOKEN`, then the context, then the defaults. A context's token is never sent to a different `--server`, and a context with no token never falls back to the default token file.
+- **The password.** The web console address must be `https://` (or this machine); `ctl login` refuses to send a password over plain http to another host unless you pass `--insecure-http`. Over https, `ctl` accepts the certificate that matches the saved pin or one that verifies normally. For scripts, `--password-stdin` reads the password from stdin.
+- **Tokens.** Tokens expire after 90 days by default (`--expires-days`, 0 = never) and have a role: `admin`, or `readonly`, which can only use `ctl`'s read commands (not the web API, since some of its GET routes return private keys). `ctl token list`, `ctl token create --name ci --role readonly`, `ctl token revoke ID`, and the **Tokens** page in the console list and revoke them. A token stops working at once when it is revoked, expires, or its owner's account is disabled or deleted. Only a hash is stored, in the Raft log.
+- **Upgrading.** Tokens need cluster protocol 7: every node must be upgraded before the first token is created. The shared admin token keeps working beside them, as a break-glass credential; rotate it as below.
+- **Not covered.** Tokens are not scoped to part of a cluster, there is no per-token audit trail or last-used time, and `ctl mcp` uses whatever context was in effect when it started.
+
 ### mTLS between nodes
 
 Every node generates a self-signed ECDSA P-256 certificate on first start, stored in `<data-dir>/node.{crt,key}`; its pin (`sha256:` + the SHA-256 of the DER certificate) is logged at startup as `TLS identity ready … pin=`. All node-to-node traffic, gRPC and Raft alike, uses mutual TLS with cert pinning. Each node's certificate is stored in the Raft state when it joins, and later connections are verified against it. The certificates are self-signed and carry no hostname, so trust is by exact certificate, never by CA or name.

@@ -36,6 +36,7 @@ import (
 	"github.com/eghansah/orchestrator/docs"
 	"github.com/eghansah/orchestrator/internal/acmecert"
 	"github.com/eghansah/orchestrator/internal/agent"
+	"github.com/eghansah/orchestrator/internal/apitoken"
 	"github.com/eghansah/orchestrator/internal/baoclient"
 	"github.com/eghansah/orchestrator/internal/control"
 	"github.com/eghansah/orchestrator/internal/domaincert"
@@ -236,6 +237,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/domains/{id}/regenerate", a(s.handleRegenerateDomainKeys))
 	mux.Handle("POST /api/domains/{id}/import-cert", a(s.handleImportDomainCert))
 	mux.Handle("POST /api/domains/{id}/openbao", a(s.handleSetDomainOpenBao))
+	mux.Handle("GET /api/tokens", a(s.handleListTokens))
+	mux.Handle("POST /api/tokens", a(s.handleCreateToken))
+	mux.Handle("POST /api/tokens/{id}/revoke", a(s.handleRevokeToken))
 	mux.Handle("POST /api/domains/{id}/acme", a(s.handleSetDomainACME))
 	mux.Handle("POST /api/domains/{id}/renew", a(s.handleRenewDomainOpenBao))
 	mux.Handle("GET /api/ingress-tls-policy", a(s.handleGetIngressTLSPolicy))
@@ -330,11 +334,27 @@ func (s *Server) auth(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		provided := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		staticOK := s.adminToken != "" && subtle.ConstantTimeCompare([]byte(provided), []byte(s.adminToken)) == 1
-		if !staticOK && !s.isValidSession(provided) {
-			writeError(w, http.StatusUnauthorized, "invalid or missing token")
-			return
+		who := caller{name: "admin token"}
+		switch {
+		case staticOK:
+		case s.isValidSession(provided):
+			who = s.sessionCaller(provided)
+		default:
+			st := s.peer.State()
+			t, ok := apitoken.Verify(st.APITokens, st.Users, provided, time.Now())
+			if !ok {
+				writeError(w, http.StatusUnauthorized, "invalid or missing token")
+				return
+			}
+			// The web API has no read-only level: several GET routes return
+			// private keys. Read-only tokens work with ctl's read commands only.
+			if t.Role != types.TokenRoleAdmin {
+				writeError(w, http.StatusForbidden, "this token is read-only and cannot use the web API")
+				return
+			}
+			who = caller{name: t.Owner, userID: t.OwnerID, tokenID: t.ID}
 		}
-		next(w, r)
+		next(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, who)))
 	})
 }
 
