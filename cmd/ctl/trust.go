@@ -19,7 +19,7 @@ import (
 // tlsutil.CertPin), never by chain or name. Pin sources, in order:
 //
 //  1. --server-pin sha256:...
-//  2. a pin saved for this server by `ctl login`
+//  2. a pin saved for this server by `ctl login --pin`
 //  3. for an address of this machine (localhost or a local interface), the
 //     local node's own certificate in its data directory
 //
@@ -33,7 +33,9 @@ var (
 
 // ctlConfig is ~/.config/orchestrator/ctl.json.
 type ctlConfig struct {
-	Pins map[string]string `json:"pins"` // server HOST:PORT → pin
+	Pins     map[string]string     `json:"pins"` // server HOST:PORT → pin
+	Current  string                `json:"current,omitempty"`
+	Contexts map[string]ctlContext `json:"contexts,omitempty"`
 }
 
 func ctlConfigPath() (string, error) {
@@ -176,10 +178,34 @@ func serverTLSConfig(server string) (*tls.Config, error) {
 // loginCmd saves a server's pin. Without --pin it fetches and shows the
 // server's current pin for the operator to check out of band; it saves
 // nothing then, since a pin learned over the same connection proves nothing.
-func loginCmd(server string, args []string) {
+func loginCmd(server, webBase string, args []string) {
 	fs := flag.NewFlagSet("login", flag.ExitOnError)
 	pin := fs.String("pin", "", "the server's certificate pin `sha256:...` (as printed in its log at startup)")
+	var o loginOpts
+	fs.StringVar(&o.context, "context", "", "sign in and save a context with this name")
+	fs.StringVar(&o.user, "user", "", "sign in as this user (asks for the password); implies a context")
+	fs.StringVar(&o.web, "web", "", "web console URL (default: derived from --server)")
+	fs.StringVar(&o.role, "role", "admin", "token role: admin or readonly")
+	fs.StringVar(&o.name, "token-name", "", "name for the token (default: ctl on <this host>)")
+	fs.StringVar(&o.mfaCode, "mfa-code", "", "MFA code (asked for when needed)")
+	fs.IntVar(&o.expiresDays, "expires-days", 90, "days until the token expires; 0 = never")
+	fs.BoolVar(&o.use, "use", false, "make it the current context")
+	fs.BoolVar(&o.keepOld, "keep-old", false, "do not revoke the context's previous token")
+	fs.BoolVar(&o.passwordStdin, "password-stdin", false, "read the password from the first line of stdin")
+	fs.BoolVar(&o.insecureHTTP, "insecure-http", false, "allow sending the password over plain http to a non-local address")
 	_ = fs.Parse(args)
+	credentials := o.context != "" || o.user != ""
+
+	if credentials && *pin != "" {
+		savePin(server, *pin)
+	}
+	if credentials {
+		if pin, _ := resolveServerPin(server); pin == "" && !isLocalAddress(server) && !insecureSkipVerify {
+			fail(exitRejected, "no saved certificate pin for %s; run `ctl --server %s login` to see it, check it against the node's startup log, then add --pin", server, server)
+		}
+		credentialLogin(server, webBase, o)
+		return
+	}
 
 	if *pin == "" {
 		conn, err := tls.DialWithDialer(&net.Dialer{Timeout: dialTimeout}, "tcp", server, &tls.Config{InsecureSkipVerify: true}) //nolint:gosec // only reads the presented certificate
@@ -196,11 +222,16 @@ func loginCmd(server string, args []string) {
 		fmt.Printf("  ctl --server %s login --pin %s\n", server, tlsutil.CertPin(certs[0].Raw))
 		return
 	}
-	if !tlsutil.ValidPin(*pin) {
-		die("--pin %q: expected sha256:<64 hex digits>", *pin)
+	savePin(server, *pin)
+	fmt.Printf("Saved pin for %s.\n", server)
+}
+
+// savePin proves the server holds the pinned certificate, then saves the pin.
+func savePin(server, pin string) {
+	if !tlsutil.ValidPin(pin) {
+		die("--pin %q: expected sha256:<64 hex digits>", pin)
 	}
-	// Prove the server holds the pinned certificate before saving it.
-	conn, err := tls.DialWithDialer(&net.Dialer{Timeout: dialTimeout}, "tcp", server, tlsutil.ClientTLSConfigPin(nil, *pin))
+	conn, err := tls.DialWithDialer(&net.Dialer{Timeout: dialTimeout}, "tcp", server, tlsutil.ClientTLSConfigPin(nil, pin))
 	if err != nil {
 		die("verify %s: %v", server, err)
 	}
@@ -209,9 +240,8 @@ func loginCmd(server string, args []string) {
 	if err != nil {
 		die("%v", err)
 	}
-	cfg.Pins[server] = *pin
+	cfg.Pins[server] = pin
 	if err := saveCtlConfig(cfg); err != nil {
 		die("save pin: %v", err)
 	}
-	fmt.Printf("Saved pin for %s.\n", server)
 }

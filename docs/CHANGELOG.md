@@ -4,6 +4,16 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## Unreleased — Sign in with `ctl login`; revocable tokens and contexts
+
+- New: `ctl login --context NAME --user USER` signs in with the same account as the web console (including MFA), creates a named, expiring, revocable API token and saves it for that cluster. `ctl logout` revokes it. Tokens work for `ctl` and the web API, are checked on every call, and stop working when revoked, expired, or when their owner is disabled.
+- New: contexts. `ctl --context NAME …`, `ORCHESTRATOR_CONTEXT`, `ctl context list|current|use|add|rm`. Commands that change a cluster name the context on stderr. A context's token is never sent to a different `--server`.
+- New: `ctl token list|create|revoke`, and a **Tokens** page in the web console. Read-only tokens work with `ctl`'s read commands.
+- Cluster protocol is now 7; upgrade every node before creating tokens. The shared admin token is unchanged and keeps working.
+- `ctl` checks an https web console against the saved certificate pin (or a normal certificate), and refuses to send a password over plain http to another host.
+
+---
+
 ## v0.3.0 — Let's Encrypt certificates (2026-12-18)
 
 - New: a domain's certificate can come from Let's Encrypt (or another ACME CA) over HTTP-01 and renews itself 30 days before expiry. `ctl domain create NAME --acme --email … --accept-tos [--staging]`, `ctl domain cert NAME --acme …`, `ctl domain status NAME --wait`, `ctl domain renew NAME`, and a **Let's Encrypt** option in the web console. See `docs/production.md`.

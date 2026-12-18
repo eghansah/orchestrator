@@ -36,6 +36,8 @@ func (t tokenCreds) RequireTransportSecurity() bool { return true }
 func main() {
 	server := defaultServer
 	webBase := defaultWebBase
+	var serverGiven bool
+	var contextFlag string
 	args := os.Args[1:]
 
 	// Consume --server, --web, --token, and --version before the subcommand.
@@ -46,9 +48,14 @@ func main() {
 			os.Exit(0)
 		case (args[0] == "--server" || args[0] == "-server") && len(args) >= 2:
 			server = args[1]
+			serverGiven = true
 			args = args[2:]
 		case (args[0] == "--web" || args[0] == "-web") && len(args) >= 2:
 			webBase = args[1]
+			webExplicit = true
+			args = args[2:]
+		case (args[0] == "--context" || args[0] == "-context") && len(args) >= 2:
+			contextFlag = args[1]
 			args = args[2:]
 		case (args[0] == "--token" || args[0] == "-token") && len(args) >= 2:
 			adminToken = args[1]
@@ -70,10 +77,6 @@ func main() {
 		}
 	}
 doneFlags:
-	if adminToken == "" {
-		adminToken = resolveToken()
-	}
-
 	if len(args) == 0 {
 		printUsage()
 		os.Exit(0)
@@ -81,6 +84,36 @@ doneFlags:
 
 	cmd, rest := args[0], args[1:]
 	rest = stripJSONFlag(cmd, rest)
+
+	// Which cluster: --server and --web win, then the context (--context,
+	// ORCHESTRATOR_CONTEXT, or the saved current one), then the defaults. These
+	// commands manage contexts themselves or talk to no cluster.
+	switch cmd {
+	case "login", "context", "version", "help", "--help", "-h":
+	default:
+		if cfg, err := loadCtlConfig(); err == nil {
+			ctx, err := pickContext(cfg, contextFlag, server, serverGiven)
+			if err != nil {
+				fail(exitNotFound, "%v", err)
+			}
+			if ctx.name != "" {
+				activeContext, activeContextData = ctx.name, ctx.data
+				if !serverGiven {
+					server = ctx.data.Server
+				}
+				if !webExplicit && ctx.data.Web != "" {
+					webBase = ctx.data.Web
+				}
+			}
+		}
+	}
+	currentServer = server
+	if adminToken == "" {
+		adminToken = resolveToken()
+	}
+	if activeContext != "" && !jsonOutput && mutating[cmd] {
+		fmt.Fprintf(os.Stderr, "context: %s (%s)\n", activeContext, server)
+	}
 	switch cmd {
 	case "run":
 		runContainerCmd(server, rest)
@@ -129,7 +162,13 @@ doneFlags:
 	case "import":
 		importCmd(webBase, rest)
 	case "login":
-		loginCmd(server, rest)
+		loginCmd(server, webBase, rest)
+	case "logout":
+		logoutCmd(webBase, rest)
+	case "context":
+		contextCmd(rest)
+	case "token":
+		tokenCmd(webBase, rest)
 	case "version":
 		fmt.Println(version)
 	case "help", "--help", "-h":
@@ -158,6 +197,10 @@ Commands:
   wait    Wait for a workload to be running
   mcp     Serve the cluster to an AI agent over MCP (stdio)
   ingress Manage ingress routing rules
+  login   Sign in to a cluster (saves a revocable token), or save a server's pin
+  logout  Revoke this context's token and delete the local copy
+  context  List, switch, add or remove saved clusters
+  token   List, create or revoke API tokens
   domain  Manage domains and their TLS certificates (including Let's Encrypt)
   deploy  Deploy an app from a Compose file and follow it
   rollback Restore an earlier release of an app
@@ -176,6 +219,7 @@ Commands:
 Flags:
   --server HOST:PORT   orchestrator gRPC address (default: localhost:7946)
   --web URL            web console base URL for domain/export/import (default: http://localhost:7948)
+  --context NAME       use a saved cluster (or ORCHESTRATOR_CONTEXT); see: ctl context list
   --token TOKEN        admin token (default: ORCHESTRATOR_TOKEN env or ~/.config/orchestrator/token)
   --server-pin PIN     expected server certificate pin (sha256:...); see 'ctl login'
   --data-dir DIR       local node data dir, for verifying localhost (default: ~/.local/share/orchestrator)
@@ -211,10 +255,20 @@ func dial(server string) (*grpc.ClientConn, gen.ControlServiceClient) {
 }
 
 // resolveToken returns the admin token from environment or config file.
-// Precedence: ORCHESTRATOR_TOKEN env → ~/.config/orchestrator/token file.
+// Precedence: ORCHESTRATOR_TOKEN env → the context's token file (when a context
+// is in use) → ~/.config/orchestrator/token.
 func resolveToken() string {
 	if t := os.Getenv("ORCHESTRATOR_TOKEN"); t != "" {
 		return t
+	}
+	if activeContext != "" {
+		// Never fall back to the default token file: it may belong to another cluster.
+		tok, err := readTokenFile(activeContextData.TokenFile)
+		if activeContextData.TokenFile == "" || err != nil || tok == "" {
+			fmt.Fprintf(os.Stderr, "context %q has no token; sign in with: ctl login --server %s --context %s\n", activeContext, activeContextData.Server, activeContext)
+			return ""
+		}
+		return tok
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
