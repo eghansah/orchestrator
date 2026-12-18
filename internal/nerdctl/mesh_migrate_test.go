@@ -221,3 +221,22 @@ func TestComposeRecoveryDroppedWhenNoLongerDesired(t *testing.T) {
 		t.Fatalf("pending=%v err=%v log=%q", pending, err, f.log())
 	}
 }
+
+func TestIsNetworkNotFoundRecognisesEveryNerdctlWording(t *testing.T) {
+	for _, msg := range []string{
+		`network "mesh0" not found`,
+		"Error: no such network: mesh0",
+		// nerdctl 2.x, as seen in the wild:
+		`exit status 1: time="2026-12-18T20:48:38Z" level=error msg="no network found matching: mesh0"` + "\n" +
+			`time="2026-12-18T20:48:38Z" level=fatal msg="unable to find any network matching the provided request"`,
+	} {
+		if !isNetworkNotFound(errors.New(msg)) {
+			t.Errorf("not recognised as a missing network: %s", msg)
+		}
+	}
+	for _, msg := range []string{"permission denied", "cannot connect to containerd", "exit status 1: timeout"} {
+		if isNetworkNotFound(errors.New(msg)) {
+			t.Errorf("a real failure was taken for a missing network: %s", msg)
+		}
+	}
+}

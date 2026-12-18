@@ -79,9 +79,20 @@ func meshDrift(detail *NetworkDetail, native *NativeNetworkInfo, spec MeshNetwor
 	return drift
 }
 
+// isNetworkNotFound reports whether err is nerdctl saying the network does not
+// exist, as opposed to a real failure. nerdctl words this differently across
+// versions: "network X not found" / "no such network", and newer ones
+// "no network found matching: X" with "unable to find any network matching the
+// provided request". Missing any of them stops the mesh network from ever
+// being created.
 func isNetworkNotFound(err error) bool {
 	text := strings.ToLower(err.Error())
-	return strings.Contains(text, "not found") || strings.Contains(text, "no such network")
+	for _, phrase := range []string{"not found", "no such network", "no network found", "unable to find any network"} {
+		if strings.Contains(text, phrase) {
+			return true
+		}
+	}
+	return false
 }
 
 // MeshMigrationHooks lets the caller coordinate a mesh network rebuild with
