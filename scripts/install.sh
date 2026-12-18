@@ -897,6 +897,7 @@ if [ -n "$OPENBAO_BUNDLE" ] && ! $SKIP_OPENBAO && { $BOOTSTRAP || [ -d "$DATA_DI
 	bao_args=(--data-dir "$DATA_DIR" --web-port "${WEB_ADDR##*:}")
 	[ -n "${OPENBAO_ADDR:-$DATA_ADDR}" ] && bao_args+=(--addr "${OPENBAO_ADDR:-$DATA_ADDR}")
 	$WEB_TLS && bao_args+=(--web-tls)
+	interactive || bao_args+=(--no-prompt)
 	# A console bound to one address is not reachable over loopback.
 	case "${WEB_ADDR%:*}" in
 	""|0.0.0.0|"[::]") ;;
