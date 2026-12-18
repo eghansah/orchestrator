@@ -5,8 +5,12 @@
 #
 #   scripts/vmtest/run.sh [path/to/orchestrator-installer-*.zip]
 #
-# Env: DISTRO=debian12 (default) | ubuntu2404
+# Env: DISTRO=debian12 (default) | debian13 | ubuntu2404
 #      KEEP=1     leave the VM running afterwards (ssh command is printed)
+#      INSTALL_ARGS='--mesh'  extra install.sh flags
+#      SCRIPTS_FROM_TREE=0  use the zip's own scripts (default: overlay install.sh,
+#                           prepare-host.sh and install-openbao.sh from this checkout)
+#      BOOT_ONLY=1  boot the VM, print how to ssh in, and stop (implies KEEP=1)
 #      MEM=4096 CPUS=4 DISK=20G SSH_PORT=2222
 set -euo pipefail
 
@@ -29,6 +33,10 @@ case "$DISTRO" in
 debian12)
 	base_url=https://cloud.debian.org/images/cloud/bookworm/latest
 	image=debian-12-genericcloud-amd64.qcow2
+	sums=SHA512SUMS; algo=sha512sum ;;
+debian13)
+	base_url=https://cloud.debian.org/images/cloud/trixie/latest
+	image=debian-13-genericcloud-amd64.qcow2
 	sums=SHA512SUMS; algo=sha512sum ;;
 ubuntu2404)
 	base_url=https://cloud-images.ubuntu.com/noble/current
@@ -103,22 +111,42 @@ log "waiting for ssh"
 for _ in $(seq "${SSH_WAIT:-120}"); do vm true 2>/dev/null && break; sleep 3; done
 vm true 2>/dev/null || { tail -30 "$work/console.log" >&2; fail "VM never accepted ssh"; }
 vm 'cloud-init status --wait' >/dev/null || true
+if [ "${BOOT_ONLY:-0}" = 1 ]; then
+	KEEP=1
+	log "booted; ssh -i $cache/id_ed25519 -p $SSH_PORT tester@127.0.0.1  (stop: kill \$(cat $pidfile))"
+	exit 0
+fi
 
 log "copying installer"
 scp -i "$cache/id_ed25519" -P "$SSH_PORT" -o IdentitiesOnly=yes -o IdentityAgent=none -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
 	"$zip" tester@127.0.0.1:/tmp/installer.zip
 
+if [ "${SCRIPTS_FROM_TREE:-1}" = 1 ]; then
+	log "overlaying install.sh, prepare-host.sh, install-openbao.sh from this checkout"
+	scp -i "$cache/id_ed25519" -P "$SSH_PORT" -o IdentitiesOnly=yes -o IdentityAgent=none -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+		"$repo/scripts/install.sh" "$repo/scripts/prepare-host.sh" "$repo/scripts/install-openbao.sh" tester@127.0.0.1:/tmp/
+	overlay='cp /tmp/install.sh /tmp/prepare-host.sh /tmp/install-openbao.sh .'
+else
+	overlay=true
+fi
+
 log "prepare-host.sh (root, one-time)"
 vm 'sudo apt-get update -qq && sudo apt-get install -y -qq unzip >/dev/null &&
 	rm -rf /tmp/inst && mkdir /tmp/inst && cd /tmp/inst && unzip -q /tmp/installer.zip &&
-	cd orchestrator-installer-* && sudo bash prepare-host.sh orch &&
+	cd orchestrator-installer-* && '"$overlay"' && sudo bash prepare-host.sh orch &&
 	sudo install -d -m 700 -o orch -g orch /home/orch/.ssh &&
 	echo "'"$pub"'" | sudo tee /home/orch/.ssh/authorized_keys >/dev/null &&
 	sudo chown orch:orch /home/orch/.ssh/authorized_keys && sudo chmod 600 /home/orch/.ssh/authorized_keys &&
 	sudo cp -r /tmp/inst/orchestrator-installer-* /home/orch/installer && sudo chown -R orch:orch /home/orch/installer'
 
 log "install.sh --bootstrap (as orch, real ssh login)"
-orchtty 'cd ~/installer && bash install.sh --bootstrap --non-interactive' | tee "$work/install.out"
+if ! orchtty "cd ~/installer && bash install.sh --bootstrap --non-interactive ${INSTALL_ARGS:-}" | tee "$work/install.out"; then
+	log "install.sh failed; orchestrator journal:"
+	orch 'systemctl --user status orchestrator.service --no-pager -l | head -20; journalctl --user -u orchestrator.service -n 40 --no-pager' >&2 || true
+	log "kernel AppArmor messages:"
+	vm 'sudo dmesg | grep -i -E "apparmor.*(DENIED|denied)" | tail -8; cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null' >&2 || true
+	fail "install.sh failed"
+fi
 
 check() { # description, command run as orch
 	if orch "$2" >/dev/null 2>&1; then log "ok   $1"; else printf '\033[1;31m[vmtest] FAIL\033[0m %s\n' "$1" >&2; failed=1; fi
