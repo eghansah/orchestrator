@@ -219,7 +219,12 @@ logged in directly (ssh), from the folder you installed from.
 
 The keys are shown only once, so a second run cannot show them again. It needs
 the root token you saved, and OpenBao must be unsealed (`ctl bao unseal`, three
-times):
+times). Run `install.sh` again with the flags you used before. In a terminal it
+asks for the token (typing is hidden, three tries) and checks it before going on.
+
+Releases up to v0.2.3 do not ask and stop with "initialised but not connected".
+Give them the token in the environment, which is also how to supply it without a
+terminal or with `--non-interactive`:
 
 ```bash
 read -rs -p 'OpenBao root token: ' BAO_TOKEN; echo; export BAO_TOKEN
@@ -259,9 +264,10 @@ them. The vendored nerdctl lives inside the data directory, so run the
 down only this node. In a cluster, the other nodes still know about it; how to
 remove it from the cluster is not covered here and not tested.
 
-Tested on an Ubuntu 24.04 VM: an install that failed after OpenBao was
+Tested on VMs: on Ubuntu 24.04, an install that failed after OpenBao was
 initialised, run again with and without `BAO_TOKEN`, and this reset followed by a
-fresh install. Not tested: `bao operator generate-root`, a sealed OpenBao, a
+fresh install; on Debian 12, the token prompt with a wrong and then the right
+token, and the same run with `--non-interactive`. Not tested: `bao operator generate-root`, a sealed OpenBao, a
 failed join, and the RHEL family.
 
 ## Troubleshooting

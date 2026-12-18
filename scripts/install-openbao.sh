@@ -4,7 +4,8 @@
 # bootstrap node; safe to re-run. Unseal keys and the root token are printed
 # once and never written to disk. OpenBao must be unsealed after every restart.
 # To add per-service workload secrets to an install that predates them, re-run
-# with BAO_TOKEN=<root token> while OpenBao is unsealed.
+# with BAO_TOKEN=<root token> while OpenBao is unsealed. If OpenBao is already
+# initialised and BAO_TOKEN is not set, a terminal run asks for the token.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -18,6 +19,7 @@ CLUSTER_PORT=8201
 WEB_HOST=127.0.0.1
 WEB_PORT=7948
 WEB_SCHEME=http
+PROMPT=true
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--data-dir) DATA_DIR="$2"; shift 2 ;;
@@ -27,6 +29,7 @@ while [ $# -gt 0 ]; do
 	--web-host) WEB_HOST="$2"; shift 2 ;;
 	--web-port) WEB_PORT="$2"; shift 2 ;;
 	--web-tls) WEB_SCHEME=https; shift ;;
+	--no-prompt) PROMPT=false; shift ;;
 	*) fail "unknown argument: $1" ;;
 	esac
 done
@@ -142,6 +145,61 @@ if [ -f "$CONNECTED" ]; then
 	exit 0
 fi
 
+# listed PATTERN COMMAND...: succeeds if the command's output has a line matching
+# PATTERN. The output is captured first: with `cmd | grep -q`, grep exits at the
+# first match, cmd is killed by SIGPIPE, and pipefail then reports a failure even
+# though the line was there.
+listed() {
+	local pattern="$1" out
+	shift
+	out="$("$@")"
+	grep -q "$pattern" <<<"$out"
+}
+
+# ── root token ───────────────────────────────────────────────────────────────
+# Where prompts are shown and answers read. Kept in variables so the tests can
+# stand in for a terminal.
+TTY_IN=/dev/tty
+TTY_OUT=/dev/tty
+
+# check_token TOKEN: succeeds if OpenBao accepts the token. A bad token gets
+# "permission denied"; any other error is taken to mean OpenBao has not
+# finished becoming active after the unseal, so wait for it. The reply is
+# not shown: on success it contains the token.
+check_token() {
+	local out="" i
+	for i in $(seq 30); do
+		if out="$(BAO_TOKEN="$1" "$BAO" token lookup 2>&1)"; then return 0; fi
+		case "$out" in *"permission denied"*) return 1 ;; esac
+		sleep 1
+	done
+	return 1
+}
+
+# ask_root_token: reads the root token without echoing it, up to three times,
+# and sets ROOT_TOKEN. Needs a terminal.
+ask_root_token() {
+	local attempt
+	$PROMPT && { : >"$TTY_OUT"; } 2>/dev/null ||
+		fail "OpenBao is initialised but not connected; re-run with BAO_TOKEN=<root token>"
+	printf 'OpenBao is already initialised, so its keys cannot be shown again.\nEnter the root token to connect the orchestrator.\n' >"$TTY_OUT"
+	exec 3<"$TTY_IN" || fail "cannot read from the terminal; re-run with BAO_TOKEN=<root token>"
+	for attempt in 1 2 3; do
+		ROOT_TOKEN=""
+		printf 'OpenBao root token (typing is hidden): ' >"$TTY_OUT"
+		read -rs ROOT_TOKEN <&3 || true
+		printf '\n' >"$TTY_OUT"
+		if [ -n "$ROOT_TOKEN" ] && check_token "$ROOT_TOKEN"; then
+			exec 3<&-
+			return 0
+		fi
+		printf 'OpenBao did not accept that token.\n' >"$TTY_OUT"
+	done
+	exec 3<&-
+	ROOT_TOKEN=""
+	fail "no valid root token entered; re-run with BAO_TOKEN=<root token>"
+}
+
 # ── initialise and unseal ────────────────────────────────────────────────────
 ROOT_TOKEN="${BAO_TOKEN:-}"
 initialized="$("$BAO" status -format=json 2>/dev/null | awk -F'[:,]' '/"initialized"/{gsub(/ /,"",$2); print $2}' || true)"
@@ -167,7 +225,11 @@ for _ in $(seq 30); do
 	sleep 1
 done
 [ "$(status_code)" = 0 ] || fail "OpenBao is sealed. Unseal it ('$BAO operator unseal', 3 times with BAO_ADDR=$BAO_ADDR BAO_CACERT=$BAO_CACERT), then re-run with BAO_TOKEN=<root token>."
-[ -n "$ROOT_TOKEN" ] || fail "OpenBao is initialised but not connected; re-run with BAO_TOKEN=<root token>"
+if [ -z "$ROOT_TOKEN" ]; then
+	ask_root_token
+elif ! check_token "$ROOT_TOKEN"; then
+	fail "BAO_TOKEN was not accepted by OpenBao; check the root token"
+fi
 export BAO_TOKEN="$ROOT_TOKEN"
 
 # ── KV engine, policy and AppRole (see docs/openbao-setup.md) ────────────────
@@ -176,8 +238,8 @@ for _ in $(seq 30); do
 	"$BAO" secrets list >/dev/null 2>&1 && break
 	sleep 1
 done
-"$BAO" secrets list | grep -q '^secret/' || "$BAO" secrets enable -path=secret -version=2 kv >/dev/null
-"$BAO" auth list | grep -q '^approle/' || "$BAO" auth enable approle >/dev/null
+listed '^secret/' "$BAO" secrets list || "$BAO" secrets enable -path=secret -version=2 kv >/dev/null
+listed '^approle/' "$BAO" auth list || "$BAO" auth enable approle >/dev/null
 "$BAO" policy write orchestrator - >/dev/null <<'POLICY'
 path "secret/data/orchestrator/*"     { capabilities = ["create", "read", "update"] }
 path "secret/metadata/orchestrator/*" { capabilities = ["delete"] }
@@ -213,6 +275,12 @@ ca_added=false
 for _ in $(seq 60); do
 	if printf '{"label":"installer OpenBao CA","pem":"%s","appliesToOpenBao":true}' "$ca_json" |
 		api /api/trusted-cas >"$TMP/api.out" 2>&1; then
+		ca_added=true
+		break
+	fi
+	# A re-run after a failure past this step: an earlier run registered it.
+	if grep -q 'already exists' "$TMP/api.out"; then
+		log "the OpenBao CA is already registered"
 		ca_added=true
 		break
 	fi

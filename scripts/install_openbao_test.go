@@ -1,0 +1,123 @@
+package scripts_test
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// openbaoHarness returns a bash program holding install-openbao.sh's real
+// check_token and ask_root_token, a fake bao that accepts only the token
+// "right", and the given terminal settings.
+func openbaoHarness(t *testing.T, dir, prompt, ttyIn, ttyOut, body string) string {
+	t.Helper()
+	script, err := os.ReadFile("install-openbao.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := filepath.Join(dir, "bao")
+	if err := os.WriteFile(fake, []byte(`#!/usr/bin/env bash
+[ "$1 $2" = "token lookup" ] || exit 1
+[ "${BAO_TOKEN:-}" = right ] && { echo "id right"; exit 0; }
+echo "Error looking up token: ... permission denied" >&2
+exit 2
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	prog := "set -euo pipefail\n" +
+		"log() { echo \"$*\"; }\nfail() { echo \"FAIL: $*\"; exit 1; }\n" +
+		"BAO=" + fake + "\nPROMPT=" + prompt + "\nTTY_IN=" + ttyIn + "\nTTY_OUT=" + ttyOut + "\nROOT_TOKEN=\n"
+	for _, name := range []string{"listed", "check_token", "ask_root_token"} {
+		f := regexp.MustCompile(`(?ms)^` + name + `\(\) \{.*?^\}$`).Find(script)
+		if f == nil {
+			t.Fatalf("install-openbao.sh has no function %s", name)
+		}
+		prog += string(f) + "\n"
+	}
+	return prog + body
+}
+
+func runOpenbao(t *testing.T, prog string) (string, error) {
+	t.Helper()
+	out, err := exec.Command("bash", "-c", prog).CombinedOutput()
+	return string(out), err
+}
+
+// With a terminal and no BAO_TOKEN the installer asks for the root token, takes
+// a wrong one back, and never echoes what was typed.
+func TestInstallerAsksForRootToken(t *testing.T) {
+	dir := t.TempDir()
+	in, out := filepath.Join(dir, "in"), filepath.Join(dir, "out")
+	for typed, want := range map[string]string{
+		"right\n":        "right",
+		"wrong\nright\n": "right",
+		"\n\nright\n":    "right", // empty answers use up an attempt
+		"a\nb\nright\n":  "right", // right on the last attempt
+	} {
+		os.WriteFile(in, []byte(typed), 0o600)
+		os.WriteFile(out, nil, 0o600)
+		got, err := runOpenbao(t, openbaoHarness(t, dir, "true", in, out, "ask_root_token\necho \"token=$ROOT_TOKEN\"\n"))
+		if err != nil || !strings.HasSuffix(got, "token="+want+"\n") {
+			t.Errorf("typing %q: %v\n%s", typed, err, got)
+		}
+		shown, _ := os.ReadFile(out)
+		if strings.Contains(string(shown), "right") || strings.Contains(string(shown), "wrong") {
+			t.Errorf("typing %q: the prompt echoed the token:\n%s", typed, shown)
+		}
+	}
+}
+
+func TestInstallerGivesUpOnWrongRootToken(t *testing.T) {
+	dir := t.TempDir()
+	in, out := filepath.Join(dir, "in"), filepath.Join(dir, "out")
+	os.WriteFile(in, []byte("a\nb\nc\nright\n"), 0o600) // the fourth try is never read
+	got, err := runOpenbao(t, openbaoHarness(t, dir, "true", in, out, "ask_root_token\n"))
+	if err == nil || !strings.Contains(got, "FAIL: no valid root token entered") {
+		t.Errorf("want failure after three wrong tokens: %v\n%s", err, got)
+	}
+}
+
+// Without a terminal, or with --no-prompt, it fails as it always did, saying
+// how to give the token.
+func TestInstallerDoesNotAskWithoutATerminal(t *testing.T) {
+	dir := t.TempDir()
+	in := filepath.Join(dir, "in")
+	os.WriteFile(in, []byte("right\n"), 0o600)
+	for name, args := range map[string][3]string{
+		"no terminal": {"true", in, filepath.Join(dir, "missing", "tty")},
+		"no-prompt":   {"false", in, filepath.Join(dir, "out")},
+	} {
+		got, err := runOpenbao(t, openbaoHarness(t, dir, args[0], args[1], args[2], "ask_root_token\n"))
+		if err == nil || !strings.Contains(got, "re-run with BAO_TOKEN=<root token>") {
+			t.Errorf("%s: want the BAO_TOKEN message: %v\n%s", name, err, got)
+		}
+	}
+}
+
+func TestInstallerChecksTheGivenToken(t *testing.T) {
+	dir := t.TempDir()
+	for token, ok := range map[string]bool{"right": true, "wrong": false} {
+		_, err := runOpenbao(t, openbaoHarness(t, dir, "true", "/dev/null", "/dev/null", "check_token "+token+"\n"))
+		if (err == nil) != ok {
+			t.Errorf("check_token %s: accepted=%v, want %v", token, err == nil, ok)
+		}
+	}
+}
+
+// `cmd | grep -q` under pipefail fails whenever cmd is still writing after the
+// match, so the installer tried to enable a secrets engine that already existed.
+// This fake bao keeps writing after the first line.
+func TestInstallerListedSurvivesAChattyCommand(t *testing.T) {
+	dir := t.TempDir()
+	chatty := filepath.Join(dir, "chatty")
+	os.WriteFile(chatty, []byte("#!/usr/bin/env bash\necho 'secret/ kv'\nsleep 0.3\nyes 'more output' | head -2000\n"), 0o755)
+	body := "for i in 1 2 3; do listed '^secret/' " + chatty + "; done\n" +
+		"listed '^nothing/' " + chatty + " && exit 1\necho ok\n"
+	got, err := runOpenbao(t, openbaoHarness(t, dir, "true", "/dev/null", "/dev/null", body))
+	if err != nil || !strings.HasSuffix(got, "ok\n") {
+		t.Errorf("listed: %v\n%s", err, got)
+	}
+}
