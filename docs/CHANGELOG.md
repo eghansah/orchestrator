@@ -4,7 +4,7 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
-## Unreleased — The installer notices services running on deleted data
+## v0.4.6 — The installer notices services running on deleted data (2026-12-19)
 
 - Fixed: deleting the data directory while the services ran and then re-running
   the installer made it generate a new OpenBao CA and certificate that the
