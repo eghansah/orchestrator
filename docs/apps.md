@@ -108,8 +108,8 @@ the same file still works with `docker compose` on your machine.
 ## Things to know
 
 - Environment variables are stored in plain text. Don't put credentials there.
-- Nodes need their own access to a private registry (`nerdctl login`); the
-  cluster does not hand out its registry credentials yet.
+- For a private registry, add its login once with `ctl registry add`; every node
+  then uses it to pull. See "Private registries" in `production.md`.
 - The app's workload is named after the app. A deploy fails if another workload
   already has that name.
 - To stop an app use `ctl app rm`; `ctl rm` refuses its workload.

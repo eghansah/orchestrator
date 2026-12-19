@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	gen "github.com/eghansah/orchestrator/internal/grpc/gen"
+	"github.com/eghansah/orchestrator/internal/nerdctl"
 	"github.com/eghansah/orchestrator/pkg/types"
 )
 
@@ -134,7 +135,7 @@ func (a *Agent) executeCronRun(req *gen.ExecuteCronFiringRequest, run *cronRun, 
 	}
 
 	exitCode, outputTail, durationMS, timedOut, err := a.runCron(
-		context.Background(), req.FiringId, req.Image, req.Command, req.Env, req.Networks,
+		nerdctl.WithRegistryLogins(context.Background(), types.RegistryLoginsFromProto(req.RegistryLogins)), req.FiringId, req.Image, req.Command, req.Env, req.Networks,
 		req.InsecureRegistry, registryCABundle, timeout,
 	)
 	resp := &gen.ExecuteCronFiringResponse{

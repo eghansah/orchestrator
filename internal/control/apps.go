@@ -33,7 +33,7 @@ func (s *Server) CreateRelease(ctx context.Context, manifest types.AppManifest, 
 	if r, busy := state.Apps[manifest.Name].InFlight(); busy {
 		return types.Release{}, status.Errorf(codes.FailedPrecondition, "app %q: release %d is still %s", manifest.Name, r.Number, r.Status)
 	}
-	image, err := s.pinImage(ctx, manifest.Image, state.Registries, types.RegistryTrustBundle(state.TrustedCAs))
+	image, err := s.pinImage(ctx, manifest.Image, s.ResolvedRegistries(ctx), types.RegistryTrustBundle(state.TrustedCAs))
 	if err != nil {
 		return types.Release{}, status.Error(codes.FailedPrecondition, err.Error())
 	}

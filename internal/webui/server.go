@@ -687,13 +687,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for _, r := range state.Registries {
-		out.Registries = append(out.Registries, registryJSON{
-			ID:        r.ID,
-			Name:      r.Name,
-			URL:       r.URL,
-			Username:  r.Username,
-			CreatedAt: r.CreatedAt.Unix(),
-		})
+		out.Registries = append(out.Registries, registryJSONOf(r))
 	}
 
 	for _, sec := range state.Secrets {
@@ -2246,19 +2240,51 @@ type registryJSON struct {
 	URL       string `json:"url"`
 	Username  string `json:"username"`
 	CreatedAt int64  `json:"created_at"`
+	// PasswordIn says where the password is kept: "openbao", "cluster" (in the
+	// cluster state, because OpenBao is not configured) or "none".
+	PasswordIn string `json:"password_in"`
+}
+
+func registryJSONOf(r types.Registry) registryJSON {
+	return registryJSON{
+		ID: r.ID, Name: r.Name, URL: r.URL, Username: r.Username, CreatedAt: r.CreatedAt.Unix(),
+		PasswordIn: passwordLocation(r),
+	}
+}
+
+func passwordLocation(r types.Registry) string {
+	switch {
+	case r.PasswordPath != "":
+		return "openbao"
+	case r.Password != "":
+		return "cluster"
+	}
+	return "none"
+}
+
+// setRegistryPassword stores pw for reg: in OpenBao when it is configured,
+// otherwise in the cluster state. An empty pw leaves reg as it is.
+func (s *Server) setRegistryPassword(ctx context.Context, reg *types.Registry, pw string) error {
+	if pw == "" {
+		return nil
+	}
+	path, err := s.ctrl.StoreRegistryPassword(ctx, reg.ID, pw)
+	if err != nil {
+		return err
+	}
+	if path != "" {
+		reg.PasswordPath, reg.Password = path, ""
+	} else {
+		reg.PasswordPath, reg.Password = "", pw
+	}
+	return nil
 }
 
 func (s *Server) handleListRegistries(w http.ResponseWriter, _ *http.Request) {
 	state := s.peer.State()
 	out := make([]registryJSON, 0, len(state.Registries))
 	for _, r := range state.Registries {
-		out = append(out, registryJSON{
-			ID:        r.ID,
-			Name:      r.Name,
-			URL:       r.URL,
-			Username:  r.Username,
-			CreatedAt: r.CreatedAt.Unix(),
-		})
+		out = append(out, registryJSONOf(r))
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Name != out[j].Name {
@@ -2289,20 +2315,18 @@ func (s *Server) handleCreateRegistry(w http.ResponseWriter, r *http.Request) {
 		Name:      req.Name,
 		URL:       strings.TrimRight(req.URL, "/"),
 		Username:  req.Username,
-		Password:  req.Password,
 		CreatedAt: time.Now().UTC(),
 	}
+	if err := s.setRegistryPassword(r.Context(), &reg, req.Password); err != nil {
+		writeError(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
 	if err := s.peer.ApplyRegistry(reg); err != nil {
+		s.ctrl.DeleteRegistryPassword(r.Context(), reg)
 		writeError(w, raftHTTPStatus(err), err.Error())
 		return
 	}
-	writeJSON(w, registryJSON{
-		ID:        reg.ID,
-		Name:      reg.Name,
-		URL:       reg.URL,
-		Username:  reg.Username,
-		CreatedAt: reg.CreatedAt.Unix(),
-	})
+	writeJSON(w, registryJSONOf(reg))
 }
 
 func (s *Server) handleUpdateRegistry(w http.ResponseWriter, r *http.Request) {
@@ -2340,47 +2364,49 @@ func (s *Server) handleUpdateRegistry(w http.ResponseWriter, r *http.Request) {
 		updated.URL = strings.TrimRight(req.URL, "/")
 	}
 	updated.Username = req.Username
+	updated.PasswordPath = existing.PasswordPath
 	// Only replace password if a new one is provided; empty string keeps existing.
-	if req.Password != "" {
-		updated.Password = req.Password
+	if err := s.setRegistryPassword(r.Context(), &updated, req.Password); err != nil {
+		writeError(w, http.StatusServiceUnavailable, err.Error())
+		return
 	}
 
 	if err := s.peer.ApplyRegistry(updated); err != nil {
 		writeError(w, raftHTTPStatus(err), err.Error())
 		return
 	}
-	writeJSON(w, registryJSON{
-		ID:        updated.ID,
-		Name:      updated.Name,
-		URL:       updated.URL,
-		Username:  updated.Username,
-		CreatedAt: updated.CreatedAt.Unix(),
-	})
+	writeJSON(w, registryJSONOf(updated))
 }
 
 func (s *Server) handleDeleteRegistry(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	existing := s.peer.State().Registries[id]
 	if err := s.peer.RemoveRegistry(id); err != nil {
 		writeError(w, raftHTTPStatus(err), err.Error())
 		return
 	}
+	s.ctrl.DeleteRegistryPassword(r.Context(), existing)
 	writeJSON(w, map[string]bool{"accepted": true})
 }
 
-func (s *Server) registryClient(id string) (*registry.Client, error) {
+func (s *Server) registryClient(ctx context.Context, id string) (*registry.Client, error) {
 	state := s.peer.State()
 	reg, ok := state.Registries[id]
 	if !ok {
 		return nil, fmt.Errorf("registry not found")
 	}
-	return registry.New(reg.URL, reg.Username, reg.Password), nil
+	pw, err := s.ctrl.RegistryPassword(ctx, reg)
+	if err != nil {
+		return nil, fmt.Errorf("read the registry password: %w", err)
+	}
+	return registry.New(reg.URL, reg.Username, pw), nil
 }
 
 func (s *Server) handleRegistryCatalog(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	search := r.URL.Query().Get("search")
 
-	client, err := s.registryClient(id)
+	client, err := s.registryClient(r.Context(), id)
 	if err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
@@ -2413,7 +2439,7 @@ func (s *Server) handleRegistryTags(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "repo query param is required")
 		return
 	}
-	client, err := s.registryClient(id)
+	client, err := s.registryClient(r.Context(), id)
 	if err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
@@ -2437,7 +2463,7 @@ func (s *Server) handleRegistryEnv(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "repo and tag query params are required")
 		return
 	}
-	client, err := s.registryClient(id)
+	client, err := s.registryClient(r.Context(), id)
 	if err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
@@ -4579,18 +4605,27 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 			Name:      re.Name,
 			URL:       re.URL,
 			Username:  re.Username,
-			Password:  re.Password,
 			CreatedAt: time.Now(),
 		}
 		if existing != nil {
 			reg.ID = existing.ID
 			reg.CreatedAt = existing.CreatedAt
+			reg.PasswordPath, reg.Password = existing.PasswordPath, existing.Password
+		}
+		if err := s.setRegistryPassword(ctx, &reg, re.Password); err != nil {
+			report.Errors = append(report.Errors, "registry "+re.Name+": "+err.Error())
+			continue
 		}
 		if err := s.peer.ApplyRegistry(reg); err != nil {
 			report.Errors = append(report.Errors, "registry "+re.Name+": "+err.Error())
 			continue
 		}
 		report.Imported["registries"]++
+		// A password kept in OpenBao is not exported, so a registry with a
+		// username and no password would otherwise fail on its first pull.
+		if reg.Username != "" && reg.Password == "" && reg.PasswordPath == "" {
+			report.Notes = append(report.Notes, "registry "+re.Name+" has no password: run ctl registry update "+re.Name+" --password-stdin")
+		}
 	}
 
 	// ── 8. Templates ──────────────────────────────────────────────────────────
@@ -4623,7 +4658,7 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 		report.Imported["templates"]++
 	}
 
-	report.Notes = s.missingSecretValues(b)
+	report.Notes = append(report.Notes, s.missingSecretValues(b)...)
 	return report
 }
 

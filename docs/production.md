@@ -803,6 +803,30 @@ A node also refuses to start a firing that its copy of the cluster state already
 
 **Guarantees.** The orchestrator starts each attempt of a firing at most once. External effects happen exactly once only for at-most-once jobs whose result was recovered. An at-least-once job's effects can happen up to 3 times, once per attempt, so make such jobs idempotent. Losing a node's data directory loses its journal; the leader then cannot tell "never started" from "ran", so treat that as at-least-once.
 
+## Private registries
+
+Add a registry's login once and nodes use it to pull images, so nobody runs `nerdctl login` on each node:
+
+```bash
+echo "$GHCR_TOKEN" | ctl registry add ghcr --url https://ghcr.io --username me --password-stdin
+ctl registry list [--json]
+echo "$NEW_TOKEN" | ctl registry update ghcr --password-stdin
+ctl registry rm ghcr
+```
+
+There is deliberately no `--password` flag: an argument shows in the process list and the shell history. The same records are managed on the web console's Registries page.
+
+- **Which login a workload gets.** The leader matches each image to a registry by its host (`ghcr.io/me/app` to the registry whose URL is `https://ghcr.io`; an image with no host is Docker Hub, also matched by `docker.io`, `index.docker.io` and `registry-1.docker.io`). A workload gets only the logins its own images need, so an image from a registry you have not added is pulled without one.
+- **What a node receives.** The leader sends the login with the placement, to the node that is placing the workload and no other. The node writes it to a private docker config file (mode 0600 in a mode 0700 directory) for one pull and deletes it afterwards. It is not kept in memory with the workload, not stored in the cluster state, and never on a command line or in a log. A docker client sends a login only to its own registry host. This covers containers, compose stacks, cron jobs and the secret-fetcher pull.
+- **Where the password is kept.** In OpenBao when it is configured, at `orchestrator/registry/<id>`, with only the path in the cluster state. Without OpenBao it is kept in the cluster state, readable by every node, and `ctl registry add` says so. A registry added before OpenBao was configured stays that way until you run `ctl registry update NAME --password-stdin`, which moves it. If OpenBao is configured but unreachable, adding or updating a password fails rather than quietly storing it somewhere weaker.
+- **When OpenBao is sealed.** Placements still go ahead, without the login. A private image then fails with the registry's own message, unless the node has a login of its own. Images already on a node are unaffected.
+- **Logins made by hand.** A `nerdctl login` on a node keeps working for any registry the cluster has no login for. For a registry it does have, the cluster's login wins.
+- **Use a read-only token.** For GitHub, a token with only `read:packages`.
+- **Export.** `ctl export` leaves out a password kept in OpenBao; add it again with `ctl registry update` after an import.
+- **Upgrades.** Upgrade every node. A node that has not been upgraded ignores the login and needs its own `nerdctl login`.
+- **Agents.** `list_registries`, `add_registry`, `update_registry` and `remove_registry` are MCP tools (see [agents.md](agents.md)); passwords come from a file, never an argument.
+- **Not covered yet.** The build node pushing to a private registry.
+
 ## Workload secrets
 
 Each service gets its own OpenBao identity and reads its secrets from `/run/secrets`. Usage is in [templates-secrets-config.md](templates-secrets-config.md), the OpenBao setup in [openbao-setup.md](openbao-setup.md), and the design and its limits in [workload-secrets-design.md](workload-secrets-design.md). Upgrade every node before using them: the leader will not place such a workload on an older agent.

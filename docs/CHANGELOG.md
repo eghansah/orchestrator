@@ -4,6 +4,39 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## Unreleased — Registry logins are shared with the nodes that need them
+
+- Added: images from a private registry (such as `ghcr.io`) now pull on every
+  node with one login. Add it once with `ctl registry add NAME --url URL
+  --username USER --password-stdin`, so `nerdctl login` on each node is no
+  longer needed. Also `ctl registry list`, `update` and `rm` (all with
+  `--json`). The web console's Registries page manages the same records.
+- The leader matches each image to a registry by host and sends the login with
+  the placement, to the node placing that workload only, and only for
+  registries its images use. The node writes it to a private file (0600, in a
+  0700 directory) for one pull and deletes it. It is not kept with the workload,
+  and never on a command line or in a log. Container workloads, stacks, cron
+  jobs and the secret-fetcher pull are covered.
+- A registry's password is now kept in OpenBao when it is configured, with only a
+  path in the cluster state. Without OpenBao it stays in the cluster state as
+  before, and `ctl registry add` says so. Existing registries move when you run
+  `ctl registry update NAME --password-stdin`. A sealed OpenBao does not stop
+  placements; the pull just goes without the login.
+- A `nerdctl login` made by hand on a node still works for registries the
+  cluster has no login for.
+- Upgrade every node: an older node ignores the login and still needs its own
+  `nerdctl login`.
+- `ctl export` leaves out a password kept in OpenBao, and `ctl import` now lists
+  each registry that arrived without one, under "Still to do".
+- MCP: `list_registries` (read-only), and with `--allow-writes` `add_registry`,
+  `update_registry` and `remove_registry`. A password is never an argument; the
+  tools read it from a file on the machine running `ctl mcp`. New ControlService
+  calls `ListRegistries`, `CreateRegistry`, `UpdateRegistry` and
+  `DeleteRegistry`; a read-only token may call only the first.
+- Not covered yet: the build node pushing to a private registry.
+
+---
+
 ## v0.4.4 — Removing a workload removes its anonymous volumes; `--keep-volumes` (2026-12-19)
 
 - Fixed: `ctl rm` (and removing a stack) left behind the anonymous volumes of the removed containers, which build up for images that declare a `VOLUME` such as postgres and redis. They are now deleted with the workload, and the removal waits until nerdctl no longer lists them. **Data in an anonymous volume is deleted with the workload**; named volumes, and volumes a stack declares, are never removed. `ctl rm --keep-volumes` (also `keep_volumes` on the MCP `remove_workload` tool and `?keep_volumes=true` on the console API) keeps them instead; the choice is stored with the workload so a retried teardown honours it. A volume that will not go does not fail the removal; the node's log names it. The mesh network migration, which removes containers so they can be placed again, still keeps their volumes.

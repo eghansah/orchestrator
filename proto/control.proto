@@ -80,6 +80,19 @@ service ControlService {
   // ListSecrets returns all secret metadata (never plaintext values).
   rpc ListSecrets(ListSecretsRequest) returns (ListSecretsResponse);
 
+  // ListRegistries returns the configured registries, never their passwords.
+  rpc ListRegistries(ListRegistriesRequest) returns (ListRegistriesResponse);
+
+  // CreateRegistry adds a registry and its login. The password goes to OpenBao
+  // when it is configured.
+  rpc CreateRegistry(CreateRegistryRequest) returns (CreateRegistryResponse);
+
+  // UpdateRegistry changes a registry; empty fields keep the current value.
+  rpc UpdateRegistry(UpdateRegistryRequest) returns (UpdateRegistryResponse);
+
+  // DeleteRegistry removes a registry and its stored password.
+  rpc DeleteRegistry(DeleteRegistryRequest) returns (DeleteRegistryResponse);
+
   // CreateConfigValue stores a new named, plaintext config value in Raft state.
   rpc CreateConfigValue(CreateConfigValueRequest) returns (CreateConfigValueResponse);
 
@@ -580,4 +593,50 @@ message DetachAppRequest {
 
 message AppObjectsResponse {
   repeated string objects = 1;
+}
+
+// Registry is a registry the nodes pull from. It carries no password.
+message Registry {
+  string id          = 1;
+  string name        = 2;
+  string url         = 3;
+  string username    = 4;
+  int64  created_at  = 5; // unix seconds
+  string password_in = 6; // "openbao", "cluster" (in the cluster state, as OpenBao is not configured) or "none"
+}
+
+message ListRegistriesRequest {}
+
+message ListRegistriesResponse {
+  repeated Registry registries = 1;
+}
+
+message CreateRegistryRequest {
+  string name     = 1;
+  string url      = 2;
+  string username = 3;
+  string password = 4; // never logged
+}
+
+message CreateRegistryResponse {
+  Registry registry = 1;
+}
+
+message UpdateRegistryRequest {
+  string registry = 1; // name or ID
+  string url      = 2; // empty keeps the current value
+  string username = 3; // empty keeps the current value
+  string password = 4; // empty keeps the current password; never logged
+}
+
+message UpdateRegistryResponse {
+  Registry registry = 1;
+}
+
+message DeleteRegistryRequest {
+  string registry = 1; // name or ID
+}
+
+message DeleteRegistryResponse {
+  bool accepted = 1;
 }

@@ -3,6 +3,7 @@ package webui
 import (
 	"context"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -165,5 +166,26 @@ func TestApplyBundle_UnresolvableConfigRefIsReportedAsError(t *testing.T) {
 	}
 	if len(report.Errors) != 1 {
 		t.Fatalf("errors = %v, want exactly one reporting the failed placement", report.Errors)
+	}
+}
+
+// A registry exported without its password (it was kept in OpenBao) must be
+// reported on import, or its first private pull fails with no hint why.
+func TestApplyBundle_RegistryWithoutPasswordIsReported(t *testing.T) {
+	s := newTestServer(t)
+	bundle := &export.Bundle{Registries: []export.RegistryEntry{
+		{Name: "ghcr", URL: "https://ghcr.io", Username: "me"},
+		{Name: "withpw", URL: "https://reg.example", Username: "u", Password: "p"},
+		{Name: "public", URL: "https://public.example"},
+	}}
+	report := s.applyBundle(context.Background(), bundle, false)
+	if len(report.Errors) != 0 {
+		t.Fatalf("errors: %v", report.Errors)
+	}
+	if report.Imported["registries"] != 3 {
+		t.Errorf("registries imported = %d, want 3", report.Imported["registries"])
+	}
+	if len(report.Notes) != 1 || !strings.Contains(report.Notes[0], "registry ghcr") || !strings.Contains(report.Notes[0], "ctl registry update ghcr --password-stdin") {
+		t.Errorf("notes = %v, want one about ghcr only", report.Notes)
 	}
 }

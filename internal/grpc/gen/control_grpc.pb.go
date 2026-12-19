@@ -41,6 +41,10 @@ const (
 	ControlService_RestoreDeletedItem_FullMethodName     = "/orchestrator.ControlService/RestoreDeletedItem"
 	ControlService_DeleteDeletedItem_FullMethodName      = "/orchestrator.ControlService/DeleteDeletedItem"
 	ControlService_ListSecrets_FullMethodName            = "/orchestrator.ControlService/ListSecrets"
+	ControlService_ListRegistries_FullMethodName         = "/orchestrator.ControlService/ListRegistries"
+	ControlService_CreateRegistry_FullMethodName         = "/orchestrator.ControlService/CreateRegistry"
+	ControlService_UpdateRegistry_FullMethodName         = "/orchestrator.ControlService/UpdateRegistry"
+	ControlService_DeleteRegistry_FullMethodName         = "/orchestrator.ControlService/DeleteRegistry"
 	ControlService_CreateConfigValue_FullMethodName      = "/orchestrator.ControlService/CreateConfigValue"
 	ControlService_UpdateConfigValue_FullMethodName      = "/orchestrator.ControlService/UpdateConfigValue"
 	ControlService_DeleteConfigValue_FullMethodName      = "/orchestrator.ControlService/DeleteConfigValue"
@@ -122,6 +126,15 @@ type ControlServiceClient interface {
 	DeleteDeletedItem(ctx context.Context, in *DeleteDeletedItemRequest, opts ...grpc.CallOption) (*DeleteDeletedItemResponse, error)
 	// ListSecrets returns all secret metadata (never plaintext values).
 	ListSecrets(ctx context.Context, in *ListSecretsRequest, opts ...grpc.CallOption) (*ListSecretsResponse, error)
+	// ListRegistries returns the configured registries, never their passwords.
+	ListRegistries(ctx context.Context, in *ListRegistriesRequest, opts ...grpc.CallOption) (*ListRegistriesResponse, error)
+	// CreateRegistry adds a registry and its login. The password goes to OpenBao
+	// when it is configured.
+	CreateRegistry(ctx context.Context, in *CreateRegistryRequest, opts ...grpc.CallOption) (*CreateRegistryResponse, error)
+	// UpdateRegistry changes a registry; empty fields keep the current value.
+	UpdateRegistry(ctx context.Context, in *UpdateRegistryRequest, opts ...grpc.CallOption) (*UpdateRegistryResponse, error)
+	// DeleteRegistry removes a registry and its stored password.
+	DeleteRegistry(ctx context.Context, in *DeleteRegistryRequest, opts ...grpc.CallOption) (*DeleteRegistryResponse, error)
 	// CreateConfigValue stores a new named, plaintext config value in Raft state.
 	CreateConfigValue(ctx context.Context, in *CreateConfigValueRequest, opts ...grpc.CallOption) (*CreateConfigValueResponse, error)
 	// UpdateConfigValue overwrites the value of an existing config value, looked up by name.
@@ -395,6 +408,46 @@ func (c *controlServiceClient) ListSecrets(ctx context.Context, in *ListSecretsR
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListSecretsResponse)
 	err := c.cc.Invoke(ctx, ControlService_ListSecrets_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) ListRegistries(ctx context.Context, in *ListRegistriesRequest, opts ...grpc.CallOption) (*ListRegistriesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListRegistriesResponse)
+	err := c.cc.Invoke(ctx, ControlService_ListRegistries_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) CreateRegistry(ctx context.Context, in *CreateRegistryRequest, opts ...grpc.CallOption) (*CreateRegistryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateRegistryResponse)
+	err := c.cc.Invoke(ctx, ControlService_CreateRegistry_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) UpdateRegistry(ctx context.Context, in *UpdateRegistryRequest, opts ...grpc.CallOption) (*UpdateRegistryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpdateRegistryResponse)
+	err := c.cc.Invoke(ctx, ControlService_UpdateRegistry_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) DeleteRegistry(ctx context.Context, in *DeleteRegistryRequest, opts ...grpc.CallOption) (*DeleteRegistryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteRegistryResponse)
+	err := c.cc.Invoke(ctx, ControlService_DeleteRegistry_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -687,6 +740,15 @@ type ControlServiceServer interface {
 	DeleteDeletedItem(context.Context, *DeleteDeletedItemRequest) (*DeleteDeletedItemResponse, error)
 	// ListSecrets returns all secret metadata (never plaintext values).
 	ListSecrets(context.Context, *ListSecretsRequest) (*ListSecretsResponse, error)
+	// ListRegistries returns the configured registries, never their passwords.
+	ListRegistries(context.Context, *ListRegistriesRequest) (*ListRegistriesResponse, error)
+	// CreateRegistry adds a registry and its login. The password goes to OpenBao
+	// when it is configured.
+	CreateRegistry(context.Context, *CreateRegistryRequest) (*CreateRegistryResponse, error)
+	// UpdateRegistry changes a registry; empty fields keep the current value.
+	UpdateRegistry(context.Context, *UpdateRegistryRequest) (*UpdateRegistryResponse, error)
+	// DeleteRegistry removes a registry and its stored password.
+	DeleteRegistry(context.Context, *DeleteRegistryRequest) (*DeleteRegistryResponse, error)
 	// CreateConfigValue stores a new named, plaintext config value in Raft state.
 	CreateConfigValue(context.Context, *CreateConfigValueRequest) (*CreateConfigValueResponse, error)
 	// UpdateConfigValue overwrites the value of an existing config value, looked up by name.
@@ -811,6 +873,18 @@ func (UnimplementedControlServiceServer) DeleteDeletedItem(context.Context, *Del
 }
 func (UnimplementedControlServiceServer) ListSecrets(context.Context, *ListSecretsRequest) (*ListSecretsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListSecrets not implemented")
+}
+func (UnimplementedControlServiceServer) ListRegistries(context.Context, *ListRegistriesRequest) (*ListRegistriesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListRegistries not implemented")
+}
+func (UnimplementedControlServiceServer) CreateRegistry(context.Context, *CreateRegistryRequest) (*CreateRegistryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateRegistry not implemented")
+}
+func (UnimplementedControlServiceServer) UpdateRegistry(context.Context, *UpdateRegistryRequest) (*UpdateRegistryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdateRegistry not implemented")
+}
+func (UnimplementedControlServiceServer) DeleteRegistry(context.Context, *DeleteRegistryRequest) (*DeleteRegistryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteRegistry not implemented")
 }
 func (UnimplementedControlServiceServer) CreateConfigValue(context.Context, *CreateConfigValueRequest) (*CreateConfigValueResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateConfigValue not implemented")
@@ -1294,6 +1368,78 @@ func _ControlService_ListSecrets_Handler(srv interface{}, ctx context.Context, d
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ControlServiceServer).ListSecrets(ctx, req.(*ListSecretsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_ListRegistries_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListRegistriesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ListRegistries(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ListRegistries_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ListRegistries(ctx, req.(*ListRegistriesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_CreateRegistry_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateRegistryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).CreateRegistry(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_CreateRegistry_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).CreateRegistry(ctx, req.(*CreateRegistryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_UpdateRegistry_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdateRegistryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).UpdateRegistry(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_UpdateRegistry_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).UpdateRegistry(ctx, req.(*UpdateRegistryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_DeleteRegistry_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteRegistryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).DeleteRegistry(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_DeleteRegistry_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).DeleteRegistry(ctx, req.(*DeleteRegistryRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1806,6 +1952,22 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListSecrets",
 			Handler:    _ControlService_ListSecrets_Handler,
+		},
+		{
+			MethodName: "ListRegistries",
+			Handler:    _ControlService_ListRegistries_Handler,
+		},
+		{
+			MethodName: "CreateRegistry",
+			Handler:    _ControlService_CreateRegistry_Handler,
+		},
+		{
+			MethodName: "UpdateRegistry",
+			Handler:    _ControlService_UpdateRegistry_Handler,
+		},
+		{
+			MethodName: "DeleteRegistry",
+			Handler:    _ControlService_DeleteRegistry_Handler,
 		},
 		{
 			MethodName: "CreateConfigValue",

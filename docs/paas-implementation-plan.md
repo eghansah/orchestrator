@@ -246,6 +246,14 @@ Operator documentation is in `production.md`.
 
 #### 7. Durable registry and build node
 
+**Partly built (pull side).** Registry credentials are delivered to nodes: the
+existing registry records (`types.Registry`, `ctl registry`) are matched to
+images by host, and the leader sends the login with the placement, to that node
+only. The password is kept in OpenBao when it is configured. Unlike Kubernetes
+there is no per-workload `imagePullSecrets` reference; matching by image host
+gives the same node-level scoping with no new field. The build node, the durable
+registry and pushing are still open.
+
 - **Packages:** `nerdctl`, `agent`, `systemservices`, `scripts`.
 - **State/API:** build-node designation and readiness; registry credentials on
   pull and push.
