@@ -242,6 +242,10 @@ type Workload struct {
 	// on the leader→agent placement RPC payload; never Raft-persisted.
 	ResolvedSecretFiles []ResolvedSecretFile
 
+	// RegistryLogins are the pull logins for this workload's images, set at
+	// placement only; never Raft-persisted, never logged.
+	RegistryLogins []RegistryLogin `json:"-"`
+
 	// SpecHash is SpecHash(w) of the committed workload, set by the leader
 	// on the placement payload only; never Raft-persisted.
 	SpecHash string `json:"-"`
@@ -453,8 +457,23 @@ type Registry struct {
 	Name      string // display name, e.g. "internal-harbor"
 	URL       string // "https://registry.example.com" (no trailing slash)
 	Username  string // empty for unauthenticated registries
-	Password  string // stored in Raft, same pattern as Domain.TLSKey
-	CreatedAt time.Time
+	Password  string // legacy and fallback: stored in Raft when OpenBao is not configured
+	// PasswordPath is where the password is kept in OpenBao. When set, Password is empty.
+	PasswordPath string `json:",omitempty"`
+	CreatedAt    time.Time
+}
+
+// RegistryPasswordPrefix is the OpenBao path of a registry's password: this
+// prefix plus the registry ID. The extra segment cannot collide with a secret,
+// whose name is a single segment under SecretPathPrefix.
+const RegistryPasswordPrefix = SecretPathPrefix + "registry/"
+
+// RegistryLogin is a username and password for one registry host, sent with a
+// placement so only the node that pulls receives it.
+type RegistryLogin struct {
+	Host     string
+	Username string
+	Password string
 }
 
 // SecretPathPrefix is prepended to every secret's name to form its BaoPath.

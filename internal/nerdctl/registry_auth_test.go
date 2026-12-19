@@ -14,12 +14,10 @@ import (
 
 func TestDockerAuthKey(t *testing.T) {
 	for in, want := range map[string]string{
-		"https://ghcr.io":                   "ghcr.io",
-		"https://registry.example.com:5000": "registry.example.com:5000",
-		"https://registry.example.com/":     "registry.example.com",
-		"https://registry-1.docker.io":      "https://index.docker.io/v1/",
-		"https://docker.io":                 "https://index.docker.io/v1/",
-		"ghcr.io":                           "ghcr.io",
+		"ghcr.io":                   "ghcr.io",
+		"Registry.Example.com:5000": "registry.example.com:5000",
+		"registry-1.docker.io":      "https://index.docker.io/v1/",
+		"docker.io":                 "https://index.docker.io/v1/",
 	} {
 		if got := dockerAuthKey(in); got != want {
 			t.Errorf("dockerAuthKey(%q) = %q, want %q", in, got, want)
@@ -28,9 +26,9 @@ func TestDockerAuthKey(t *testing.T) {
 }
 
 func TestDockerAuthConfig(t *testing.T) {
-	cfg := dockerAuthConfig([]types.Registry{
-		{URL: "https://ghcr.io", Username: "me", Password: "tok:en"},
-		{URL: "https://public.example.com"}, // no credentials: left out
+	cfg := dockerAuthConfig([]types.RegistryLogin{
+		{Host: "ghcr.io", Username: "me", Password: "tok:en"},
+		{Host: "public.example.com"}, // no credentials: left out
 	}, nil)
 	var doc struct {
 		Auths map[string]struct{ Auth string }
@@ -45,7 +43,7 @@ func TestDockerAuthConfig(t *testing.T) {
 	if string(got) != "me:tok:en" {
 		t.Errorf("credential = %q", got)
 	}
-	if dockerAuthConfig([]types.Registry{{URL: "https://public.example.com"}}, nil) != nil {
+	if dockerAuthConfig([]types.RegistryLogin{{Host: "public.example.com"}}, nil) != nil {
 		t.Error("a registry without credentials must produce no config at all")
 	}
 }
@@ -100,14 +98,12 @@ func readLog(t *testing.T, dir, name string) string {
 	return string(b)
 }
 
-func TestPullUsesClusterCredentials(t *testing.T) {
+func TestPullUsesTheLoginsOnTheContext(t *testing.T) {
 	bin, dir := authRuntime(t)
 	c, _ := NewClient(bin, "ns", "/x.sock", t.TempDir(), "", 0)
-	c.SetRegistryAuth(func() []types.Registry {
-		return []types.Registry{{URL: "https://ghcr.io", Username: "me", Password: "s3cret-pw"}}
-	})
+	ctx := WithRegistryLogins(context.Background(), []types.RegistryLogin{{Host: "ghcr.io", Username: "me", Password: "s3cret-pw"}})
 
-	if err := c.Pull(context.Background(), "ghcr.io/me/app:1", false); err != nil {
+	if err := c.Pull(ctx, "ghcr.io/me/app:1", false); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(readLog(t, dir, "seen.log"), base64.StdEncoding.EncodeToString([]byte("me:s3cret-pw"))) {
@@ -133,10 +129,8 @@ func TestPullUsesClusterCredentials(t *testing.T) {
 func TestCommandsThatCannotPullGetNoCredentials(t *testing.T) {
 	bin, dir := authRuntime(t)
 	c, _ := NewClient(bin, "ns", "/x.sock", t.TempDir(), "", 0)
-	c.SetRegistryAuth(func() []types.Registry {
-		return []types.Registry{{URL: "https://ghcr.io", Username: "me", Password: "pw"}}
-	})
-	if _, err := c.run(context.Background(), "ps", "-a"); err != nil {
+	ctx := WithRegistryLogins(context.Background(), []types.RegistryLogin{{Host: "ghcr.io", Username: "me", Password: "pw"}})
+	if _, err := c.run(ctx, "ps", "-a"); err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.TrimSpace(readLog(t, dir, "dirs.log")); got != "none" {
@@ -144,25 +138,27 @@ func TestCommandsThatCannotPullGetNoCredentials(t *testing.T) {
 	}
 }
 
-func TestNoCredentialsConfiguredLeavesNerdctlAlone(t *testing.T) {
+// Logins belong to one placement. A pull on a context without them, even on a
+// client that has just used some, gets none.
+func TestNoLoginsMeansNoCredentialDirectory(t *testing.T) {
 	bin, dir := authRuntime(t)
 	c, _ := NewClient(bin, "ns", "/x.sock", t.TempDir(), "", 0)
-	// No provider at all, then a provider with nothing usable.
-	if err := c.Pull(context.Background(), "ghcr.io/me/app:1", false); err != nil {
+	_ = c.Pull(WithRegistryLogins(context.Background(), []types.RegistryLogin{{Host: "ghcr.io", Username: "me", Password: "pw"}}), "ghcr.io/a:1", false)
+	if err := c.Pull(context.Background(), "ghcr.io/a:1", false); err != nil {
 		t.Fatal(err)
 	}
-	c.SetRegistryAuth(func() []types.Registry { return []types.Registry{{URL: "https://x.example"}} })
-	if err := c.Pull(context.Background(), "x.example/a:1", false); err != nil {
+	if err := c.Pull(WithRegistryLogins(context.Background(), []types.RegistryLogin{{Host: "x.example"}}), "x.example/a:1", false); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.TrimSpace(readLog(t, dir, "dirs.log")); got != "none\nnone" {
-		t.Errorf("dirs = %q, want none twice", got)
+	lines := strings.Fields(readLog(t, dir, "dirs.log"))
+	if len(lines) != 3 || lines[1] != "none" || lines[2] != "none" {
+		t.Errorf("dirs = %v, want a directory for the first pull only", lines)
 	}
 }
 
 func TestHandMadeLoginsSurvive(t *testing.T) {
 	base := []byte(`{"auths":{"other.example":{"auth":"b3RoZXI="},"ghcr.io":{"auth":"b2xk"}},"credsStore":"pass"}`)
-	cfg := dockerAuthConfig([]types.Registry{{URL: "https://ghcr.io", Username: "me", Password: "pw"}}, base)
+	cfg := dockerAuthConfig([]types.RegistryLogin{{Host: "ghcr.io", Username: "me", Password: "pw"}}, base)
 	var doc struct {
 		Auths      map[string]struct{ Auth string }
 		CredsStore string
@@ -180,7 +176,7 @@ func TestHandMadeLoginsSurvive(t *testing.T) {
 		t.Errorf("the cluster's login must win for its own host, got %q", got)
 	}
 	// A broken node config must not break pulls.
-	if dockerAuthConfig([]types.Registry{{URL: "https://ghcr.io", Username: "me", Password: "pw"}}, []byte("{not json")) == nil {
+	if dockerAuthConfig([]types.RegistryLogin{{Host: "ghcr.io", Username: "me", Password: "pw"}}, []byte("{not json")) == nil {
 		t.Error("an unreadable node config must be ignored")
 	}
 }

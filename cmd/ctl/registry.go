@@ -17,6 +17,8 @@ type registryInfo struct {
 	URL       string `json:"url"`
 	Username  string `json:"username"`
 	CreatedAt int64  `json:"created_at"`
+	// PasswordIn is "openbao", "cluster" (the cluster state, because OpenBao is not configured) or "none".
+	PasswordIn string `json:"password_in"`
 }
 
 func registryCmd(webBase string, args []string) {
@@ -62,21 +64,35 @@ func findRegistry(webBase, name string) registryInfo {
 	return registryInfo{}
 }
 
+// passwordWhere words where a registry's password is kept.
+func passwordWhere(in string) string {
+	switch in {
+	case "openbao":
+		return "in OpenBao"
+	case "cluster":
+		return "in cluster state (no OpenBao)"
+	}
+	return "none"
+}
+
 func registryListCmd(webBase string) {
-	list := fetchRegistries(webBase)
 	if jsonOutput {
-		raw, _ := json.MarshalIndent(list, "", "  ")
-		fmt.Println(string(raw))
+		raw, err := webGet(webBase, "/api/registries")
+		if err != nil {
+			fail(exitError, "list registries: %v", err)
+		}
+		fmt.Println(strings.TrimSpace(string(raw)))
 		return
 	}
+	list := fetchRegistries(webBase)
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tURL\tUSERNAME\tCREATED")
+	fmt.Fprintln(tw, "NAME\tURL\tUSERNAME\tPASSWORD\tCREATED")
 	for _, r := range list {
 		user := r.Username
 		if user == "" {
 			user = "— (anonymous)"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", r.Name, r.URL, user, fmtWhen(r.CreatedAt, "—"))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", r.Name, r.URL, user, passwordWhere(r.PasswordIn), fmtWhen(r.CreatedAt, "—"))
 	}
 	_ = tw.Flush()
 }
@@ -145,7 +161,10 @@ func registryAddCmd(webBase string, args []string) {
 		fmt.Println(strings.TrimSpace(string(raw)))
 		return
 	}
-	fmt.Printf("added registry %s (%s)\n", r.Name, r.URL)
+	fmt.Printf("added registry %s (%s); password %s\n", r.Name, r.URL, passwordWhere(r.PasswordIn))
+	if r.PasswordIn == "cluster" {
+		fmt.Println("note: OpenBao is not configured, so the password is kept in the cluster state, readable by every node. Configure OpenBao and run ctl registry update NAME --password-stdin to move it.")
+	}
 }
 
 func registryUpdateCmd(webBase string, args []string) {

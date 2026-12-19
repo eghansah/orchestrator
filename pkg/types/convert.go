@@ -40,6 +40,7 @@ func WorkloadToProto(w Workload) *gen.Workload {
 		})
 	}
 	pw.SecretFetch = secretFetchToProto(w.SecretFetch)
+	pw.RegistryLogins = RegistryLoginsToProto(w.RegistryLogins)
 	return pw
 }
 
@@ -82,6 +83,7 @@ func WorkloadFromProto(pw *gen.Workload) Workload {
 		})
 	}
 	w.SecretFetch = secretFetchFromProto(pw.SecretFetch)
+	w.RegistryLogins = RegistryLoginsFromProto(pw.RegistryLogins)
 	return w
 }
 

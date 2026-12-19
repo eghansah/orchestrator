@@ -93,11 +93,10 @@ type Client struct {
 	pendingMu sync.Mutex
 
 	mu           sync.Mutex
-	meshNetwork  string       // when set, managed containers attach to this nerdctl network for a mesh IP
-	meshDNSIP    string       // mesh gateway serves standard DNS port 53 inside the rootless netns
-	meshRequired bool         // placements must wait until mesh attachment and DNS are configured
-	fetcherImage string       // runs secret-fetcher; empty if this node has none
-	registryAuth RegistryAuth // cluster registry credentials for pulls; nil = none
+	meshNetwork  string // when set, managed containers attach to this nerdctl network for a mesh IP
+	meshDNSIP    string // mesh gateway serves standard DNS port 53 inside the rootless netns
+	meshRequired bool   // placements must wait until mesh attachment and DNS are configured
+	fetcherImage string // runs secret-fetcher; empty if this node has none
 }
 
 // SetMeshNetwork enables (or, with "", disables) attaching managed containers to
@@ -493,7 +492,7 @@ func (c *Client) exec(ctx context.Context, insecure bool, hostsDir string, args 
 	if c.address != "" {
 		cmd.Env = append(os.Environ(), "CONTAINERD_ADDRESS="+c.address)
 	}
-	defer c.withRegistryAuth(cmd, args)()
+	defer withRegistryAuth(ctx, cmd, args)()
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
@@ -1061,7 +1060,7 @@ func (c *Client) RunCronJob(ctx context.Context, firingID, image string, command
 	if c.address != "" {
 		cmd.Env = append(os.Environ(), "CONTAINERD_ADDRESS="+c.address)
 	}
-	defer c.withRegistryAuth(cmd, runArgs)()
+	defer withRegistryAuth(runCtx, cmd, runArgs)()
 	// Keep only the tail while the job runs: a noisy job must not be able
 	// to grow orchestrator memory beyond the bound.
 	out := newTailBuffer(maxCronOutputTailBytes)

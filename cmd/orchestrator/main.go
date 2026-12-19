@@ -381,11 +381,6 @@ func main() {
 		joinToken:  cfg.joinToken,
 		ownCertDER: ownCertDER,
 	}
-	// Pulls use the registry credentials the cluster stores, which every node
-	// already holds, so nobody has to `nerdctl login` on each node.
-	nc.SetRegistryAuth(func() []types.Registry {
-		return slices.Collect(maps.Values(peer.State().Registries))
-	})
 	nettestImage := localregistry.PinnedRef(cfg.registryAddr, cfg.nettestImageTag, cfg.nettestImageDigest)
 	if ref := localregistry.PinnedRef(cfg.registryAddr, cfg.fetcherImageTag, cfg.fetcherImageDigest); ref != "" {
 		ag.SetFetcherImage(ref)

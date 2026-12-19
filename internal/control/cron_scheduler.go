@@ -353,6 +353,7 @@ func (cs *CronScheduler) executeFiring(firing types.CronFiring, job types.CronJo
 		Networks:         job.Networks,
 		InsecureRegistry: job.InsecureRegistry,
 		TimeoutSeconds:   int64(job.Timeout.Seconds()),
+		RegistryLogins:   types.RegistryLoginsToProto(cs.ctrl.RegistryLogins(rpcCtx, []string{job.Image})),
 	})
 	if err != nil {
 		// The RPC's own failure (dial dropped mid-call, deadline exceeded,

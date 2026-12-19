@@ -745,6 +745,7 @@ type ExecuteCronFiringRequest struct {
 	Networks         []string               `protobuf:"bytes,6,rep,name=networks,proto3" json:"networks,omitempty"`
 	InsecureRegistry bool                   `protobuf:"varint,7,opt,name=insecure_registry,json=insecureRegistry,proto3" json:"insecure_registry,omitempty"`
 	TimeoutSeconds   int64                  `protobuf:"varint,8,opt,name=timeout_seconds,json=timeoutSeconds,proto3" json:"timeout_seconds,omitempty"`
+	RegistryLogins   []*RegistryLogin       `protobuf:"bytes,9,rep,name=registry_logins,json=registryLogins,proto3" json:"registry_logins,omitempty"` // pull logins for the job's image; never log or store
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -833,6 +834,13 @@ func (x *ExecuteCronFiringRequest) GetTimeoutSeconds() int64 {
 		return x.TimeoutSeconds
 	}
 	return 0
+}
+
+func (x *ExecuteCronFiringRequest) GetRegistryLogins() []*RegistryLogin {
+	if x != nil {
+		return x.RegistryLogins
+	}
+	return nil
 }
 
 type ExecuteCronFiringResponse struct {
@@ -1195,7 +1203,7 @@ const file_node_proto_rawDesc = "" +
 	"\bworkload\x18\x01 \x01(\v2\x16.orchestrator.WorkloadR\bworkload\"K\n" +
 	"\x15PlaceWorkloadResponse\x12\x1a\n" +
 	"\baccepted\x18\x01 \x01(\bR\baccepted\x12\x16\n" +
-	"\x06reason\x18\x02 \x01(\tR\x06reason\"\x82\x02\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xc8\x02\n" +
 	"\x18ExecuteCronFiringRequest\x12\x1b\n" +
 	"\tfiring_id\x18\x01 \x01(\tR\bfiringId\x12\x15\n" +
 	"\x06job_id\x18\x02 \x01(\tR\x05jobId\x12\x14\n" +
@@ -1204,7 +1212,8 @@ const file_node_proto_rawDesc = "" +
 	"\x03env\x18\x05 \x03(\tR\x03env\x12\x1a\n" +
 	"\bnetworks\x18\x06 \x03(\tR\bnetworks\x12+\n" +
 	"\x11insecure_registry\x18\a \x01(\bR\x10insecureRegistry\x12'\n" +
-	"\x0ftimeout_seconds\x18\b \x01(\x03R\x0etimeoutSeconds\"\xcb\x01\n" +
+	"\x0ftimeout_seconds\x18\b \x01(\x03R\x0etimeoutSeconds\x12D\n" +
+	"\x0fregistry_logins\x18\t \x03(\v2\x1b.orchestrator.RegistryLoginR\x0eregistryLogins\"\xcb\x01\n" +
 	"\x19ExecuteCronFiringResponse\x12\x1a\n" +
 	"\baccepted\x18\x01 \x01(\bR\baccepted\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x1b\n" +
@@ -1278,8 +1287,9 @@ var file_node_proto_goTypes = []any{
 	(*NodeResources)(nil),             // 18: orchestrator.NodeResources
 	(*ActualWorkloadState)(nil),       // 19: orchestrator.ActualWorkloadState
 	(*Workload)(nil),                  // 20: orchestrator.Workload
-	(*RemoveWorkloadRequest)(nil),     // 21: orchestrator.RemoveWorkloadRequest
-	(*RemoveWorkloadResponse)(nil),    // 22: orchestrator.RemoveWorkloadResponse
+	(*RegistryLogin)(nil),             // 21: orchestrator.RegistryLogin
+	(*RemoveWorkloadRequest)(nil),     // 22: orchestrator.RemoveWorkloadRequest
+	(*RemoveWorkloadResponse)(nil),    // 23: orchestrator.RemoveWorkloadResponse
 }
 var file_node_proto_depIdxs = []int32{
 	1,  // 0: orchestrator.ForwardHTTPRequest.headers:type_name -> orchestrator.HttpHeader
@@ -1288,31 +1298,32 @@ var file_node_proto_depIdxs = []int32{
 	19, // 3: orchestrator.ReportStateRequest.state:type_name -> orchestrator.ActualWorkloadState
 	20, // 4: orchestrator.PrepareWorkloadRequest.workload:type_name -> orchestrator.Workload
 	20, // 5: orchestrator.PlaceWorkloadRequest.workload:type_name -> orchestrator.Workload
-	0,  // 6: orchestrator.GetCronFiringResponse.state:type_name -> orchestrator.CronFiringRunState
-	13, // 7: orchestrator.GetCronFiringResponse.result:type_name -> orchestrator.ExecuteCronFiringResponse
-	4,  // 8: orchestrator.NodeService.Heartbeat:input_type -> orchestrator.HeartbeatRequest
-	6,  // 9: orchestrator.NodeService.ReportState:input_type -> orchestrator.ReportStateRequest
-	8,  // 10: orchestrator.NodeService.PrepareWorkload:input_type -> orchestrator.PrepareWorkloadRequest
-	10, // 11: orchestrator.NodeService.PlaceWorkload:input_type -> orchestrator.PlaceWorkloadRequest
-	21, // 12: orchestrator.NodeService.RemoveWorkload:input_type -> orchestrator.RemoveWorkloadRequest
-	12, // 13: orchestrator.NodeService.ExecuteCronFiring:input_type -> orchestrator.ExecuteCronFiringRequest
-	14, // 14: orchestrator.NodeService.GetCronFiring:input_type -> orchestrator.GetCronFiringRequest
-	2,  // 15: orchestrator.NodeService.ForwardHTTP:input_type -> orchestrator.ForwardHTTPRequest
-	16, // 16: orchestrator.NodeService.ForwardTCP:input_type -> orchestrator.ForwardTCPRequest
-	5,  // 17: orchestrator.NodeService.Heartbeat:output_type -> orchestrator.HeartbeatResponse
-	7,  // 18: orchestrator.NodeService.ReportState:output_type -> orchestrator.ReportStateResponse
-	9,  // 19: orchestrator.NodeService.PrepareWorkload:output_type -> orchestrator.PrepareWorkloadResponse
-	11, // 20: orchestrator.NodeService.PlaceWorkload:output_type -> orchestrator.PlaceWorkloadResponse
-	22, // 21: orchestrator.NodeService.RemoveWorkload:output_type -> orchestrator.RemoveWorkloadResponse
-	13, // 22: orchestrator.NodeService.ExecuteCronFiring:output_type -> orchestrator.ExecuteCronFiringResponse
-	15, // 23: orchestrator.NodeService.GetCronFiring:output_type -> orchestrator.GetCronFiringResponse
-	3,  // 24: orchestrator.NodeService.ForwardHTTP:output_type -> orchestrator.ForwardHTTPResponse
-	17, // 25: orchestrator.NodeService.ForwardTCP:output_type -> orchestrator.ForwardTCPChunk
-	17, // [17:26] is the sub-list for method output_type
-	8,  // [8:17] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	21, // 6: orchestrator.ExecuteCronFiringRequest.registry_logins:type_name -> orchestrator.RegistryLogin
+	0,  // 7: orchestrator.GetCronFiringResponse.state:type_name -> orchestrator.CronFiringRunState
+	13, // 8: orchestrator.GetCronFiringResponse.result:type_name -> orchestrator.ExecuteCronFiringResponse
+	4,  // 9: orchestrator.NodeService.Heartbeat:input_type -> orchestrator.HeartbeatRequest
+	6,  // 10: orchestrator.NodeService.ReportState:input_type -> orchestrator.ReportStateRequest
+	8,  // 11: orchestrator.NodeService.PrepareWorkload:input_type -> orchestrator.PrepareWorkloadRequest
+	10, // 12: orchestrator.NodeService.PlaceWorkload:input_type -> orchestrator.PlaceWorkloadRequest
+	22, // 13: orchestrator.NodeService.RemoveWorkload:input_type -> orchestrator.RemoveWorkloadRequest
+	12, // 14: orchestrator.NodeService.ExecuteCronFiring:input_type -> orchestrator.ExecuteCronFiringRequest
+	14, // 15: orchestrator.NodeService.GetCronFiring:input_type -> orchestrator.GetCronFiringRequest
+	2,  // 16: orchestrator.NodeService.ForwardHTTP:input_type -> orchestrator.ForwardHTTPRequest
+	16, // 17: orchestrator.NodeService.ForwardTCP:input_type -> orchestrator.ForwardTCPRequest
+	5,  // 18: orchestrator.NodeService.Heartbeat:output_type -> orchestrator.HeartbeatResponse
+	7,  // 19: orchestrator.NodeService.ReportState:output_type -> orchestrator.ReportStateResponse
+	9,  // 20: orchestrator.NodeService.PrepareWorkload:output_type -> orchestrator.PrepareWorkloadResponse
+	11, // 21: orchestrator.NodeService.PlaceWorkload:output_type -> orchestrator.PlaceWorkloadResponse
+	23, // 22: orchestrator.NodeService.RemoveWorkload:output_type -> orchestrator.RemoveWorkloadResponse
+	13, // 23: orchestrator.NodeService.ExecuteCronFiring:output_type -> orchestrator.ExecuteCronFiringResponse
+	15, // 24: orchestrator.NodeService.GetCronFiring:output_type -> orchestrator.GetCronFiringResponse
+	3,  // 25: orchestrator.NodeService.ForwardHTTP:output_type -> orchestrator.ForwardHTTPResponse
+	17, // 26: orchestrator.NodeService.ForwardTCP:output_type -> orchestrator.ForwardTCPChunk
+	18, // [18:27] is the sub-list for method output_type
+	9,  // [9:18] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_node_proto_init() }

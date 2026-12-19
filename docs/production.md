@@ -805,7 +805,7 @@ A node also refuses to start a firing that its copy of the cluster state already
 
 ## Private registries
 
-Add a registry's login once and every node uses it to pull images, so nobody runs `nerdctl login` on each node:
+Add a registry's login once and nodes use it to pull images, so nobody runs `nerdctl login` on each node:
 
 ```bash
 echo "$GHCR_TOKEN" | ctl registry add ghcr --url https://ghcr.io --username me --password-stdin
@@ -816,10 +816,14 @@ ctl registry rm ghcr
 
 There is deliberately no `--password` flag: an argument shows in the process list and the shell history. The same records are managed on the web console's Registries page.
 
-- **How it works.** The login is part of the cluster state, which every node already holds. For one pull, the node writes it to a private docker config file (mode 0600 in a mode 0700 directory), points nerdctl at it, and deletes it afterwards. It is never on a command line or in a log. A docker client sends a login only to its own registry host. Only commands that can pull get the file.
-- **What it covers.** Container workloads, compose stacks, cron jobs and the secret-fetcher pull. Docker Hub is matched by `docker.io`, `index.docker.io` or `registry-1.docker.io`.
-- **Use a read-only token.** For GitHub, a token with only `read:packages`. Every node can read the stored password, in the same way it can read stored TLS keys, so a node that is compromised exposes it. Removing a node does not remove what it already received (see "Removal is not containment").
-- **Upgrades.** A node that has not been upgraded still needs its own `nerdctl login`. A login made by hand on a node keeps working for a registry the cluster has no login for.
+- **Which login a workload gets.** The leader matches each image to a registry by its host (`ghcr.io/me/app` to the registry whose URL is `https://ghcr.io`; an image with no host is Docker Hub, also matched by `docker.io`, `index.docker.io` and `registry-1.docker.io`). A workload gets only the logins its own images need, so an image from a registry you have not added is pulled without one.
+- **What a node receives.** The leader sends the login with the placement, to the node that is placing the workload and no other. The node writes it to a private docker config file (mode 0600 in a mode 0700 directory) for one pull and deletes it afterwards. It is not kept in memory with the workload, not stored in the cluster state, and never on a command line or in a log. A docker client sends a login only to its own registry host. This covers containers, compose stacks, cron jobs and the secret-fetcher pull.
+- **Where the password is kept.** In OpenBao when it is configured, at `orchestrator/registry/<id>`, with only the path in the cluster state. Without OpenBao it is kept in the cluster state, readable by every node, and `ctl registry add` says so. A registry added before OpenBao was configured stays that way until you run `ctl registry update NAME --password-stdin`, which moves it. If OpenBao is configured but unreachable, adding or updating a password fails rather than quietly storing it somewhere weaker.
+- **When OpenBao is sealed.** Placements still go ahead, without the login. A private image then fails with the registry's own message, unless the node has a login of its own. Images already on a node are unaffected.
+- **Logins made by hand.** A `nerdctl login` on a node keeps working for any registry the cluster has no login for. For a registry it does have, the cluster's login wins.
+- **Use a read-only token.** For GitHub, a token with only `read:packages`.
+- **Export.** `ctl export` leaves out a password kept in OpenBao; add it again with `ctl registry update` after an import.
+- **Upgrades.** Upgrade every node. A node that has not been upgraded ignores the login and needs its own `nerdctl login`.
 - **Not covered yet.** MCP tools for registries, and the build node pushing to a private registry.
 
 ## Workload secrets

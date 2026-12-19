@@ -4,23 +4,30 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
-## Unreleased — Registry logins are shared with every node
+## Unreleased — Registry logins are shared with the nodes that need them
 
 - Added: images from a private registry (such as `ghcr.io`) now pull on every
   node with one login. Add it once with `ctl registry add NAME --url URL
-  --username USER --password-stdin`; nodes use it for pulls, so `nerdctl login`
-  on each node is no longer needed. Also `ctl registry list`, `update` and `rm`
-  (all with `--json`). The web console's Registries page manages the same
-  records.
-- A node reads the login from the cluster state it already holds. It writes it to
-  a private file (mode 0600, in a mode 0700 directory) for the length of one
-  pull and deletes it afterwards. It is never on a command line or in a log.
-  Docker clients send a login only to its own registry host.
-- Use a token that can only read images. Every node can read the stored
-  password, as it can read stored TLS keys.
-- Mixed versions: a node that has not been upgraded still needs its own
-  `nerdctl login`. Not covered yet: MCP tools for registries, and the build node
-  pushing to a private registry.
+  --username USER --password-stdin`, so `nerdctl login` on each node is no
+  longer needed. Also `ctl registry list`, `update` and `rm` (all with
+  `--json`). The web console's Registries page manages the same records.
+- The leader matches each image to a registry by host and sends the login with
+  the placement, to the node placing that workload only, and only for
+  registries its images use. The node writes it to a private file (0600, in a
+  0700 directory) for one pull and deletes it. It is not kept with the workload,
+  and never on a command line or in a log. Container workloads, stacks, cron
+  jobs and the secret-fetcher pull are covered.
+- A registry's password is now kept in OpenBao when it is configured, with only a
+  path in the cluster state. Without OpenBao it stays in the cluster state as
+  before, and `ctl registry add` says so. Existing registries move when you run
+  `ctl registry update NAME --password-stdin`. A sealed OpenBao does not stop
+  placements; the pull just goes without the login.
+- A `nerdctl login` made by hand on a node still works for registries the
+  cluster has no login for.
+- Upgrade every node: an older node ignores the login and still needs its own
+  `nerdctl login`. `ctl export` leaves out a password kept in OpenBao. Not
+  covered yet: MCP tools for registries, and the build node pushing to a private
+  registry.
 
 ---
 

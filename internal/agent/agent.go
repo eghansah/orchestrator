@@ -361,6 +361,7 @@ func (a *Agent) PrepareWorkload(ctx context.Context, req *gen.PrepareWorkloadReq
 	if wl.Container == nil && wl.Stack == nil {
 		return nil, status.Error(codes.InvalidArgument, "workload has no spec")
 	}
+	ctx = nerdctl.WithRegistryLogins(ctx, wl.RegistryLogins)
 	var registryCABundle string
 	if a.peer != nil {
 		registryCABundle = types.RegistryTrustBundle(a.peer.State().TrustedCAs)
@@ -382,6 +383,8 @@ func (a *Agent) PlaceWorkload(ctx context.Context, req *gen.PlaceWorkloadRequest
 		return nil, status.Error(codes.InvalidArgument, "workload is required")
 	}
 	wl := types.WorkloadFromProto(req.Workload)
+	ctx = nerdctl.WithRegistryLogins(ctx, wl.RegistryLogins)
+	wl.RegistryLogins = nil // used for the pull; not kept in memory with the workload
 	unlock := a.placeLocks.lock(wl.ID)
 	defer unlock()
 	if reason := a.admitRevision(wl.ID, wl.Revision); reason != "" {

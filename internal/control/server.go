@@ -775,6 +775,9 @@ func (s *Server) placeOnNode(ctx context.Context, addr string, certDER []byte, w
 	}
 	defer conn.Close()
 	node := gen.NewNodeServiceClient(conn)
+	// The node gets only the registry logins its images need, for this one
+	// placement; they are not stored with the workload.
+	wl.RegistryLogins = s.RegistryLogins(ctx, types.WorkloadImages(wl))
 	// Every placement path comes through here, so declared secrets are
 	// prepared here and nowhere else.
 	if hasServiceSecrets(wl) {

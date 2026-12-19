@@ -125,6 +125,7 @@ message ExecuteCronFiringRequest {
   repeated string networks    = 6;
   bool insecure_registry      = 7;
   int64 timeout_seconds       = 8;
+  repeated RegistryLogin registry_logins = 9; // pull logins for the job's image; never log or store
 }
 
 message ExecuteCronFiringResponse {

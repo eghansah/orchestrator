@@ -203,6 +203,14 @@ message Workload {
   string spec_hash = 11; // types.SpecHash of the committed workload; leader→agent placement only
   SecretFetch secret_fetch = 12; // one-time logins for declared secrets; leader→agent only, never Raft-persisted
   uint64 revision = 13; // agents refuse a placement older than one they have seen
+  repeated RegistryLogin registry_logins = 14; // pull logins for this workload's images; leader→agent only, never Raft-persisted
+}
+
+// RegistryLogin is a registry username and password for one pull. Never log or store it.
+message RegistryLogin {
+  string host     = 1; // registry host, as in an image reference
+  string username = 2;
+  string password = 3;
 }
 
 // SecretFetch tells the agent how to run secret-fetcher before a start.
