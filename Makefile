@@ -166,14 +166,21 @@ check-image-platforms:
 	EMBED_IMAGE_ARCH=$(ARCH) go test -count=1 -run 'TestEmbeddedImagePlatforms|TestEveryArchHasEveryImage' ./internal/localregistry/
 
 # ── Release ───────────────────────────────────────────────────────────────────
+# Also produces the standalone client, dist/ctl-<version>-<os>-<arch>, for each
+# of CTL_PLATFORMS: one static file that scripts/get-ctl.sh downloads, for a
+# laptop that drives a cluster without running a node. Windows is not built:
+# ctl keeps its token in a 0600 file, which Windows does not enforce.
+CTL_PLATFORMS     := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
+CTL_RELEASE_FILES := $(foreach p,$(CTL_PLATFORMS),$(DIST)/ctl-$(VERSION)-$(word 1,$(subst /, ,$(p)))-$(word 2,$(subst /, ,$(p))))
+
 # Produces dist/orchestrator-<version>-linux-<arch>.tar.gz for each arch in
 # RELEASE_ARCHES plus dist/checksums.sha256. Each arch embeds only its own
 # images and stages in its own directory, so `make -j release` is safe.
 
 release: $(DIST)/checksums.sha256
 
-$(DIST)/checksums.sha256: $(foreach a,$(RELEASE_ARCHES),$(DIST)/orchestrator-$(VERSION)-linux-$(a).tar.gz)
-	cd $(DIST) && sha256sum orchestrator-$(VERSION)-*.tar.gz > checksums.sha256
+$(DIST)/checksums.sha256: $(foreach a,$(RELEASE_ARCHES),$(DIST)/orchestrator-$(VERSION)-linux-$(a).tar.gz) $(CTL_RELEASE_FILES)
+	cd $(DIST) && sha256sum orchestrator-$(VERSION)-*.tar.gz ctl-$(VERSION)-* > checksums.sha256
 	@echo ""
 	@echo "Release artifacts in $(DIST)/:"
 	@ls -lh $(DIST)/
@@ -199,6 +206,13 @@ $(DIST)/orchestrator-$(VERSION)-linux-$(1).tar.gz: $(ORCHESTRATOR_SRCS) $(CTL_SR
 	rm -rf $(DIST)/tmp/orchestrator-$(VERSION)-linux-$(1)
 endef
 $(foreach a,$(RELEASE_ARCHES),$(eval $(call release_rule,$(a))))
+
+define ctl_rule
+$(DIST)/ctl-$(VERSION)-$(1)-$(2): $(CTL_SRCS)
+	@mkdir -p $(DIST)
+	CGO_ENABLED=0 GOOS=$(1) GOARCH=$(2) go build -ldflags "-s -w -X main.version=$(VERSION)" -o $$@ ./cmd/ctl
+endef
+$(foreach p,$(CTL_PLATFORMS),$(eval $(call ctl_rule,$(word 1,$(subst /, ,$(p))),$(word 2,$(subst /, ,$(p))))))
 
 # ── Air-gapped offline release ──────────────────────────────────────────────
 # Produces dist/orchestrator-offline-<version>-<os>-<arch>.tar.gz: the same

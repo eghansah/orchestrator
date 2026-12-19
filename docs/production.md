@@ -561,7 +561,7 @@ ctl --token <token> ps
 
 ### Signing in with `ctl login` (API tokens and contexts)
 
-Instead of sharing the admin token, each person or script can have its own **revocable token**. Signing in uses the same accounts as the web console (the bootstrap `admin` password, or an LDAP / Active Directory user with MFA) and saves a token for a named cluster, a *context*:
+To get `ctl` on a machine that is not a node, see [Client only](install.md#client-only). Instead of sharing the admin token, each person or script can have its own **revocable token**. Signing in uses the same accounts as the web console (the bootstrap `admin` password, or an LDAP / Active Directory user with MFA) and saves a token for a named cluster, a *context*:
 
 ```bash
 # First time: see the node's certificate pin, compare it with the node's startup log, then save it
