@@ -57,6 +57,9 @@ MESH=false
 MESH_LISTEN_PORT=51820
 MESH_ENDPOINT=""
 MESH_BACKEND="container"
+MESH_CIDR=""
+# The range a new cluster starts on; keep in step with meshcidr.Default (a test checks).
+MESH_CIDR_DEFAULT="172.29.0.0/16"
 WEB_TLS=false
 WEB_TLS_CERT=""
 WEB_TLS_KEY=""
@@ -109,6 +112,9 @@ Cluster topology (passed through to the orchestrator systemd unit):
   --mesh-listen-port PORT  Mesh UDP listen port (default: 51820)
   --mesh-endpoint ADDR     Public mesh endpoint (default: data address:port)
   --mesh-backend BACKEND   Mesh backend: container or netstack (default: container)
+  --mesh-cidr CIDR         Mesh address range for a NEW cluster (default: 172.29.0.0/16).
+                           It must not overlap any network containers reach; it is
+                           checked against this host and fixed once the cluster has nodes
   --web-tls                Serve the web console over HTTPS
   --web-tls-cert FILE      Web console TLS certificate
   --web-tls-key FILE       Web console TLS private key
@@ -163,6 +169,7 @@ while [ $# -gt 0 ]; do
 	--mesh-listen-port) MESH_LISTEN_PORT="$2"; shift 2 ;;
 	--mesh-endpoint) MESH_ENDPOINT="$2"; shift 2 ;;
 	--mesh-backend) MESH_BACKEND="$2"; shift 2 ;;
+	--mesh-cidr) MESH_CIDR="$2"; shift 2 ;;
 	--web-tls) WEB_TLS=true; shift ;;
 	--web-tls-cert) WEB_TLS_CERT="$2"; shift 2 ;;
 	--web-tls-key) WEB_TLS_KEY="$2"; shift 2 ;;
@@ -396,6 +403,37 @@ web_addr_is_local() {
 	[[ "$WEB_ADDR" == 127.0.0.1:* || "$WEB_ADDR" == localhost:* ]]
 }
 
+# mesh_cidr_check prints why a range cannot be used on this host, and fails; the
+# orchestrator binary does the check, so there is one implementation of it.
+mesh_cidr_check() { "$SCRIPT_DIR/orchestrator" --check-mesh-cidr "$1"; }
+
+# resolve_mesh_cidr decides the mesh range and checks it against this host's
+# networks. Only a new cluster chooses a range (the first node, with no unit
+# installed yet): it asks, defaulting to MESH_CIDR_DEFAULT, and asks again until
+# the answer overlaps nothing. A node that is already installed keeps what it
+# has. Without a terminal an overlap fails the install instead of asking.
+resolve_mesh_cidr() {
+	local given=false problem
+	$MESH || return 0
+	[ -z "$MESH_CIDR" ] || given=true
+	if ! $given; then
+		MESH_CIDR="$(previous --mesh-cidr)"
+		[ -z "$MESH_CIDR" ] || return 0
+		$BOOTSTRAP && [ ! -f "$UNIT_FILE" ] || return 0
+		MESH_CIDR="$MESH_CIDR_DEFAULT"
+		if interactive; then
+			echo "The mesh gives containers private addresses from one range. It must not overlap"
+			echo "any network they need to reach (your LAN, a VPN, Tailscale, Docker)."
+			ask MESH_CIDR "Mesh address range" "$MESH_CIDR"
+		fi
+	fi
+	while ! problem="$(mesh_cidr_check "$MESH_CIDR" 2>&1)"; do
+		warn "$problem"
+		interactive || fail "choose a mesh range that overlaps none of this host's networks with --mesh-cidr"
+		ask MESH_CIDR "Mesh address range" "$MESH_CIDR_DEFAULT"
+	done
+}
+
 prompt_settings() {
 	interactive || return 0
 	local answer default
@@ -553,6 +591,7 @@ prompt_loki() {
 }
 
 prompt_settings
+resolve_mesh_cidr
 prompt_loki
 
 if $NO_LDAP; then
@@ -810,6 +849,7 @@ RUNTIME_FLAGS="$RUNTIME_FLAGS --registry-addr $(unit_value "$REGISTRY_ADDR")"
 RUNTIME_FLAGS="$RUNTIME_FLAGS --ingressd-http $(unit_value "$INGRESSD_HTTP") --ingressd-https $(unit_value "$INGRESSD_HTTPS")"
 RUNTIME_FLAGS="$RUNTIME_FLAGS$(ldap_flags)"
 $MESH && RUNTIME_FLAGS="$RUNTIME_FLAGS --mesh --mesh-listen-port $MESH_LISTEN_PORT"
+$MESH && [ -n "$MESH_CIDR" ] && RUNTIME_FLAGS="$RUNTIME_FLAGS --mesh-cidr $MESH_CIDR"
 [ -n "$MESH_ENDPOINT" ] && RUNTIME_FLAGS="$RUNTIME_FLAGS --mesh-endpoint $MESH_ENDPOINT"
 RUNTIME_FLAGS="$RUNTIME_FLAGS --mesh-backend $MESH_BACKEND"
 $WEB_TLS && RUNTIME_FLAGS="$RUNTIME_FLAGS --web-tls"

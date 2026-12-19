@@ -3,9 +3,12 @@ package scripts_test
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/eghansah/orchestrator/internal/meshcidr"
 )
 
 // The installer's address menu, run with its real prompt functions.
@@ -99,6 +102,89 @@ if web_addr_is_local; then echo local; else echo remote; fi
 		}
 		if c.given == "true" && strings.Contains(string(out), "web console listens") {
 			t.Errorf("%s: the question was asked:\n%s", c.name, out)
+		}
+	}
+}
+
+// The mesh range question: only a new cluster chooses one, and it must clear
+// the host's networks before the installer accepts it.
+func TestInstallerMeshRange(t *testing.T) {
+	script, err := os.ReadFile("install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^MESH_CIDR_DEFAULT="([^"]+)"`).FindSubmatch(script)
+	if m == nil || string(m[1]) != meshcidr.Default {
+		t.Fatalf("install.sh's default range %q does not match meshcidr.Default %q", m, meshcidr.Default)
+	}
+
+	functions := "set -uo pipefail\nwarn() { echo \"warn: $*\"; }\nfail() { echo \"fail: $*\"; exit 3; }\n" +
+		"MESH_CIDR_DEFAULT=" + meshcidr.Default + "\n"
+	for _, name := range []string{"ask", "resolve_mesh_cidr"} {
+		f := regexp.MustCompile(`(?ms)^` + name + `\(\) \{.*?^\}$`).Find(script)
+		if f == nil {
+			t.Fatalf("install.sh has no function %s", name)
+		}
+		functions += string(f) + "\n"
+	}
+	functions += `interactive() { [ "$TTY" = yes ]; }
+previous() { echo "$PREV"; }
+mesh_cidr_check() {
+	echo "check $1" >>"$CHECKLOG"
+	case " $CLASH " in *" $1 "*) echo "the mesh range $1 overlaps networks this host uses"; return 1 ;; esac
+	echo "$1 overlaps no network this host uses"
+}
+MESH="$MESH"; BOOTSTRAP="$BOOTSTRAP"; MESH_CIDR="$GIVEN"
+UNIT_FILE="$UNIT"
+resolve_mesh_cidr
+cat "$CHECKLOG"
+echo "cidr=[$MESH_CIDR]"
+`
+	installed := t.TempDir() + "/orchestrator.service"
+	if err := os.WriteFile(installed, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, mesh, bootstrap, given, prev, unit, clash, tty, input string
+		want, notWant                                               []string
+	}{
+		{name: "mesh off: nothing to decide", mesh: "false", bootstrap: "true", unit: "/none", tty: "yes",
+			want: []string{"cidr=[]"}, notWant: []string{"check "}},
+		{name: "new cluster, Enter takes the default", mesh: "true", bootstrap: "true", unit: "/none", tty: "yes", input: "\n",
+			want: []string{"cidr=[172.29.0.0/16]", "check 172.29.0.0/16"}},
+		{name: "new cluster, a typed range", mesh: "true", bootstrap: "true", unit: "/none", tty: "yes", input: "172.28.0.0/16\n",
+			want: []string{"cidr=[172.28.0.0/16]"}},
+		{name: "a clashing answer is asked again", mesh: "true", bootstrap: "true", unit: "/none", tty: "yes", clash: "172.29.0.0/16", input: "\n172.28.0.0/16\n",
+			want: []string{"warn: the mesh range 172.29.0.0/16 overlaps", "cidr=[172.28.0.0/16]"}},
+		{name: "no terminal: a clash fails the install", mesh: "true", bootstrap: "true", unit: "/none", tty: "no", clash: "172.29.0.0/16",
+			want: []string{"fail: choose a mesh range", "overlaps networks this host uses"}, notWant: []string{"cidr="}},
+		{name: "no terminal: the default is used when clear", mesh: "true", bootstrap: "true", unit: "/none", tty: "no",
+			want: []string{"cidr=[172.29.0.0/16]"}},
+		{name: "an explicit range is checked too", mesh: "true", bootstrap: "true", given: "100.64.0.0/10", unit: "/none", tty: "no", clash: "100.64.0.0/10",
+			want: []string{"fail: choose a mesh range"}, notWant: []string{"cidr="}},
+		{name: "an explicit range is used without asking", mesh: "true", bootstrap: "true", given: "172.28.0.0/16", unit: "/none", tty: "yes",
+			want: []string{"cidr=[172.28.0.0/16]"}},
+		{name: "a re-run keeps the installed range and does not recheck it", mesh: "true", bootstrap: "true", prev: "172.28.0.0/16", unit: installed, tty: "yes", clash: "172.28.0.0/16",
+			want: []string{"cidr=[172.28.0.0/16]"}, notWant: []string{"check ", "fail"}},
+		{name: "an installed node without a range keeps none", mesh: "true", bootstrap: "true", unit: installed, tty: "yes",
+			want: []string{"cidr=[]"}, notWant: []string{"check "}},
+		{name: "a joining node leaves the range to the cluster", mesh: "true", bootstrap: "false", unit: "/none", tty: "yes",
+			want: []string{"cidr=[]"}, notWant: []string{"check "}},
+	} {
+		cmd := exec.Command("bash", "-c", functions)
+		cmd.Env = append(os.Environ(), "MESH="+c.mesh, "BOOTSTRAP="+c.bootstrap, "GIVEN="+c.given, "PREV="+c.prev,
+			"UNIT="+c.unit, "CLASH="+c.clash, "TTY="+c.tty, "CHECKLOG="+filepath.Join(t.TempDir(), "checks"))
+		cmd.Stdin = strings.NewReader(c.input)
+		out, _ := cmd.CombinedOutput() // fail exits 3 on purpose
+		for _, w := range c.want {
+			if !strings.Contains(string(out), w) {
+				t.Errorf("%s: missing %q in\n%s", c.name, w, out)
+			}
+		}
+		for _, nw := range c.notWant {
+			if strings.Contains(string(out), nw) {
+				t.Errorf("%s: unexpected %q in\n%s", c.name, nw, out)
+			}
 		}
 	}
 }

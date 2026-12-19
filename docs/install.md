@@ -34,6 +34,7 @@ Run in a terminal, `install.sh` asks for anything not given as an option:
 | This node's IP | `--data-addr` | A list, shown when the machine has several addresses |
 | Where apps are served | `--ingressd-http`, `--ingressd-https` | `127.0.0.1` (behind your own proxy), every interface, or one address |
 | Mesh overlay | `--mesh` | Needed for replicas to be served across nodes |
+| Mesh address range | `--mesh-cidr` | Asked on the first node when the mesh is on; default `172.29.0.0/16`. Checked against this host's networks and asked again on an overlap. Fixed once the cluster has nodes; see [Choosing the address range](mesh-network.md#choosing-the-address-range) |
 | Where the web console listens | `--web-addr` | This server only (`127.0.0.1`), every interface, or one address from the list. The default is the address other nodes reach this node on (`--data-addr`), so the console listens where the cluster does; a re-run offers the address already in use |
 | Web console over HTTPS | `--web-tls` | Offered as the default when the console is reachable from the network |
 | LDAP / Active Directory sign-in | `--ldap-addr` and the other `--ldap-*` | See below |
