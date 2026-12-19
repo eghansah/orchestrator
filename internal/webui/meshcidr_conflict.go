@@ -28,9 +28,9 @@ func checkMeshCIDROverlap(meshCIDR string) []string {
 	for _, c := range meshcidr.HostConflicts(p.Masked()) {
 		warnings = append(warnings, fmt.Sprintf(
 			"This node's %s is on %s, which overlaps the cluster's mesh range (%s). Containers on the mesh "+
-				"cannot reach that network: traffic for it is sent into the mesh tunnel instead. The range is "+
-				"chosen when the cluster is created (--mesh-cidr, default %s), so to change it create the cluster "+
-				"on a range that overlaps no node's real network.",
+				"cannot reach that network: traffic for it is sent into the mesh tunnel instead. Move the "+
+				"cluster to a range that overlaps no node's real network with: ctl mesh set-cidr RANGE (for "+
+				"example %s).",
 			c.What, c.Prefix, meshCIDR, meshcidr.Default))
 	}
 	return warnings

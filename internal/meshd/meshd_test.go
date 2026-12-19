@@ -384,3 +384,84 @@ func TestManagerReconcileAppliesPeerIdentityChangesAndRemoval(t *testing.T) {
 		t.Fatalf("removed node still configured:\n%s", last)
 	}
 }
+
+// When the cluster's mesh range changes, a node gets a new address, and the
+// device that holds the old one must be replaced and given the peers again.
+func TestManagerReconcile_NewAddressRecreatesTheDevice(t *testing.T) {
+	var devices []*fakeDevice
+	var addrs []string
+	m, err := NewManager(t.TempDir(), "10.0.0.1:51820", 51820, func(addr string) (Device, error) {
+		d := &fakeDevice{}
+		devices, addrs = append(devices, d), append(addrs, addr)
+		return d, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes := map[string]types.Node{
+		"self": meshNode("self", m.PublicKey(), "10.0.0.1:51820", "172.29.0.0/24", "172.29.0.1"),
+		"peer": meshNode("peer", mustPub(t), "10.0.0.2:51820", "172.29.1.0/24", "172.29.1.1"),
+	}
+	if err := m.Reconcile(nodes, "self"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Reconcile(nodes, "self"); err != nil {
+		t.Fatal(err)
+	}
+	if len(devices) != 1 {
+		t.Fatalf("an unchanged address built %d devices, want 1", len(devices))
+	}
+
+	// The range moves: both nodes get new subnets and addresses.
+	nodes["self"] = meshNode("self", m.PublicKey(), "10.0.0.1:51820", "172.28.0.0/24", "172.28.0.1")
+	nodes["peer"] = meshNode("peer", nodes["peer"].MeshPubKey, "10.0.0.2:51820", "172.28.1.0/24", "172.28.1.1")
+	if err := m.Reconcile(nodes, "self"); err != nil {
+		t.Fatal(err)
+	}
+	if len(devices) != 2 || addrs[1] != "172.28.0.1" {
+		t.Fatalf("devices built with %v, want a second one on 172.28.0.1", addrs)
+	}
+	if !devices[0].closed {
+		t.Error("the old device was not closed, so it would keep the listen port")
+	}
+	if len(devices[1].configs) != 1 || !strings.Contains(devices[1].configs[0], "172.28.1.0/24") {
+		t.Fatalf("the new device was not given the peers on their new subnets: %q", devices[1].configs)
+	}
+	// And it settles: nothing more happens on the next pass.
+	if err := m.Reconcile(nodes, "self"); err != nil {
+		t.Fatal(err)
+	}
+	if len(devices) != 2 || len(devices[1].configs) != 1 {
+		t.Fatal("reconciling again changed the device")
+	}
+}
+
+// A device that cannot be closed must not be replaced by one that cannot bind.
+func TestManagerReconcile_FailedCloseKeepsTheOldDevice(t *testing.T) {
+	built := 0
+	var old *failingCloseDevice
+	m, err := NewManager(t.TempDir(), "10.0.0.1:51820", 51820, func(string) (Device, error) {
+		built++
+		old = &failingCloseDevice{}
+		return old, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes := map[string]types.Node{"self": meshNode("self", m.PublicKey(), "10.0.0.1:51820", "172.29.0.0/24", "172.29.0.1")}
+	if err := m.Reconcile(nodes, "self"); err != nil {
+		t.Fatal(err)
+	}
+	nodes["self"] = meshNode("self", m.PublicKey(), "10.0.0.1:51820", "172.28.0.0/24", "172.28.0.1")
+	if err := m.Reconcile(nodes, "self"); err == nil {
+		t.Fatal("expected the failed close to be reported")
+	}
+	if built != 1 {
+		t.Fatalf("built %d devices; a second must wait until the first is gone", built)
+	}
+}
+
+type failingCloseDevice struct{}
+
+func (*failingCloseDevice) Configure(string) error { return nil }
+func (*failingCloseDevice) Close() error           { return os.ErrPermission }

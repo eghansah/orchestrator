@@ -79,6 +79,14 @@ func (a *Agent) SetMeshStatus(fn func() *meshd.Status) {
 	a.meshStatus = fn
 }
 
+// MeshStatus returns this node's mesh diagnostics, or nil when the mesh is off.
+func (a *Agent) MeshStatus() *meshd.Status {
+	if a.meshStatus == nil {
+		return nil
+	}
+	return a.meshStatus()
+}
+
 // SetLogSync installs the log forwarder's view of this node's containers,
 // refreshed on every poll. Call before Run.
 func (a *Agent) SetLogSync(fn func([]types.ActualContainer)) {

@@ -607,6 +607,21 @@ func (p *Peer) RemoveAPIToken(id string) error {
 // NodeID is this node's ID in the cluster.
 func (p *Peer) NodeID() string { return p.config.NodeID }
 
+// PlanMeshCIDR says what SetMeshCIDR would do, writing nothing: the range in
+// canonical form and the nodes that would be given a new subnet. It fails the
+// way SetMeshCIDR would, including when the range cannot hold every node.
+func (p *Peer) PlanMeshCIDR(cidr string) (string, map[string]types.Node, error) {
+	prefix, err := meshcidr.Parse(cidr)
+	if err != nil {
+		return "", nil, &RejectedError{err: err}
+	}
+	moved, err := reassignMeshSubnets(prefix.String(), p.State().Nodes)
+	if err != nil {
+		return "", nil, &RejectedError{err: err}
+	}
+	return prefix.String(), moved, nil
+}
+
 // SetMeshCIDR sets the cluster's mesh range and moves every node that already
 // has a mesh subnet into it. It returns the range in canonical form. The
 // strict operator rules (size, reserved blocks) are checked here, before the
