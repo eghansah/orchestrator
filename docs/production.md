@@ -803,6 +803,25 @@ A node also refuses to start a firing that its copy of the cluster state already
 
 **Guarantees.** The orchestrator starts each attempt of a firing at most once. External effects happen exactly once only for at-most-once jobs whose result was recovered. An at-least-once job's effects can happen up to 3 times, once per attempt, so make such jobs idempotent. Losing a node's data directory loses its journal; the leader then cannot tell "never started" from "ran", so treat that as at-least-once.
 
+## Private registries
+
+Add a registry's login once and every node uses it to pull images, so nobody runs `nerdctl login` on each node:
+
+```bash
+echo "$GHCR_TOKEN" | ctl registry add ghcr --url https://ghcr.io --username me --password-stdin
+ctl registry list [--json]
+echo "$NEW_TOKEN" | ctl registry update ghcr --password-stdin
+ctl registry rm ghcr
+```
+
+There is deliberately no `--password` flag: an argument shows in the process list and the shell history. The same records are managed on the web console's Registries page.
+
+- **How it works.** The login is part of the cluster state, which every node already holds. For one pull, the node writes it to a private docker config file (mode 0600 in a mode 0700 directory), points nerdctl at it, and deletes it afterwards. It is never on a command line or in a log. A docker client sends a login only to its own registry host. Only commands that can pull get the file.
+- **What it covers.** Container workloads, compose stacks, cron jobs and the secret-fetcher pull. Docker Hub is matched by `docker.io`, `index.docker.io` or `registry-1.docker.io`.
+- **Use a read-only token.** For GitHub, a token with only `read:packages`. Every node can read the stored password, in the same way it can read stored TLS keys, so a node that is compromised exposes it. Removing a node does not remove what it already received (see "Removal is not containment").
+- **Upgrades.** A node that has not been upgraded still needs its own `nerdctl login`. A login made by hand on a node keeps working for a registry the cluster has no login for.
+- **Not covered yet.** MCP tools for registries, and the build node pushing to a private registry.
+
 ## Workload secrets
 
 Each service gets its own OpenBao identity and reads its secrets from `/run/secrets`. Usage is in [templates-secrets-config.md](templates-secrets-config.md), the OpenBao setup in [openbao-setup.md](openbao-setup.md), and the design and its limits in [workload-secrets-design.md](workload-secrets-design.md). Upgrade every node before using them: the leader will not place such a workload on an older agent.

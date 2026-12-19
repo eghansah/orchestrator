@@ -4,6 +4,26 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## Unreleased — Registry logins are shared with every node
+
+- Added: images from a private registry (such as `ghcr.io`) now pull on every
+  node with one login. Add it once with `ctl registry add NAME --url URL
+  --username USER --password-stdin`; nodes use it for pulls, so `nerdctl login`
+  on each node is no longer needed. Also `ctl registry list`, `update` and `rm`
+  (all with `--json`). The web console's Registries page manages the same
+  records.
+- A node reads the login from the cluster state it already holds. It writes it to
+  a private file (mode 0600, in a mode 0700 directory) for the length of one
+  pull and deletes it afterwards. It is never on a command line or in a log.
+  Docker clients send a login only to its own registry host.
+- Use a token that can only read images. Every node can read the stored
+  password, as it can read stored TLS keys.
+- Mixed versions: a node that has not been upgraded still needs its own
+  `nerdctl login`. Not covered yet: MCP tools for registries, and the build node
+  pushing to a private registry.
+
+---
+
 ## v0.4.4 — Removing a workload removes its anonymous volumes; `--keep-volumes` (2026-12-19)
 
 - Fixed: `ctl rm` (and removing a stack) left behind the anonymous volumes of the removed containers, which build up for images that declare a `VOLUME` such as postgres and redis. They are now deleted with the workload, and the removal waits until nerdctl no longer lists them. **Data in an anonymous volume is deleted with the workload**; named volumes, and volumes a stack declares, are never removed. `ctl rm --keep-volumes` (also `keep_volumes` on the MCP `remove_workload` tool and `?keep_volumes=true` on the console API) keeps them instead; the choice is stored with the workload so a retried teardown honours it. A volume that will not go does not fail the removal; the node's log names it. The mesh network migration, which removes containers so they can be placed again, still keeps their volumes.

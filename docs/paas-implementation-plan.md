@@ -246,6 +246,11 @@ Operator documentation is in `production.md`.
 
 #### 7. Durable registry and build node
 
+**Partly built (pull side).** Registry credentials are delivered to nodes: the
+existing cluster registry records (`types.Registry`, `ctl registry`) are used for
+pulls, with no new protocol, because every node already holds them. The build
+node, the durable registry and pushing are still open.
+
 - **Packages:** `nerdctl`, `agent`, `systemservices`, `scripts`.
 - **State/API:** build-node designation and readiness; registry credentials on
   pull and push.
