@@ -1,6 +1,9 @@
 package nerdctl
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -315,5 +318,54 @@ func TestInjectSecretVolumes_UnknownService(t *testing.T) {
 	got := injectSecretVolumes(input, "/staging", files)
 	if got != input {
 		t.Errorf("expected unchanged YAML for unknown service, got:\n%s", got)
+	}
+}
+
+// Inline lists are valid YAML and must get the same loopback binding as block
+// lists; a rootless node cannot allocate the host port itself.
+func TestRewriteComposePortsInlineList(t *testing.T) {
+	input := "services:\n  db:\n    image: postgres\n    ports: [\"5432\", \"8080:80/udp\"]\n"
+	got := rewriteComposePorts(input, []types.PortAllocation{
+		{ContainerPort: 5432, AllocatedPort: 30010, Protocol: "tcp"},
+		{ContainerPort: 80, AllocatedPort: 30011, Protocol: "udp"},
+	})
+	for _, want := range []string{`"127.0.0.1:30010:5432/tcp"`, `"127.0.0.1:30011:80/udp"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %s\ngot:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, `"5432",`) || strings.Contains(got, "8080:80") {
+		t.Errorf("original entries remain:\n%s", got)
+	}
+}
+
+// End to end through ComposeUp: the file handed to nerdctl compose carries the
+// allocated binding for an inline ports list.
+func TestComposeUpRewritesInlinePorts(t *testing.T) {
+	dir := t.TempDir()
+	binary := filepath.Join(dir, "nerdctl")
+	if err := os.WriteFile(binary, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	c := &Client{binary: binary, dataDir: dir}
+	spec := types.ComposeStackSpec{Name: "pg", ComposeYAML: "services:\n  db:\n    image: postgres\n    ports: [\"5432\"]\n"}
+	alloc := []types.PortAllocation{{ContainerPort: 5432, AllocatedPort: 30020, Protocol: "tcp"}}
+	if err := c.ComposeUp(context.Background(), "wl-pg", spec, alloc, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "stacks", "pg", "docker-compose.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Services map[string]struct {
+			Ports []string `yaml:"ports"`
+		} `yaml:"services"`
+	}
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if got := doc.Services["db"].Ports; len(got) != 1 || got[0] != "127.0.0.1:30020:5432/tcp" {
+		t.Fatalf("ports passed to nerdctl = %v\n%s", got, data)
 	}
 }
