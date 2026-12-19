@@ -121,3 +121,74 @@ func TestInstallerListedSurvivesAChattyCommand(t *testing.T) {
 		t.Errorf("listed: %v\n%s", err, got)
 	}
 }
+
+// staleHarness runs check_openbao_in_step from install-openbao.sh with a
+// systemctl that reports OpenBao as running (or not).
+func staleHarness(t *testing.T, running bool, body string) (string, error) {
+	t.Helper()
+	script, err := os.ReadFile("install-openbao.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	code := "3"
+	if running {
+		code = "0"
+	}
+	if err := os.WriteFile(filepath.Join(dir, "systemctl"), []byte("#!/bin/sh\nexit "+code+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	prog := "set -euo pipefail\nPATH=" + dir + ":$PATH\n" +
+		"fail() { echo \"FAIL: $*\"; exit 1; }\nBAO_DIR=/x/openbao\nTLS_DIR=/x/openbao/tls\n"
+	for _, name := range []string{"openbao_running", "check_openbao_in_step"} {
+		f := regexp.MustCompile(`(?ms)^` + name + `\(\) \{.*?^\}$`).Find(script)
+		if f == nil {
+			// openbao_running is a one-line function.
+			f = regexp.MustCompile(`(?m)^` + name + `\(\) \{.*\}$`).Find(script)
+		}
+		if f == nil {
+			t.Fatalf("install-openbao.sh has no function %s", name)
+		}
+		prog += string(f) + "\n"
+	}
+	return runOpenbao(t, prog+body)
+}
+
+// A running OpenBao whose data directory was deleted under it must stop the
+// install with a plain message, not fail later with "bad certificate".
+func TestInstallerRefusesAStaleOpenbao(t *testing.T) {
+	out, err := staleHarness(t, true, "check_openbao_in_step false true\n")
+	if err == nil || !strings.Contains(out, "data directory /x/openbao/data does not exist") || !strings.Contains(out, "systemctl --user stop openbao") {
+		t.Errorf("data removed while running: err=%v out=%s", err, out)
+	}
+	out, err = staleHarness(t, true, "check_openbao_in_step true false\n")
+	if err == nil || !strings.Contains(out, "TLS files in /x/openbao/tls are missing") || !strings.Contains(out, "trusted CA") {
+		t.Errorf("tls removed while running: err=%v out=%s", err, out)
+	}
+}
+
+func TestInstallerAllowsAHealthyOrStoppedOpenbao(t *testing.T) {
+	// Running and everything in place: a normal re-run.
+	if out, err := staleHarness(t, true, "check_openbao_in_step true true\necho fine\n"); err != nil || !strings.Contains(out, "fine") {
+		t.Errorf("healthy re-run refused: %v %s", err, out)
+	}
+	// Not running: a first install, or after the service was stopped.
+	if out, err := staleHarness(t, false, "check_openbao_in_step false false\necho fine\n"); err != nil || !strings.Contains(out, "fine") {
+		t.Errorf("stopped OpenBao refused: %v %s", err, out)
+	}
+}
+
+// The check must run before anything is created, or it would see the folders
+// the installer has just made.
+func TestInstallerChecksBeforeCreatingFolders(t *testing.T) {
+	script, err := os.ReadFile("install-openbao.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(script)
+	check := strings.Index(s, `check_openbao_in_step "$DATA_EXISTED" "$TLS_EXISTED"`)
+	mkdir := strings.Index(s, `mkdir -p "$BAO_DIR/data"`)
+	if check < 0 || mkdir < 0 || check > mkdir {
+		t.Errorf("check at %d, mkdir at %d: the check must come first", check, mkdir)
+	}
+}
