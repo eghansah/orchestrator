@@ -523,10 +523,45 @@ func (s *Server) RemoveWorkload(ctx context.Context, req *gen.RemoveWorkloadRequ
 		return nil, ownedError("this workload", app)
 	}
 
-	if err := s.removeWorkloads(ctx, removalTargets(state, wl)); err != nil {
+	targets := removalTargets(state, wl)
+	if req.KeepVolumes {
+		// Recorded before the teardown starts: one that fails is retried from the
+		// record by the reconciler, which would otherwise delete the volumes.
+		for i, t := range targets {
+			kept, err := s.recordKeepVolumes(t)
+			if err != nil {
+				return nil, status.Errorf(codes.Unavailable, "record keep-volumes on %s: %v", t.ID, err)
+			}
+			targets[i] = kept
+		}
+	}
+	if err := s.removeWorkloads(ctx, targets); err != nil {
 		return &gen.RemoveWorkloadResponse{Accepted: false, Reason: err.Error() + " (the workload is marked removing; the reconciler retries the teardown)"}, nil
 	}
 	return &gen.RemoveWorkloadResponse{Accepted: true}, nil
+}
+
+// recordKeepVolumes stores that t's volumes are kept when it is removed. A
+// workload already being removed keeps its phase.
+func (s *Server) recordKeepVolumes(t types.Workload) (types.Workload, error) {
+	var err error
+	for range 5 {
+		if current, ok := s.peer.State().Workloads[t.ID]; ok {
+			t = current
+		}
+		if t.KeepVolumes {
+			return t, nil
+		}
+		t.KeepVolumes = true
+		var written types.Workload
+		if written, err = s.peer.UpdateWorkload(t); err == nil {
+			return written, nil
+		}
+		if !errors.Is(err, internraft.ErrStaleWorkload) {
+			break
+		}
+	}
+	return t, err
 }
 
 // removalTargets returns wl followed by, for a replica parent, its children.
@@ -770,6 +805,7 @@ func (s *Server) removeFromNode(ctx context.Context, addr string, certDER []byte
 		Revision:     wl.Revision,
 		WorkloadName: wl.Name(),
 		IsStack:      wl.Kind == types.KindStack,
+		KeepVolumes:  wl.KeepVolumes,
 	})
 	if err != nil {
 		return err

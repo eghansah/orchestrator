@@ -668,12 +668,14 @@ ctl ps --phase running
 # Show full cluster state
 ctl status
 
-# Remove a workload
-ctl rm WORKLOAD_ID [WORKLOAD_ID...]
+# Remove a workload (add --keep-volumes to keep its anonymous volumes)
+ctl rm [--keep-volumes] WORKLOAD_ID [WORKLOAD_ID...]
 
 # Choose what happens when the container exits (default: always)
 ctl run --name job --restart on-failure alpine sh -c 'do-work'
 ```
+
+**What removing a workload deletes.** `ctl rm` removes the container (or the whole stack) and the things made only for it: a stack's networks (waited for, up to 30 s), the staged secret files, and the **anonymous volumes** of its containers. Anonymous volumes are the ones nerdctl creates for `-v /path` with no source, and for a `VOLUME` an image declares (the `postgres` and `redis` images do). Data in them is deleted with the workload, so keep data in a **named volume** (`-v data:/var/lib/postgresql/data`), or remove with `ctl rm --keep-volumes` to leave the anonymous volumes in place (they are then yours to find with `nerdctl volume ls` and delete). The same choice is `keep_volumes: true` on the MCP `remove_workload` tool and `?keep_volumes=true` on `POST /api/workloads/{id}/remove`; the web console has no button for it yet. The choice is stored with the workload, so a teardown that fails and is retried later still keeps them. Upgrade every node before relying on it: an older leader ignores the option and an older node never deletes volumes. Named volumes, and a stack's volumes declared in its compose file, are never removed. Removal waits until nerdctl no longer lists the anonymous volumes. If one will not go (it is still in use), the removal still succeeds and the node's log names the volume (`nerdctl volume rm`), because the volume cannot be found again once its container is gone. Volumes left by workloads removed before this behaviour are not cleaned up. Replacing a container of the same name when a workload is placed again does not delete its volumes either.
 
 **Restart policy.** A container's `--restart` policy (`restart_policy` in the API and in templates) is enforced by the reconciler, not by nerdctl, so it behaves the same on every node. The reconciler checks every 30 s, which also spaces out restarts of a container that keeps crashing.
 

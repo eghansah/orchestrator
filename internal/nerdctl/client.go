@@ -891,7 +891,7 @@ func (c *Client) StartContainer(ctx context.Context, name string) error {
 func (c *Client) RemoveContainer(ctx context.Context, name string) error {
 	c.opMu.RLock()
 	defer c.opMu.RUnlock()
-	return c.removeContainer(ctx, name)
+	return c.removeContainerAndVolumes(ctx, name)
 }
 
 func (c *Client) removeContainer(ctx context.Context, name string) error {
@@ -915,7 +915,7 @@ func (c *Client) removeContainer(ctx context.Context, name string) error {
 // RemoveContainerByWorkloadID removes managed containers belonging to a
 // workload. This is used after an agent restart, when the agent's in-memory
 // workload map is empty but containerd still has the workload label.
-func (c *Client) RemoveContainerByWorkloadID(ctx context.Context, workloadID, fallbackName string) error {
+func (c *Client) RemoveContainerByWorkloadID(ctx context.Context, workloadID, fallbackName string, opts ...RemoveOption) error {
 	c.opMu.RLock()
 	defer c.opMu.RUnlock()
 	containers, err := c.ListContainers(ctx)
@@ -931,7 +931,7 @@ func (c *Client) RemoveContainerByWorkloadID(ctx context.Context, workloadID, fa
 			continue // a stack service carrying its stack's ID; removed by ComposeDown only
 		}
 		found = true
-		if err := c.removeContainer(ctx, container.Name); err != nil {
+		if err := c.removeContainerAndVolumes(ctx, container.Name, opts...); err != nil {
 			return err
 		}
 	}
@@ -1500,7 +1500,7 @@ func (c *Client) ComposeFileContents(stackName string) (string, error) {
 // compose file left, the stack counts as gone once no container carries its
 // project label; leftovers (e.g. from a teardown that predates this rule) are
 // force-removed.
-func (c *Client) ComposeDown(ctx context.Context, stackName string) error {
+func (c *Client) ComposeDown(ctx context.Context, stackName string, opts ...RemoveOption) error {
 	c.opMu.RLock()
 	defer c.opMu.RUnlock()
 	dir, err := c.composeDir(stackName)
@@ -1508,6 +1508,14 @@ func (c *Client) ComposeDown(ctx context.Context, stackName string) error {
 		return err
 	}
 	composeFile := filepath.Join(dir, "docker-compose.yml")
+	// Note the services' anonymous volumes while their containers still exist;
+	// compose down leaves them behind and nothing labels them afterwards.
+	var anonymous []string
+	if !removeOptionsOf(opts).keepVolumes {
+		if ids, err := c.runStdout(ctx, "ps", "-a", "-q", "--filter", "label="+ComposeProjectLabel+"="+stackName); err == nil {
+			anonymous = c.anonymousVolumesOf(ctx, strings.Fields(string(ids))...)
+		}
+	}
 	if _, statErr := os.Stat(composeFile); statErr != nil {
 		if !os.IsNotExist(statErr) {
 			return fmt.Errorf("compose file for stack %q: %w", stackName, statErr)
@@ -1546,6 +1554,7 @@ func (c *Client) ComposeDown(ctx context.Context, stackName string) error {
 	if err := c.removeComposeNetworks(ctx, stackName); err != nil {
 		return err
 	}
+	c.settleVolumes(ctx, stackName, anonymous)
 	if err := os.RemoveAll(dir); err != nil {
 		return fmt.Errorf("remove compose dir for stack %q: %w", stackName, err)
 	}
