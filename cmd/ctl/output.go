@@ -117,12 +117,25 @@ var exitNames = map[int]string{
 func fail(code int, format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
 	if jsonOutput {
-		out, _ := json.Marshal(map[string]any{"error": map[string]any{"code": exitNames[code], "message": msg}})
-		fmt.Fprintln(os.Stderr, string(out))
+		fmt.Fprintln(os.Stderr, string(errorJSON(code, msg, failDetails)))
 	} else {
 		fmt.Fprintln(os.Stderr, "error: "+msg)
 	}
 	os.Exit(code)
+}
+
+// failDetails are extra fields for the error object in --json output, such as
+// rolled_back for a failed stack update. Set before calling fail.
+var failDetails map[string]any
+
+// errorJSON is the --json form of an error.
+func errorJSON(code int, msg string, details map[string]any) []byte {
+	obj := map[string]any{"code": exitNames[code], "message": msg}
+	for k, v := range details {
+		obj[k] = v
+	}
+	out, _ := json.Marshal(map[string]any{"error": obj})
+	return out
 }
 
 // die exits with the code that fits the first error among args.

@@ -37,7 +37,7 @@ first. Errors in the flags themselves are reported as plain text.
 | 4 | `not_found` | |
 | 5 | `rejected` | the cluster refused; change the request |
 | 6 | `retryable` | no leader, unreachable or timed out; try again |
-| 7 | `failed` | the workload was created but failed. It stays and is retried until removed |
+| 7 | `failed` | the workload was created but failed (it stays and is retried until removed), a stack update failed, or `ctl doctor` found a failing check |
 | 8 | `timeout` | still not running when `--timeout` ran out |
 
 ## Waiting
@@ -45,6 +45,52 @@ first. Errors in the flags themselves are reported as plain text.
 `ctl run --wait` and `ctl stack --wait` return once the workload is running or has
 failed. `ctl wait ID` does the same for an existing workload. `--timeout` defaults
 to 5 minutes. "Running" means the containers started; there is no health check.
+When a workload fails, the error includes the reason the leader has for it and the
+commands to look closer: `ctl inspect ID` and `ctl logs ID`.
+
+## Finding out why something is not working
+
+None of these need SSH. Go from the cheapest to the most detailed:
+
+| Question | Command | MCP tool | Token |
+|---|---|---|---|
+| Why is this workload not running? | `ctl inspect NAME_OR_ID` | `inspect_workload` | read-only is enough |
+| What did its containers print? | `ctl logs NAME_OR_ID [--service S] [--tail N]` | `workload_logs` | admin |
+| Is what a deployment needs in place (registry login, OpenBao, DNS, ingress, certificates)? | `ctl doctor [--image REF] [-f FILE] [--domain D] [--secrets]` | `run_doctor` | admin |
+
+Start with `inspect`. Its `summary` field is one sentence naming the cause (a
+service that exited with code 1, a failing health check, a silent node, the last
+placement error), and `services` lists every service with its `state`,
+`exit_code` and `health`. It never contains environment values, secrets or the
+compose file. `ctl logs` returns at most 5000 lines per container; an entry's
+`error` says why one could not be read (not placed yet, node unreachable, node too
+old), and the others are still returned.
+
+`ctl doctor` runs from the node you are connected to and changes nothing. Each
+check in its `--json` output has `id`, `subject`, `status` (`pass`, `warn`, `fail`
+or `skip`), `scope` and `next`. Read `scope` before acting: `cluster` faults can
+be fixed with the commands in `next`; `external` ones (public DNS, a provider
+firewall, the host HAProxy) need the person who owns that system, and the tool
+says only what it saw from the node, never that it inspected a firewall. It exits
+7 when any check fails, so `ctl doctor && ctl deploy ...` works in a script. Run
+it again after fixing something to confirm.
+
+## Changing a stack
+
+`ctl stack --update --name NAME -f FILE` replaces the compose file of an existing
+stack in place. Without `--update`, submitting an existing name is refused.
+
+- The file is checked first; a refusal changes nothing (exit 5).
+- It keeps the workload ID, node, secrets and volumes. Secret and config flags you
+  leave out keep their current values.
+- If the new definition fails to start, the previous one is started again. The
+  command exits 7, and with `--json` the error object has `rolled_back: true` and the `workload_id` when that
+  worked. If it did not, the message says the cluster keeps retrying the previous
+  definition, so run `ctl inspect NAME`.
+- Containers are recreated even when the file is unchanged. Put data in named
+  volumes: anonymous volumes are kept but not reused by the new containers.
+
+Over MCP this is `update_stack` (needs `--allow-writes`).
 
 ## Apps
 
@@ -92,7 +138,12 @@ tool call passes through the model and its transcript. `add_registry` and
 a token that can only read images, and delete the file afterwards. `list_registries`
 shows where each password is kept but never the password.
 
-The write tools cannot mount host paths, set a container command or submit a
-compose stack. That limits the tools, not the token: an agent that can also run
+`run_doctor` and `workload_logs` appear in the tool list for every token but are
+refused with a read-only token, because they open connections or return what the
+application printed.
+
+The write tools cannot mount host paths, set a container command or create a
+compose stack (`update_stack` only replaces the compose file of one that exists,
+and cannot attach secrets). That limits the tools, not the token: an agent that can also run
 shell commands can use the admin token directly. An agent can still run any
 image, so only allow writes for one you trust.

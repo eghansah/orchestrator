@@ -39,6 +39,9 @@ func submitCtx(wait bool, timeout time.Duration) (context.Context, context.Cance
 func finishSubmit(ctx context.Context, client gen.ControlServiceClient, resp *gen.SubmitResponse, wait bool) {
 	if !resp.Accepted {
 		code, msg := submitFailure(resp)
+		if resp.WorkloadId != "" {
+			failDetails = map[string]any{"workload_id": resp.WorkloadId, "rolled_back": resp.RolledBack}
+		}
 		fail(code, "%s", msg)
 	}
 	if !wait {

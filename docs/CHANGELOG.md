@@ -4,6 +4,44 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## v0.4.7 — Find out why a deployment fails, and update stacks in place (2026-12-19)
+
+- Added: `ctl inspect WORKLOAD` says why a workload is not running: the last
+  placement error and how many attempts failed, each service's state, exit code
+  and health, why it was last re-placed, whether its node still reports, and an
+  app's release status. A read-only token may use it. `ctl run`, `ctl stack` and
+  `ctl wait` print this reason when a workload fails.
+- Added: `ctl logs WORKLOAD [--service NAME] [--tail N]` reads recent container
+  output from the node that runs it, without SSH. Admin token only. Secret values
+  are never shown, and a placement error that quotes one has it masked.
+- Added: `ctl stack --update --name NAME -f FILE` changes a running stack in
+  place, keeping its workload ID, node, secrets, service endpoints and volumes.
+  The new file is checked before anything stops, and a definition that fails to
+  start is rolled back to the previous one. Without `--update`, an existing name
+  is refused with a message that points to it.
+- Added: `ctl doctor` checks registry pull access, OpenBao, container DNS,
+  service backends, a host HAProxy `send-proxy` / ingressd PROXY-protocol
+  mismatch and HTTP-01 reachability, each marked as a cluster fault or one
+  outside it, with the commands that fix it. `--json` gives the same as data.
+- Added: MCP tools `inspect_workload`, `workload_logs`, `run_doctor` and
+  `update_stack`.
+- Fixed: compose `ports:` in inline lists, long form and with protocols are
+  validated and rewritten consistently; container-side ranges, variables and
+  aliases are refused up front, naming the service and entry.
+- Fixed: proxyd keeps service listeners bound when backends change, retries a
+  failed bind and reports each listener in `ctl network troubleshoot`.
+- Fixed: managed containers resolve `svc.local` first. Rootless nerdctl put its
+  own resolver first, which answered NXDOMAIN and made Go and glibc programs stop
+  there. `ctl network troubleshoot` shows the resolver order.
+- Fixed: the docs used `--workload` and `--service` where the commands take
+  `--fqdn`; a test now checks documented examples against the CLI.
+- Upgrading: upgrade the leader and the other nodes together. `ctl logs` needs
+  every node upgraded; `ctl stack --update` and `ctl inspect` need the leader.
+  What `ctl inspect` shows of past errors is kept in the leader's memory and is
+  empty after a leader change.
+
+---
+
 ## v0.4.6 — The installer notices services running on deleted data (2026-12-19)
 
 - Fixed: deleting the data directory while the services ran and then re-running

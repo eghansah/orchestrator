@@ -94,8 +94,14 @@ With the installer, see the multi-node walkthrough in **[docs/install.md](docs/i
 # Workloads
 ctl run   --name nginx nginx:alpine -p 80
 ctl stack --name myapp -f docker-compose.yml
+ctl stack --update --name myapp -f docker-compose.yml   # change it in place
 ctl ps
 ctl rm <id>
+
+# When something is not working
+ctl inspect <name-or-id>        # why it is not running
+ctl logs <name-or-id>           # what its containers printed
+ctl doctor --image ghcr.io/acme/app:v1 --domain app.example.com   # prerequisites
 
 # Nodes
 ctl nodes
@@ -135,7 +141,7 @@ ctl service list
 
 ## Scripts and AI agents
 
-Read-only tokens, `--json`, `--wait` and an MCP server: see [docs/agents.md](docs/agents.md).
+Read-only tokens, `--json`, `--wait`, diagnosing failures with `ctl inspect`, `ctl logs` and `ctl doctor`, and an MCP server: see [docs/agents.md](docs/agents.md).
 
 ## License
 
