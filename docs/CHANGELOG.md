@@ -4,7 +4,7 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
-## Unreleased — Registry logins are shared with the nodes that need them
+## v0.4.5 — Registry logins are shared with the nodes that need them (2026-12-19)
 
 - Added: images from a private registry (such as `ghcr.io`) now pull on every
   node with one login. Add it once with `ctl registry add NAME --url URL
