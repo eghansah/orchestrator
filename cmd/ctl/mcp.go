@@ -58,6 +58,9 @@ type mcpArgs struct {
 	Compose        string   `json:"compose"`
 	Number         uint32   `json:"number"`
 	Confirm        bool     `json:"confirm"`
+	Workload       string   `json:"workload"`
+	Service        string   `json:"service"`
+	Tail           uint32   `json:"tail"`
 	KeepVolumes    bool     `json:"keep_volumes"`
 	Registry       string   `json:"registry"`
 	URL            string   `json:"url"`
@@ -104,6 +107,26 @@ func mcpTools(allowWrites bool) []mcpTool {
 		read("list_apps", "Apps, which release of each is serving, and the status of the latest.", func(ctx context.Context, c gen.ControlServiceClient) (proto.Message, error) {
 			return c.ListApps(ctx, &gen.ListAppsRequest{})
 		}),
+		{
+			Name: "inspect_workload", Description: "Why a workload is not running: the last placement error, each service's state and exit code, how often it was re-placed, an app's release and health check. Use it before reading logs.",
+			InputSchema: object([]string{"workload"}, map[string]any{"workload": prop("string", "workload ID or name")}),
+			Annotations: map[string]any{"readOnlyHint": true},
+			call: func(ctx context.Context, c gen.ControlServiceClient, a mcpArgs) (proto.Message, error) {
+				return c.InspectWorkload(ctx, &gen.InspectWorkloadRequest{Workload: a.Workload})
+			},
+		},
+		{
+			Name: "workload_logs", Description: "Recent output of a workload's containers, read from the node that runs them. Needs the admin token. The output is whatever the application printed.",
+			InputSchema: object([]string{"workload"}, map[string]any{
+				"workload": prop("string", "workload ID or name"),
+				"service":  prop("string", "only this compose service"),
+				"tail":     prop("integer", "lines per container, default 100, at most 5000"),
+			}),
+			Annotations: map[string]any{"readOnlyHint": true},
+			call: func(ctx context.Context, c gen.ControlServiceClient, a mcpArgs) (proto.Message, error) {
+				return c.GetWorkloadLogs(ctx, &gen.GetWorkloadLogsRequest{Workload: a.Workload, Service: a.Service, Tail: a.Tail})
+			},
+		},
 		{
 			Name: "list_releases", Description: "Release history of one app, newest first.",
 			InputSchema: object([]string{"name"}, map[string]any{"name": prop("string", "app name")}),

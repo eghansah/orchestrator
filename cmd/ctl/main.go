@@ -125,6 +125,10 @@ doneFlags:
 		nodesCmd(server, rest)
 	case "rm":
 		rmCmd(server, rest)
+	case "inspect":
+		inspectCmd(server, rest)
+	case "logs":
+		logsCmd(server, rest)
 	case "wait":
 		waitCmd(server, rest)
 	case "mcp":
@@ -199,6 +203,8 @@ Commands:
   drain   Mark a node as draining
   status  Show full cluster state
   wait    Wait for a workload to be running
+  inspect Explain why a workload is not running (placement error, service exits, health)
+  logs    Read a workload's container output from the node that runs it
   mcp     Serve the cluster to an AI agent over MCP (stdio)
   ingress Manage ingress routing rules
   login   Sign in to a cluster (saves a revocable token), or save a server's pin

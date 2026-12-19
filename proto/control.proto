@@ -157,6 +157,90 @@ service ControlService {
   // Raft mutation — it always runs on whichever node receives it, never
   // forwarded to or requiring the leader.
   rpc RunNetworkTroubleshoot(RunNetworkTroubleshootRequest) returns (RunNetworkTroubleshootResponse);
+
+  // InspectWorkload explains one workload's state without host access: the
+  // last placement error, why a stack's services keep restarting, each
+  // service's state and exit code, an app's release and health check. It
+  // never returns spec contents, environment values or secret values. Leader
+  // only, since the reasons are kept in the leader's memory. Read-only tokens
+  // may call it.
+  rpc InspectWorkload(InspectWorkloadRequest) returns (InspectWorkloadResponse);
+
+  // GetWorkloadLogs returns recent container output of one workload, fetched
+  // from the node that runs it. Container output is whatever the application
+  // printed, so only the admin token may call it. Leader only.
+  rpc GetWorkloadLogs(GetWorkloadLogsRequest) returns (GetWorkloadLogsResponse);
+}
+
+message InspectWorkloadRequest {
+  string workload = 1; // workload ID or name
+}
+
+message InspectWorkloadResponse {
+  // One entry for the workload, or for each replica of a replicated one.
+  repeated WorkloadInspection workloads = 1;
+}
+
+message WorkloadInspection {
+  string id = 1;
+  string name = 2;
+  string kind = 3;        // "container" or "stack"
+  WorkloadPhase phase = 4;
+  string node_id = 5;
+  int64  created_at = 6;  // unix seconds
+  // Why the workload is not running, in one sentence; empty when it is.
+  string summary = 7;
+  // The last failed attempt to start it, as the node reported it (nerdctl's
+  // own words). Kept by the leader: empty after a leader change, and cleared
+  // by a successful placement.
+  string last_error = 8;
+  int64  last_error_at = 9;       // unix seconds; 0 if none
+  uint32 failed_attempts = 10;    // consecutive failures since the last success
+  // Why the reconciler last re-placed a stack whose services were not
+  // running, and how many times it has since the services were last all up.
+  string retry_reason = 11;
+  int64  retry_at = 12;
+  uint32 retries = 13;
+  repeated ServiceStatus services = 14;
+  bool   node_reporting = 15;     // the node has reported recently
+  int64  node_reported_at = 16;   // unix seconds of its last report; 0 if never
+  // Set when the workload is an app's instance.
+  string app = 17;
+  uint32 release_number = 18;
+  string release_status = 19;     // pending, deploying, live, failed, cancelled
+  string release_error = 20;
+}
+
+// ServiceStatus is one container as the node last reported it.
+message ServiceStatus {
+  string service = 1;     // compose service, or the container's name when standalone
+  string container = 2;
+  string state = 3;       // running, exited, restarting, created, paused or "" if unknown
+  int32  exit_code = 4;   // meaningful when exited
+  string status = 5;      // nerdctl's status text, e.g. "Up 5 minutes"
+  string health = 6;      // app health check: healthy, unhealthy or ""
+  string health_detail = 7;
+  string release = 8;
+  string node_id = 9;
+}
+
+message GetWorkloadLogsRequest {
+  string workload = 1;    // workload ID or name
+  string service = 2;     // limit to one compose service; empty = every container
+  uint32 tail = 3;        // lines per container; 0 = 100, at most 5000
+}
+
+message GetWorkloadLogsResponse {
+  repeated ContainerLogs containers = 1;
+}
+
+message ContainerLogs {
+  string service = 1;
+  string container = 2;
+  string node_id = 3;
+  string logs = 4;
+  bool   truncated = 5;   // the beginning was dropped to fit the size limit
+  string error = 6;       // why the logs could not be read; logs is empty
 }
 
 message SubmitContainerRequest {

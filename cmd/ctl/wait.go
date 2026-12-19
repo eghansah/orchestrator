@@ -108,7 +108,11 @@ func reportWait(ctx context.Context, client gen.ControlServiceClient, id string)
 			fmt.Println(id)
 		}
 	case errors.Is(err, errWorkloadFailed):
-		fail(exitFailed, "workload %s failed on node %q; the cluster will keep retrying it until you remove it (see the node's log for the reason)", id, wl.NodeId)
+		reason := failureReason(ctx, client, id)
+		if reason == "" {
+			reason = "no reason is on record"
+		}
+		fail(exitFailed, "workload %s failed on node %q: %s; the cluster will keep retrying it until you remove it. See: ctl inspect %s, ctl logs %s", id, wl.NodeId, reason, id, id)
 	case errors.Is(err, errWorkloadGone):
 		fail(exitNotFound, "workload %s not found", id)
 	case errors.Is(err, context.DeadlineExceeded):

@@ -56,9 +56,13 @@ type Server struct {
 	// minRunning is appMinRunning; tests shorten it.
 	minRunning time.Duration
 
-	deployKick    chan struct{}     // a release was recorded
-	reconcileKick chan struct{}     // the desired state changed
-	placeErrors   map[string]string // why workloads last failed to start; guarded by placingMu
+	deployKick    chan struct{}   // a release was recorded
+	reconcileKick chan struct{}   // the desired state changed
+	placeErrors   map[string]note // why workloads last failed to start; guarded by placingMu
+	retries       map[string]note // why the reconciler last re-placed a running workload; guarded by placingMu
+
+	// actualStates replaces the agent's view of every node's report; tests set it.
+	actualStates func() map[string]types.ActualWorkloadState
 
 	// placing holds the IDs of workloads with a PlaceWorkload RPC in flight
 	// from this leader, so the reconciler does not re-place a workload whose
@@ -254,6 +258,7 @@ func (s *Server) placeStored(ctx context.Context, wl types.Workload, nodeAddr st
 	// OpenBao's availability, unlike the secret resolution below.
 	placed, err := s.resolveConfigRefs(wl)
 	if err != nil {
+		s.setPlaceError(wl.ID, "resolve config: "+err.Error())
 		wl.Phase = types.PhaseFailed
 		_, _ = s.peer.UpdateWorkload(wl) // a newer write wins
 		// The ID is returned because the workload stays and will be retried.
@@ -264,6 +269,7 @@ func (s *Server) placeStored(ctx context.Context, wl types.Workload, nodeAddr st
 	// retains only the refs, never the values.
 	placed, err = s.resolveSecrets(ctx, placed)
 	if err != nil {
+		s.setPlaceError(wl.ID, "resolve secrets: "+err.Error())
 		wl.Phase = types.PhaseFailed
 		_, _ = s.peer.UpdateWorkload(wl) // a newer write wins
 		// The ID is returned because the workload stays and will be retried.
@@ -272,6 +278,7 @@ func (s *Server) placeStored(ctx context.Context, wl types.Workload, nodeAddr st
 	placed.SpecHash = types.SpecHash(wl)
 
 	if err := s.placeOnNode(ctx, nodeAddr, nodeCert, placed); err != nil {
+		s.setPlaceError(wl.ID, redactSecrets(err.Error(), secretValues(wl, placed)))
 		// Mark failed in Raft — the agent never ran it.
 		wl.Phase = types.PhaseFailed
 		_, _ = s.peer.UpdateWorkload(wl) // a newer write wins
@@ -279,6 +286,7 @@ func (s *Server) placeStored(ctx context.Context, wl types.Workload, nodeAddr st
 		return &gen.SubmitResponse{WorkloadId: wl.ID, Accepted: false, Reason: err.Error()}, nil
 	}
 
+	s.setPlaceError(wl.ID, "")
 	wl.Phase = types.PhaseRunning
 	wl.PlacedAt = time.Now()
 	_, _ = s.peer.UpdateWorkload(wl) // a newer write wins; the reconciler follows it

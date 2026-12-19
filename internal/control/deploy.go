@@ -407,24 +407,3 @@ func kick(c chan struct{}) {
 
 // kickReconciler asks for a reconcile now rather than at the next interval.
 func (s *Server) kickReconciler() { kick(s.reconcileKick) }
-
-// setPlaceError remembers why a workload last failed to start, or forgets it
-// with an empty reason. It is for messages only and is lost with the leader.
-func (s *Server) setPlaceError(id, reason string) {
-	s.placingMu.Lock()
-	defer s.placingMu.Unlock()
-	if reason == "" {
-		delete(s.placeErrors, id)
-		return
-	}
-	if s.placeErrors == nil {
-		s.placeErrors = make(map[string]string)
-	}
-	s.placeErrors[id] = reason
-}
-
-func (s *Server) placeError(id string) string {
-	s.placingMu.Lock()
-	defer s.placingMu.Unlock()
-	return s.placeErrors[id]
-}
