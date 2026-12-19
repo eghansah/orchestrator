@@ -4621,6 +4621,11 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 			continue
 		}
 		report.Imported["registries"]++
+		// A password kept in OpenBao is not exported, so a registry with a
+		// username and no password would otherwise fail on its first pull.
+		if reg.Username != "" && reg.Password == "" && reg.PasswordPath == "" {
+			report.Notes = append(report.Notes, "registry "+re.Name+" has no password: run ctl registry update "+re.Name+" --password-stdin")
+		}
 	}
 
 	// ── 8. Templates ──────────────────────────────────────────────────────────
@@ -4653,7 +4658,7 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 		report.Imported["templates"]++
 	}
 
-	report.Notes = s.missingSecretValues(b)
+	report.Notes = append(report.Notes, s.missingSecretValues(b)...)
 	return report
 }
 
