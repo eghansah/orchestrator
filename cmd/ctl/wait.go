@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	gen "github.com/eghansah/orchestrator/internal/grpc/gen"
@@ -56,6 +57,9 @@ func finishSubmit(ctx context.Context, client gen.ControlServiceClient, resp *ge
 func submitFailure(resp *gen.SubmitResponse) (int, string) {
 	if resp.WorkloadId == "" {
 		return exitRejected, "rejected: " + resp.Reason
+	}
+	if resp.RolledBack || strings.HasPrefix(resp.Reason, "update failed:") || strings.Contains(resp.Reason, "the previous definition is unchanged") {
+		return exitFailed, fmt.Sprintf("update of workload %s failed: %s", resp.WorkloadId, strings.TrimPrefix(resp.Reason, "update failed: "))
 	}
 	return exitFailed, fmt.Sprintf("workload %s was created but could not be started; the cluster keeps retrying it until you remove it: %s", resp.WorkloadId, resp.Reason)
 }

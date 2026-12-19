@@ -235,6 +235,26 @@ func mcpTools(allowWrites bool) []mcpTool {
 			},
 		},
 		mcpTool{
+			Name: "update_stack", writes: true,
+			Description: "Replace the compose file of an existing stack in place: same ID, node, secrets and volumes, no remove and resubmit. The new file is checked before anything is stopped; if it fails to start the previous one is started again, and the error says so (rolled_back). Secret and config declarations the stack was created with are kept.",
+			InputSchema: object([]string{"name", "compose"}, map[string]any{
+				"name":    prop("string", "name of the existing stack"),
+				"compose": prop("string", "the complete new compose file"),
+			}),
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": true},
+			call: func(ctx context.Context, c gen.ControlServiceClient, a mcpArgs) (proto.Message, error) {
+				if a.Name == "" || a.Compose == "" {
+					return nil, errors.New("name and compose are required")
+				}
+				resp, err := c.SubmitStack(ctx, &gen.SubmitStackRequest{Update: true, Spec: &gen.ComposeStackSpec{Name: a.Name, ComposeYaml: a.Compose}})
+				if err == nil && !resp.Accepted {
+					_, msg := submitFailure(resp)
+					return nil, errors.New(msg)
+				}
+				return resp, err
+			},
+		},
+		mcpTool{
 			Name: "run_container", writes: true,
 			Description: "Run a container from an image. Returns the workload ID; follow with wait_for_workload. Host volumes, commands and compose stacks are not available here.",
 			InputSchema: object([]string{"name", "image"}, map[string]any{
@@ -414,7 +434,7 @@ func callTool(tool mcpTool, raw json.RawMessage, client gen.ControlServiceClient
 		if args.TimeoutSeconds > 0 {
 			timeout = time.Duration(min(args.TimeoutSeconds, 3600)) * time.Second
 		}
-	case "run_container", "remove_workload", "deploy_app":
+	case "run_container", "update_stack", "remove_workload", "deploy_app":
 		timeout = defaultWaitTimeout // placement and teardown happen during the call
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)

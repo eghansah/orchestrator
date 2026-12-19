@@ -249,12 +249,18 @@ message SubmitContainerRequest {
 
 message SubmitStackRequest {
   ComposeStackSpec spec = 1;
+  // update replaces the definition of the existing stack of that name in place
+  // (same ID, node, secrets and volumes) instead of creating a new one.
+  bool update = 2;
 }
 
 message SubmitResponse {
   string workload_id = 1;
   bool   accepted    = 2;
   string reason      = 3; // non-empty on rejection
+  // rolled_back is set when an update failed and the previous definition is
+  // back in place; reason says why the update failed.
+  bool rolled_back   = 4;
 }
 
 message ListWorkloadsRequest {

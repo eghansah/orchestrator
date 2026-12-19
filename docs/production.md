@@ -691,12 +691,23 @@ ctl rm [--keep-volumes] WORKLOAD_ID [WORKLOAD_ID...]
 # Choose what happens when the container exits (default: always)
 ctl run --name job --restart on-failure alpine sh -c 'do-work'
 
+# Change a running stack's compose file in place (same ID, node, secrets, volumes)
+ctl stack --update --name shop -f docker-compose.yml --wait
+
 # Why is it not running? Placement error, per-service state and exit codes, app health
 ctl inspect WORKLOAD            # an ID or a name; --json for scripts
 
 # Recent container output, read from the node that runs it (admin token)
 ctl logs WORKLOAD [--service NAME] [--tail N]
 ```
+
+**Updating a stack in place.** `ctl stack` refuses a name that exists. `ctl stack --update --name NAME -f FILE` replaces the definition of that stack instead of removing and recreating it, so you do not have to `ctl rm`, restore from Deleted items and resubmit:
+
+- **Checked first.** The new file is parsed (it must declare services), and its `ports:`, secret declarations and OpenBao readiness are checked as for a new submission, before anything is stopped. A refusal changes nothing.
+- **Same workload.** The stack keeps its ID, so its name, its per-service OpenBao identities (`NAME.SERVICE`), `ctl service` endpoints, ingress rules and mesh names carry on; nothing is deleted from OpenBao or moved to Deleted items. Secret and config flags you leave out (`--workload-secret`, `--global-secret`, `--secret`, `--secret-mount`, `--config`, `--secret-owner`) keep the values the stack was created with. Naming any flag of a kind replaces all of that kind.
+- **Same node, same volumes.** It is stopped and started on the node it runs on, never moved, so its volumes are still there. Named volumes, including those declared in the compose file, are never deleted. Anonymous volumes (a `VOLUME` in an image, `-v /path`) are also kept, but the new containers do not reuse them, so they are left behind for `nerdctl volume ls`: put data you need in a named volume. A node that is not available refuses the update; bring it back first. Volumes cannot follow a stack to another node, which is why an update never moves it.
+- **Failure and rollback.** If the old containers cannot be stopped, the old definition stays and the error says `unchanged`. If the new definition fails to start (an image that cannot be pulled, a port that is taken), the previous definition is started again and the command exits 7 with `update of workload ID failed: <reason>; rolled back to the previous definition, which is running again` (`"rolled_back": true` with `--json`). If that start fails too, the message says so and the cluster keeps retrying the previous definition; see `ctl inspect`. A stack with `--replicas` above 1 is rolled one replica per reconcile cycle instead and has no immediate rollback; changing between one instance and several is refused.
+- **Other limits.** The containers are recreated even when the file is unchanged, so expect a short outage. The leader must run a version that knows `--update` (an older one rejects the name as already used). The MCP tool is `update_stack`.
 
 **Diagnosing a workload without SSH.** `ctl inspect` asks the leader and prints one problem line followed by the evidence: the last placement error and how many consecutive attempts failed, the services of a stack with their state, exit code and health, the reason the reconciler last re-placed it and how many times, whether the node is still reporting, and, for an app, the release it belongs to with that release's status and error. A replicated workload shows its parent and then each replica. `ctl run --wait`, `ctl stack --wait` and `ctl wait` include the same problem line when a workload fails. `ctl logs` returns the newest `--tail` lines (default 100, at most 5000) of each container, from the node that runs them, so it works from any machine that can reach the leader. A container that cannot be read, a workload not yet on a node, an unreachable node, and a node too old to have this feature are each reported on their own entry rather than failing the rest. Total output is capped at about 3 MiB; older lines are dropped first and the entry is marked truncated.
 
