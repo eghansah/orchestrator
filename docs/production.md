@@ -263,6 +263,21 @@ port 53 or host-root capability is required. Explicit Compose `dns` settings
 take precedence. Public names are forwarded through the host `proxyd` listener,
 so its configured address must be reachable at the node's data IP.
 
+**Resolver order.** Rootless nerdctl always lists rootlesskit's own resolver
+(`10.0.2.1`) first in a container's `resolv.conf`, ahead of any `--dns` or
+Compose `dns:` setting. Go and glibc programs stop at the first definitive
+answer, so on a host whose upstream answers NXDOMAIN for `svc.local` they would
+fail with `no such host` even though the gateway is listed second (musl-based
+images such as Alpine ask every nameserver at once and hide the problem). The
+agent therefore rewrites each managed container's `resolv.conf` in place so the
+gateway is the first nameserver and the original ones stay as fallbacks. It
+does this right after `run` and `compose up`, and again on every 15-second state
+poll, so containers placed before an upgrade are repaired without being
+recreated. It only does so when the resolver is on port 53, which is the mesh
+gateway; a resolver on another port cannot be written to a `resolv.conf`.
+Containers the orchestrator did not place, including `meshrouterd` itself, are
+left alone.
+
 Each node shares its container state with all other nodes over the existing
 authenticated NodeService RPCs. Discovery omits unreachable/removed nodes and
 reports older than two minutes. A temporary container inspection failure keeps
@@ -972,7 +987,16 @@ The node you are talking to is not currently the leader. Use `ctl status` to fin
 Confirm `--dns-addr` is set. DNS settings are injected when containers are
 created; recreate existing workloads after enabling DNS or upgrading from the
 host-port resolver. A plain container restart retains its old DNS configuration.
-Verify with:
+
+`ctl network troubleshoot` lists every managed container's nameservers in order
+under **CONTAINER RESOLVERS**, and says why one cannot resolve: no `--dns-addr`
+on the node, a resolver on a port other than 53, or a first nameserver that is
+not the `svc.local` resolver. After upgrading a node, containers whose first
+nameserver was `10.0.2.1` are corrected by the agent within one poll (15
+seconds); no recreation is needed for that. To test a name from inside the
+network, add `--target db.svc.local:5432` to `ctl network troubleshoot`: it
+resolves and dials the target from a throwaway container on each network and
+reports the resolver used and the answers it got. Or look directly:
 ```bash
 nerdctl --namespace orchestrator exec CONTAINER_NAME -- cat /etc/resolv.conf
 # Container mesh backend: nameserver <node mesh gateway>, search svc.local mesh

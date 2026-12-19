@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eghansah/orchestrator/internal/nerdctl"
 	"github.com/eghansah/orchestrator/internal/proxycfg"
 )
 
@@ -95,5 +96,42 @@ func TestReadProxyListenersMarksOldStatusStale(t *testing.T) {
 	}
 	if got := ReadProxyListeners(dir, time.Now()); got == nil || !got.Stale {
 		t.Fatalf("old status should be stale: %+v", got)
+	}
+}
+
+func TestAnalyzeResolvers(t *testing.T) {
+	good := nerdctl.ContainerResolver{Container: "api", ResolvConf: nerdctl.ResolvConf{Nameservers: []string{"100.64.1.1", "10.0.2.1"}, Search: []string{"svc.local", "mesh"}}}
+	bad := nerdctl.ContainerResolver{Container: "db", ResolvConf: nerdctl.ResolvConf{Nameservers: []string{"10.0.2.1", "100.64.1.1"}}}
+	none := nerdctl.ContainerResolver{Container: "x"}
+
+	r := AnalyzeResolvers("100.64.1.1", 53, []nerdctl.ContainerResolver{good, bad, none})
+	if r.Problem != "" {
+		t.Fatalf("node problem: %s", r.Problem)
+	}
+	if !r.Containers[0].OK || r.Containers[1].OK || r.Containers[2].OK {
+		t.Fatalf("verdicts wrong: %+v", r.Containers)
+	}
+	if p := r.Containers[1].Problem; !strings.Contains(p, "10.0.2.1") || !strings.Contains(p, "no such host") {
+		t.Errorf("problem not actionable: %q", p)
+	}
+
+	if r := AnalyzeResolvers("", 0, []nerdctl.ContainerResolver{good}); !strings.Contains(r.Problem, "--dns-addr") || r.Containers[0].OK {
+		t.Errorf("DNS off: %+v", r)
+	}
+	if r := AnalyzeResolvers("10.0.0.5", 5353, []nerdctl.ContainerResolver{good}); !strings.Contains(r.Problem, "5353") || !strings.Contains(r.Problem, "mesh gateway") || r.Containers[0].OK {
+		t.Errorf("non-53 port: %+v", r)
+	}
+}
+
+func TestReportShowsContainerResolvers(t *testing.T) {
+	r := &Report{GeneratedAt: time.Now(), Resolvers: AnalyzeResolvers("100.64.1.1", 53, []nerdctl.ContainerResolver{
+		{Container: "api", ResolvConf: nerdctl.ResolvConf{Nameservers: []string{"100.64.1.1"}}},
+		{Container: "db", ResolvConf: nerdctl.ResolvConf{Nameservers: []string{"10.0.2.1", "100.64.1.1"}}},
+	})}
+	out := r.String()
+	for _, want := range []string{"CONTAINER RESOLVERS", "svc.local resolver: 100.64.1.1 port 53", "[OK] api", "[FAIL] db", "first nameserver is 10.0.2.1"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q:\n%s", want, out)
+		}
 	}
 }

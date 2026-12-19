@@ -11,7 +11,7 @@ import SpaceBetween from "@cloudscape-design/components/space-between";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import Table from "./SortedTable";
 import KeyValuePairs from "@cloudscape-design/components/key-value-pairs";
-import { api, MeshCheck, MeshStatus, NetworkTroubleshootResponse, ProxyListeners } from "../api";
+import { api, MeshCheck, MeshStatus, NetworkTroubleshootResponse, ProxyListeners, ResolverReport } from "../api";
 
 function CheckStatus({ check, unknownLabel }: { check?: MeshCheck; unknownLabel?: string }) {
   if (!check || (!check.ok && !check.error)) {
@@ -30,6 +30,42 @@ const trafficLabel: Record<MeshStatus["traffic"], [string, "success" | "info" | 
   "single-node": ["Single node — no peers expected", "stopped"],
   unknown: ["Unknown — router status unavailable or stale", "pending"],
 };
+
+function ResolverSection({ resolvers }: { resolvers: ResolverReport }) {
+  return (
+    <SpaceBetween size="s">
+      {resolvers.problem && (
+        <Alert type="error" header="Containers cannot resolve svc.local">
+          {resolvers.problem}
+        </Alert>
+      )}
+      <Table
+        header={
+          <Header variant="h3" description={resolvers.expected ? `svc.local resolver: ${resolvers.expected} port ${resolvers.port}` : undefined}>
+            Container resolvers
+          </Header>
+        }
+        items={resolvers.containers ?? []}
+        getName={(c) => c.container}
+        columnDefinitions={[
+          { id: "container", header: "Container", cell: (c) => c.container },
+          { id: "ns", header: "Nameservers (in order)", cell: (c) => (c.nameservers ?? []).join(", ") || "—" },
+          {
+            id: "state",
+            header: "svc.local",
+            cell: (c) =>
+              c.ok ? (
+                <StatusIndicator type="success">Resolves</StatusIndicator>
+              ) : (
+                <StatusIndicator type="error">{c.problem || "Does not resolve"}</StatusIndicator>
+              ),
+          },
+        ]}
+        empty={<Box textAlign="center">No running managed containers.</Box>}
+      />
+    </SpaceBetween>
+  );
+}
 
 function ProxySection({ proxy }: { proxy: ProxyListeners }) {
   const listeners = proxy.listeners ?? [];
@@ -235,6 +271,8 @@ export default function NetworkTroubleshoot() {
             />
 
             {report.mesh && <MeshSection mesh={report.mesh} />}
+
+            {report.resolvers && <ResolverSection resolvers={report.resolvers} />}
 
             {report.proxy && <ProxySection proxy={report.proxy} />}
 

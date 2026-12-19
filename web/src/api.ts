@@ -708,6 +708,22 @@ export interface NetworkTroubleshootReport {
   conn_tests?: NetworkTroubleshootConnResult[];
   mesh?: MeshStatus;
   proxy?: ProxyListeners; // proxyd's service listeners; absent if it never reported
+  resolvers?: ResolverReport; // each managed container's effective resolver order
+}
+
+export interface ContainerResolver {
+  container: string;
+  nameservers: string[] | null;
+  search?: string[];
+  ok: boolean;
+  problem?: string;
+}
+
+export interface ResolverReport {
+  expected?: string; // the node's svc.local resolver
+  port?: number;
+  problem?: string; // why no container on this node can resolve svc.local
+  containers: ContainerResolver[] | null;
 }
 
 export interface ProxyListener {

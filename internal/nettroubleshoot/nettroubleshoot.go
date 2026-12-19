@@ -18,8 +18,8 @@ import (
 	"time"
 
 	"github.com/eghansah/orchestrator/internal/meshd"
-	"github.com/eghansah/orchestrator/internal/proxycfg"
 	"github.com/eghansah/orchestrator/internal/nerdctl"
+	"github.com/eghansah/orchestrator/internal/proxycfg"
 )
 
 // NetworkInfo summarizes one nerdctl network's routing posture.
@@ -99,6 +99,58 @@ type Report struct {
 	// Proxy is proxyd's view of its service listeners; nil when proxyd has
 	// never written a status file on this node.
 	Proxy *ProxyListeners `json:"proxy,omitempty"`
+	// Resolvers is each managed container's effective resolver order;
+	// nil when it could not be read.
+	Resolvers *ResolverReport `json:"resolvers,omitempty"`
+}
+
+// ResolverReport says whether managed containers can resolve svc.local. A
+// container's first nameserver must be the node's svc.local resolver: Go and
+// glibc clients stop at the first definitive answer, and rootless nerdctl
+// lists rootlesskit's own resolver first unless the agent moves ours ahead.
+type ResolverReport struct {
+	Expected   string              `json:"expected,omitempty"` // the node's svc.local resolver; empty when none is configured
+	Port       uint32              `json:"port,omitempty"`
+	Problem    string              `json:"problem,omitempty"` // a node-level reason no container can resolve svc.local
+	Containers []ContainerResolver `json:"containers"`
+}
+
+// ContainerResolver is one container's resolver setup and whether it works.
+type ContainerResolver struct {
+	Container   string   `json:"container"`
+	Nameservers []string `json:"nameservers"`
+	Search      []string `json:"search,omitempty"`
+	OK          bool     `json:"ok"`
+	Problem     string   `json:"problem,omitempty"`
+}
+
+// AnalyzeResolvers checks each container's resolver order against the node's
+// svc.local resolver (expected, listening on port).
+func AnalyzeResolvers(expected string, port uint32, containers []nerdctl.ContainerResolver) *ResolverReport {
+	r := &ResolverReport{Expected: expected, Port: port, Containers: []ContainerResolver{}}
+	switch {
+	case expected == "":
+		r.Problem = "this node injects no DNS, so containers cannot resolve svc.local; start the orchestrator with --dns-addr (see docs/production.md)"
+	case port != 53:
+		r.Problem = fmt.Sprintf("the svc.local resolver listens on port %d, which a container's resolv.conf cannot express, so Go and glibc programs cannot use it; svc.local works only through the mesh gateway on port 53 (enable the mesh with the container backend)", port)
+	}
+	for _, c := range containers {
+		cr := ContainerResolver{Container: c.Container, Nameservers: c.Nameservers, Search: c.Search}
+		switch {
+		case r.Problem != "":
+			cr.Problem = "no usable svc.local resolver on this node"
+		case len(c.Nameservers) == 0 || c.Nameservers[0] != expected:
+			first := "none"
+			if len(c.Nameservers) > 0 {
+				first = c.Nameservers[0]
+			}
+			cr.Problem = fmt.Sprintf("first nameserver is %s, consulted before the svc.local resolver %s: Go and glibc programs get \"no such host\" for svc.local names. The node repairs this on its next poll; if it persists, recreate the container", first, expected)
+		default:
+			cr.OK = true
+		}
+		r.Containers = append(r.Containers, cr)
+	}
+	return r
 }
 
 // ProxyListeners is proxyd's listener status plus whether it is still fresh.

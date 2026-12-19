@@ -41,6 +41,10 @@ func (r *Report) String() string {
 		writeMesh(&b, m)
 	}
 
+	if rr := r.Resolvers; rr != nil {
+		writeResolvers(&b, rr)
+	}
+
 	if p := r.Proxy; p != nil {
 		writeProxy(&b, p, r.GeneratedAt)
 	}
@@ -100,6 +104,32 @@ func writeProxy(b *strings.Builder, p *ProxyListeners, now time.Time) {
 	}
 	if bad := p.NotReady(); len(bad) > 0 {
 		fmt.Fprintln(b, "  proxyd retries every 2s; if a port stays down, something else holds it: `ss -ltnp | grep <port>`")
+	}
+}
+
+// writeResolvers renders each managed container's resolver order.
+func writeResolvers(b *strings.Builder, r *ResolverReport) {
+	fmt.Fprintln(b, "\nCONTAINER RESOLVERS")
+	if r.Expected != "" {
+		fmt.Fprintf(b, "  svc.local resolver: %s port %d\n", r.Expected, r.Port)
+	}
+	if r.Problem != "" {
+		fmt.Fprintf(b, "  [FAIL] %s\n", r.Problem)
+	}
+	if len(r.Containers) == 0 {
+		fmt.Fprintln(b, "  (no running managed containers)")
+		return
+	}
+	for _, c := range r.Containers {
+		status := "OK"
+		if !c.OK {
+			status = "FAIL"
+		}
+		fmt.Fprintf(b, "  [%s] %-28s nameservers=%s search=%s\n", status, c.Container,
+			strings.Join(c.Nameservers, ","), strings.Join(c.Search, " "))
+		if c.Problem != "" && r.Problem == "" {
+			fmt.Fprintf(b, "        %s\n", c.Problem)
+		}
 	}
 }
 
