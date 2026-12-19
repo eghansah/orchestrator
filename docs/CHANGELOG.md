@@ -4,6 +4,12 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## Unreleased — Standalone client download
+
+- New: `ctl` is published on its own as `ctl-<version>-<os>-<arch>` for Linux and macOS (amd64 and arm64), and `scripts/get-ctl.sh` downloads it, checks it against `checksums.sha256` and installs it to `~/.local/bin`, with no root and no runtime. Server nodes still use `get.sh`. The macOS builds have not been run on a Mac. Windows is not packaged.
+
+---
+
 ## v0.4.2 — Mesh range that clears Tailscale and can be changed; upgrades restart services (2026-12-19)
 
 - Changed: a new cluster's mesh range is now `172.29.0.0/16`, not `100.64.0.0/10`, which clashed with Tailscale (containers on the mesh could not reach any Tailscale peer). Choose another with `--mesh-cidr` on the first node; the installer asks. Clusters created before stay on `100.64.0.0/10` until moved with `ctl mesh set-cidr`.

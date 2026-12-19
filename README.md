@@ -25,6 +25,13 @@ and nerdctl and OpenBao from their own projects, checks them, and installs for a
 dedicated user. The orchestrator itself does not run as root. It is early
 software: the `sudo` path has not been tested on a clean machine.
 
+To drive a cluster from a laptop, install only the client (Linux or macOS, no
+root, no runtime), then `ctl login --server HOST:PORT`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/eghansah/orchestrator/main/scripts/get-ctl.sh | bash
+```
+
 - [Setting up a public server](docs/server-setup.md): port 443, Tailscale, HAProxy
 - [Installer options and offline installs](docs/install.md)
 

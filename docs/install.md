@@ -20,8 +20,26 @@ other machines; leave them out to keep the ingress on `127.0.0.1`. Arguments go 
 again when upgrading. To read the script before running it, download it first.
 `ORCHESTRATOR_VERSION` picks a release.
 
-To publish a release for it, attach the `make release` tarballs and
-`checksums.sha256` to the GitHub release.
+To publish a release for it, attach the `make release` tarballs, the standalone
+`ctl-<version>-<os>-<arch>` files and `checksums.sha256` to the GitHub release.
+
+### Client only
+
+A laptop or workstation that drives a cluster needs `ctl` and nothing else: no
+runtime, no services, no root.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/eghansah/orchestrator/main/scripts/get-ctl.sh | bash
+ctl login --server HOST:PORT
+```
+
+[`get-ctl.sh`](../scripts/get-ctl.sh) downloads the single static `ctl` for Linux
+or macOS (amd64 or arm64), checks it against the release's `checksums.sha256`,
+and puts it in `~/.local/bin` (`INSTALL_DIR` changes that). Run it again to
+upgrade. `ORCHESTRATOR_VERSION` picks a release. Releases up to v0.4.2 have no
+standalone client; their `ctl` is inside the node tarball. Windows is not
+packaged, because `ctl` keeps its token in a file that must be readable by its
+owner only, which Windows does not enforce.
 
 ## What the installer asks
 
