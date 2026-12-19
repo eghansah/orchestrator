@@ -11,7 +11,7 @@ import SpaceBetween from "@cloudscape-design/components/space-between";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import Table from "./SortedTable";
 import KeyValuePairs from "@cloudscape-design/components/key-value-pairs";
-import { api, MeshCheck, MeshStatus, NetworkTroubleshootResponse } from "../api";
+import { api, MeshCheck, MeshStatus, NetworkTroubleshootResponse, ProxyListeners } from "../api";
 
 function CheckStatus({ check, unknownLabel }: { check?: MeshCheck; unknownLabel?: string }) {
   if (!check || (!check.ok && !check.error)) {
@@ -30,6 +30,44 @@ const trafficLabel: Record<MeshStatus["traffic"], [string, "success" | "info" | 
   "single-node": ["Single node — no peers expected", "stopped"],
   unknown: ["Unknown — router status unavailable or stale", "pending"],
 };
+
+function ProxySection({ proxy }: { proxy: ProxyListeners }) {
+  const listeners = proxy.listeners ?? [];
+  return (
+    <SpaceBetween size="s">
+      {proxy.error && <Alert type="error" header="Cannot read proxyd status">{proxy.error}</Alert>}
+      {proxy.stale && (
+        <Alert type="warning" header="proxyd is not reporting">
+          Last update {proxy.updated_at} (pid {proxy.pid}). It is probably not running; check
+          {" "}<code>systemctl status proxyd</code>.
+        </Alert>
+      )}
+      <Table
+        header={<Header variant="h3">Service listeners (proxyd)</Header>}
+        items={listeners}
+        getName={(l) => l.addr}
+        columnDefinitions={[
+          { id: "addr", header: "Address", cell: (l) => l.addr },
+          { id: "service", header: "Service", cell: (l) => l.service },
+          {
+            id: "state",
+            header: "State",
+            cell: (l) =>
+              l.ready ? (
+                <StatusIndicator type="success">Listening</StatusIndicator>
+              ) : (
+                <StatusIndicator type="error">
+                  {l.error || "Not listening"} ({l.attempts ?? 0} failed binds, retrying)
+                </StatusIndicator>
+              ),
+          },
+          { id: "backends", header: "Backends", cell: (l) => (l.backends ?? []).join(", ") || "—" },
+        ]}
+        empty={<Box textAlign="center">No service ports configured.</Box>}
+      />
+    </SpaceBetween>
+  );
+}
 
 function MeshSection({ mesh }: { mesh: MeshStatus }) {
   const [label, type] = trafficLabel[mesh.traffic] ?? trafficLabel.unknown;
@@ -197,6 +235,8 @@ export default function NetworkTroubleshoot() {
             />
 
             {report.mesh && <MeshSection mesh={report.mesh} />}
+
+            {report.proxy && <ProxySection proxy={report.proxy} />}
 
             {report.conn_tests && report.conn_tests.length > 0 && (
               <Table

@@ -41,6 +41,10 @@ func (r *Report) String() string {
 		writeMesh(&b, m)
 	}
 
+	if p := r.Proxy; p != nil {
+		writeProxy(&b, p, r.GeneratedAt)
+	}
+
 	if len(r.ConnTests) > 0 {
 		fmt.Fprintln(&b, "\nCONNECTIVITY TESTS")
 		for _, c := range r.ConnTests {
@@ -68,6 +72,35 @@ func (r *Report) String() string {
 	}
 
 	return b.String()
+}
+
+// writeProxy renders proxyd's service listeners. A service whose port is not
+// listening answers connections with errors even though its config looks right.
+func writeProxy(b *strings.Builder, p *ProxyListeners, now time.Time) {
+	fmt.Fprintln(b, "\nSERVICE LISTENERS (proxyd)")
+	if p.Error != "" {
+		fmt.Fprintf(b, "  cannot read proxyd status: %s\n", p.Error)
+		return
+	}
+	if p.Stale {
+		fmt.Fprintf(b, "  proxyd has not reported since %s (pid %d): it is probably not running; check `systemctl status proxyd`\n",
+			p.UpdatedAt.Format(time.RFC3339), p.PID)
+	}
+	if len(p.Listeners) == 0 {
+		fmt.Fprintln(b, "  (no service ports configured)")
+		return
+	}
+	for _, l := range p.Listeners {
+		if l.Ready {
+			fmt.Fprintf(b, "  [OK]   %-22s %-20s -> %s\n", l.Addr, l.Service, strings.Join(l.Backends, ","))
+			continue
+		}
+		fmt.Fprintf(b, "  [FAIL] %-22s %-20s not listening for %s (%d failed binds): %s\n",
+			l.Addr, l.Service, now.Sub(l.Since).Round(time.Second), l.Attempts, l.Error)
+	}
+	if bad := p.NotReady(); len(bad) > 0 {
+		fmt.Fprintln(b, "  proxyd retries every 2s; if a port stays down, something else holds it: `ss -ltnp | grep <port>`")
+	}
 }
 
 func writeMesh(b *strings.Builder, m *meshd.Status) {

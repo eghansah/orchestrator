@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/eghansah/orchestrator/internal/meshd"
+	"github.com/eghansah/orchestrator/internal/proxycfg"
 	"github.com/eghansah/orchestrator/internal/nerdctl"
 )
 
@@ -95,6 +96,29 @@ type Report struct {
 	Overlaps    []OverlapWarning `json:"overlaps"`
 	ConnTests   []ConnResult     `json:"conn_tests,omitempty"`
 	Mesh        *meshd.Status    `json:"mesh,omitempty"` // nil when the mesh is disabled on this node
+	// Proxy is proxyd's view of its service listeners; nil when proxyd has
+	// never written a status file on this node.
+	Proxy *ProxyListeners `json:"proxy,omitempty"`
+}
+
+// ProxyListeners is proxyd's listener status plus whether it is still fresh.
+type ProxyListeners struct {
+	proxycfg.ListenerStatus
+	Stale bool   `json:"stale"`           // proxyd has not refreshed the file recently: it is probably not running
+	Error string `json:"error,omitempty"` // the status file exists but could not be read
+}
+
+// ReadProxyListeners loads proxyd's status from dataDir, or returns nil if
+// proxyd has never written one.
+func ReadProxyListeners(dataDir string, now time.Time) *ProxyListeners {
+	st, err := proxycfg.ReadListenerStatus(proxycfg.StatusPathFor(dataDir))
+	if err != nil {
+		return &ProxyListeners{Error: err.Error()}
+	}
+	if st == nil {
+		return nil
+	}
+	return &ProxyListeners{ListenerStatus: *st, Stale: st.Stale(now)}
 }
 
 // Analyze enumerates every nerdctl network in the client's namespace and
