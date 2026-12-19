@@ -76,8 +76,15 @@ Run `ctl --server node1:7946 login` first so that `ctl` can verify the server.
 
 | Tool | Available |
 |---|---|
-| `cluster_status`, `list_apps`, `list_releases`, `wait_for_release`, `list_services`, `list_ingress`, `list_config`, `list_cron_jobs`, `wait_for_workload` | always |
-| `deploy_app`, `remove_app`, `detach_app`, `rollback_app`, `cancel_deploy`, `run_container`, `remove_workload` | with `ctl mcp --allow-writes` and the admin token |
+| `cluster_status`, `list_apps`, `list_releases`, `wait_for_release`, `list_services`, `list_ingress`, `list_config`, `list_cron_jobs`, `list_registries`, `wait_for_workload` | always |
+| `deploy_app`, `remove_app`, `detach_app`, `rollback_app`, `cancel_deploy`, `run_container`, `remove_workload`, `add_registry`, `update_registry`, `remove_registry` | with `ctl mcp --allow-writes` and the admin token |
+
+The registry tools never take a password as an argument, because anything in a
+tool call passes through the model and its transcript. `add_registry` and
+`update_registry` take `password_file`, the path of a file on the machine running
+`ctl mcp` that holds the token on its first line. Ask the person to create it, use
+a token that can only read images, and delete the file afterwards. `list_registries`
+shows where each password is kept but never the password.
 
 The write tools cannot mount host paths, set a container command or submit a
 compose stack. That limits the tools, not the token: an agent that can also run

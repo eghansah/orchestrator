@@ -25,9 +25,15 @@ All notable changes to the Orchestrator are documented here.
 - A `nerdctl login` made by hand on a node still works for registries the
   cluster has no login for.
 - Upgrade every node: an older node ignores the login and still needs its own
-  `nerdctl login`. `ctl export` leaves out a password kept in OpenBao. Not
-  covered yet: MCP tools for registries, and the build node pushing to a private
-  registry.
+  `nerdctl login`.
+- `ctl export` leaves out a password kept in OpenBao, and `ctl import` now lists
+  each registry that arrived without one, under "Still to do".
+- MCP: `list_registries` (read-only), and with `--allow-writes` `add_registry`,
+  `update_registry` and `remove_registry`. A password is never an argument; the
+  tools read it from a file on the machine running `ctl mcp`. New ControlService
+  calls `ListRegistries`, `CreateRegistry`, `UpdateRegistry` and
+  `DeleteRegistry`; a read-only token may call only the first.
+- Not covered yet: the build node pushing to a private registry.
 
 ---
 

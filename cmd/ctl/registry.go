@@ -233,3 +233,15 @@ func splitLeadingArg(args []string) (string, []string) {
 	}
 	return "", args
 }
+
+// passwordFromFile reads a password for an MCP tool. An empty path means none.
+func passwordFromFile(path string) (string, error) {
+	if path == "" {
+		return "", nil
+	}
+	pw, err := readPassword(false, path)
+	if err != nil {
+		return "", fmt.Errorf("read password_file: %w", err)
+	}
+	return pw, nil
+}

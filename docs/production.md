@@ -824,7 +824,8 @@ There is deliberately no `--password` flag: an argument shows in the process lis
 - **Use a read-only token.** For GitHub, a token with only `read:packages`.
 - **Export.** `ctl export` leaves out a password kept in OpenBao; add it again with `ctl registry update` after an import.
 - **Upgrades.** Upgrade every node. A node that has not been upgraded ignores the login and needs its own `nerdctl login`.
-- **Not covered yet.** MCP tools for registries, and the build node pushing to a private registry.
+- **Agents.** `list_registries`, `add_registry`, `update_registry` and `remove_registry` are MCP tools (see [agents.md](agents.md)); passwords come from a file, never an argument.
+- **Not covered yet.** The build node pushing to a private registry.
 
 ## Workload secrets
 

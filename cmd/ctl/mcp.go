@@ -59,6 +59,10 @@ type mcpArgs struct {
 	Number         uint32   `json:"number"`
 	Confirm        bool     `json:"confirm"`
 	KeepVolumes    bool     `json:"keep_volumes"`
+	Registry       string   `json:"registry"`
+	URL            string   `json:"url"`
+	Username       string   `json:"username"`
+	PasswordFile   string   `json:"password_file"`
 }
 
 func object(required []string, props map[string]any) map[string]any {
@@ -154,6 +158,9 @@ func mcpTools(allowWrites bool) []mcpTool {
 				return wl, nil
 			},
 		},
+		read("list_registries", "Registries the nodes pull private images from: name, address, username and where the password is kept. Never the password.", func(ctx context.Context, c gen.ControlServiceClient) (proto.Message, error) {
+			return c.ListRegistries(ctx, &gen.ListRegistriesRequest{})
+		}),
 	}
 	if !allowWrites {
 		return tools
@@ -245,6 +252,51 @@ func mcpTools(allowWrites bool) []mcpTool {
 					return nil, fmt.Errorf("rejected: %s", resp.Reason)
 				}
 				return resp, err
+			},
+		},
+		mcpTool{
+			Name: "add_registry", writes: true,
+			Description: "Add a registry login so every node can pull private images from it. The password is read from a file on the machine running ctl mcp, so it never passes through the conversation; ask the person to put the token in a file and give you its path. Use a token that can only read images.",
+			InputSchema: object([]string{"name", "url"}, map[string]any{
+				"name":          prop("string", "a name for the registry, e.g. ghcr"),
+				"url":           prop("string", "the registry address, e.g. https://ghcr.io"),
+				"username":      prop("string", "username; leave out for a registry that needs none"),
+				"password_file": prop("string", "path of a file holding the password or token on its first line; required with username"),
+			}),
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false},
+			call: func(ctx context.Context, c gen.ControlServiceClient, a mcpArgs) (proto.Message, error) {
+				pw, err := passwordFromFile(a.PasswordFile)
+				if err != nil {
+					return nil, err
+				}
+				return c.CreateRegistry(ctx, &gen.CreateRegistryRequest{Name: a.Name, Url: a.URL, Username: a.Username, Password: pw})
+			},
+		},
+		mcpTool{
+			Name: "update_registry", writes: true,
+			Description: "Change a registry's address, username or password. Fields left out keep their current value. The password comes from a file, as for add_registry.",
+			InputSchema: object([]string{"registry"}, map[string]any{
+				"registry":      prop("string", "name or ID of the registry"),
+				"url":           prop("string", "new address"),
+				"username":      prop("string", "new username"),
+				"password_file": prop("string", "path of a file holding the new password or token on its first line"),
+			}),
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false},
+			call: func(ctx context.Context, c gen.ControlServiceClient, a mcpArgs) (proto.Message, error) {
+				pw, err := passwordFromFile(a.PasswordFile)
+				if err != nil {
+					return nil, err
+				}
+				return c.UpdateRegistry(ctx, &gen.UpdateRegistryRequest{Registry: a.Registry, Url: a.URL, Username: a.Username, Password: pw})
+			},
+		},
+		mcpTool{
+			Name: "remove_registry", writes: true,
+			Description: "Remove a registry and its stored password. Workloads that already run keep running; new pulls from it will need another login.",
+			InputSchema: object([]string{"registry"}, map[string]any{"registry": prop("string", "name or ID of the registry")}),
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": true},
+			call: func(ctx context.Context, c gen.ControlServiceClient, a mcpArgs) (proto.Message, error) {
+				return c.DeleteRegistry(ctx, &gen.DeleteRegistryRequest{Registry: a.Registry})
 			},
 		},
 	)

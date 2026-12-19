@@ -21,3 +21,14 @@ func TestControlAuthInterceptorRejectsUnconfiguredToken(t *testing.T) {
 		t.Fatalf("status.Code(err) = %v, want Unauthenticated", status.Code(err))
 	}
 }
+
+func TestReadOnlyTokenMayListRegistriesButNotChangeThem(t *testing.T) {
+	if _, ok := readOnlyMethods["/orchestrator.ControlService/ListRegistries"]; !ok {
+		t.Error("ListRegistries must be allowed to a read-only token")
+	}
+	for _, m := range []string{"CreateRegistry", "UpdateRegistry", "DeleteRegistry"} {
+		if _, ok := readOnlyMethods["/orchestrator.ControlService/"+m]; ok {
+			t.Errorf("%s must need the admin token", m)
+		}
+	}
+}
