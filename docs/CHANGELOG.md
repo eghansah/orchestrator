@@ -4,7 +4,7 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
-## Unreleased — Removing a workload removes its anonymous volumes
+## v0.4.4 — Removing a workload removes its anonymous volumes; `--keep-volumes` (2026-12-19)
 
 - Fixed: `ctl rm` (and removing a stack) left behind the anonymous volumes of the removed containers, which build up for images that declare a `VOLUME` such as postgres and redis. They are now deleted with the workload, and the removal waits until nerdctl no longer lists them. **Data in an anonymous volume is deleted with the workload**; named volumes, and volumes a stack declares, are never removed. `ctl rm --keep-volumes` (also `keep_volumes` on the MCP `remove_workload` tool and `?keep_volumes=true` on the console API) keeps them instead; the choice is stored with the workload so a retried teardown honours it. A volume that will not go does not fail the removal; the node's log names it. The mesh network migration, which removes containers so they can be placed again, still keeps their volumes.
 
