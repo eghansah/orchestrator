@@ -68,6 +68,8 @@ const (
 	ControlService_GetBaoSealStatus_FullMethodName       = "/orchestrator.ControlService/GetBaoSealStatus"
 	ControlService_UnsealBao_FullMethodName              = "/orchestrator.ControlService/UnsealBao"
 	ControlService_RunNetworkTroubleshoot_FullMethodName = "/orchestrator.ControlService/RunNetworkTroubleshoot"
+	ControlService_InspectWorkload_FullMethodName        = "/orchestrator.ControlService/InspectWorkload"
+	ControlService_GetWorkloadLogs_FullMethodName        = "/orchestrator.ControlService/GetWorkloadLogs"
 )
 
 // ControlServiceClient is the client API for ControlService service.
@@ -184,6 +186,17 @@ type ControlServiceClient interface {
 	// Raft mutation — it always runs on whichever node receives it, never
 	// forwarded to or requiring the leader.
 	RunNetworkTroubleshoot(ctx context.Context, in *RunNetworkTroubleshootRequest, opts ...grpc.CallOption) (*RunNetworkTroubleshootResponse, error)
+	// InspectWorkload explains one workload's state without host access: the
+	// last placement error, why a stack's services keep restarting, each
+	// service's state and exit code, an app's release and health check. It
+	// never returns spec contents, environment values or secret values. Leader
+	// only, since the reasons are kept in the leader's memory. Read-only tokens
+	// may call it.
+	InspectWorkload(ctx context.Context, in *InspectWorkloadRequest, opts ...grpc.CallOption) (*InspectWorkloadResponse, error)
+	// GetWorkloadLogs returns recent container output of one workload, fetched
+	// from the node that runs it. Container output is whatever the application
+	// printed, so only the admin token may call it. Leader only.
+	GetWorkloadLogs(ctx context.Context, in *GetWorkloadLogsRequest, opts ...grpc.CallOption) (*GetWorkloadLogsResponse, error)
 }
 
 type controlServiceClient struct {
@@ -684,6 +697,26 @@ func (c *controlServiceClient) RunNetworkTroubleshoot(ctx context.Context, in *R
 	return out, nil
 }
 
+func (c *controlServiceClient) InspectWorkload(ctx context.Context, in *InspectWorkloadRequest, opts ...grpc.CallOption) (*InspectWorkloadResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(InspectWorkloadResponse)
+	err := c.cc.Invoke(ctx, ControlService_InspectWorkload_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) GetWorkloadLogs(ctx context.Context, in *GetWorkloadLogsRequest, opts ...grpc.CallOption) (*GetWorkloadLogsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetWorkloadLogsResponse)
+	err := c.cc.Invoke(ctx, ControlService_GetWorkloadLogs_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ControlServiceServer is the server API for ControlService service.
 // All implementations must embed UnimplementedControlServiceServer
 // for forward compatibility.
@@ -798,6 +831,17 @@ type ControlServiceServer interface {
 	// Raft mutation — it always runs on whichever node receives it, never
 	// forwarded to or requiring the leader.
 	RunNetworkTroubleshoot(context.Context, *RunNetworkTroubleshootRequest) (*RunNetworkTroubleshootResponse, error)
+	// InspectWorkload explains one workload's state without host access: the
+	// last placement error, why a stack's services keep restarting, each
+	// service's state and exit code, an app's release and health check. It
+	// never returns spec contents, environment values or secret values. Leader
+	// only, since the reasons are kept in the leader's memory. Read-only tokens
+	// may call it.
+	InspectWorkload(context.Context, *InspectWorkloadRequest) (*InspectWorkloadResponse, error)
+	// GetWorkloadLogs returns recent container output of one workload, fetched
+	// from the node that runs it. Container output is whatever the application
+	// printed, so only the admin token may call it. Leader only.
+	GetWorkloadLogs(context.Context, *GetWorkloadLogsRequest) (*GetWorkloadLogsResponse, error)
 	mustEmbedUnimplementedControlServiceServer()
 }
 
@@ -954,6 +998,12 @@ func (UnimplementedControlServiceServer) UnsealBao(context.Context, *UnsealBaoRe
 }
 func (UnimplementedControlServiceServer) RunNetworkTroubleshoot(context.Context, *RunNetworkTroubleshootRequest) (*RunNetworkTroubleshootResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RunNetworkTroubleshoot not implemented")
+}
+func (UnimplementedControlServiceServer) InspectWorkload(context.Context, *InspectWorkloadRequest) (*InspectWorkloadResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method InspectWorkload not implemented")
+}
+func (UnimplementedControlServiceServer) GetWorkloadLogs(context.Context, *GetWorkloadLogsRequest) (*GetWorkloadLogsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetWorkloadLogs not implemented")
 }
 func (UnimplementedControlServiceServer) mustEmbedUnimplementedControlServiceServer() {}
 func (UnimplementedControlServiceServer) testEmbeddedByValue()                        {}
@@ -1858,6 +1908,42 @@ func _ControlService_RunNetworkTroubleshoot_Handler(srv interface{}, ctx context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ControlService_InspectWorkload_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(InspectWorkloadRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).InspectWorkload(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_InspectWorkload_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).InspectWorkload(ctx, req.(*InspectWorkloadRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_GetWorkloadLogs_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetWorkloadLogsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).GetWorkloadLogs(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_GetWorkloadLogs_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).GetWorkloadLogs(ctx, req.(*GetWorkloadLogsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ControlService_ServiceDesc is the grpc.ServiceDesc for ControlService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -2060,6 +2146,14 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RunNetworkTroubleshoot",
 			Handler:    _ControlService_RunNetworkTroubleshoot_Handler,
+		},
+		{
+			MethodName: "InspectWorkload",
+			Handler:    _ControlService_InspectWorkload_Handler,
+		},
+		{
+			MethodName: "GetWorkloadLogs",
+			Handler:    _ControlService_GetWorkloadLogs_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -47,6 +47,29 @@ service NodeService {
   // ForwardTCP tunnels raw TCP bytes to a locally-bound container port.
   // The first client message must set allocated_port; subsequent messages carry data.
   rpc ForwardTCP(stream ForwardTCPRequest) returns (stream ForwardTCPChunk);
+
+  // GetContainerLogs returns recent output of the containers this node runs
+  // for one workload. The node picks the containers itself, by the workload ID
+  // label, so a caller cannot read an arbitrary container.
+  rpc GetContainerLogs(GetContainerLogsRequest) returns (GetContainerLogsResponse);
+}
+
+message GetContainerLogsRequest {
+  string workload_id = 1;
+  string service = 2; // limit to one compose service; empty = all
+  uint32 tail = 3;    // lines per container
+}
+
+message GetContainerLogsResponse {
+  repeated NodeContainerLogs containers = 1;
+}
+
+message NodeContainerLogs {
+  string service = 1;
+  string container = 2;
+  string logs = 3;
+  bool   truncated = 4;
+  string error = 5;
 }
 
 message HttpHeader {

@@ -32,3 +32,14 @@ func TestReadOnlyTokenMayListRegistriesButNotChangeThem(t *testing.T) {
 		}
 	}
 }
+
+// Container output is whatever the application printed, so reading it needs the
+// admin token; an inspection holds only fields the orchestrator assembles.
+func TestReadOnlyTokenMayInspectButNotReadLogs(t *testing.T) {
+	if _, ok := readOnlyMethods["/orchestrator.ControlService/InspectWorkload"]; !ok {
+		t.Error("InspectWorkload must be allowed to a read-only token")
+	}
+	if _, ok := readOnlyMethods["/orchestrator.ControlService/GetWorkloadLogs"]; ok {
+		t.Error("GetWorkloadLogs must need the admin token")
+	}
+}

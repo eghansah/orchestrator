@@ -31,6 +31,10 @@ type fakeNode struct {
 	onPlace    func() // runs during a placement, like a slow image pull
 	reject     string // if set, placements are refused with this reason
 
+	logsReqs []*gen.GetContainerLogsRequest // every GetContainerLogs request, in order
+	logs     []*gen.NodeContainerLogs       // what GetContainerLogs answers
+	logsErr  error                          // if set, GetContainerLogs fails with it
+
 	cron     map[string]*gen.GetCronFiringResponse // GetCronFiring answers; absent = unknown
 	executed []string                              // ExecuteCronFiring firing IDs
 }

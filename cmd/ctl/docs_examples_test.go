@@ -20,6 +20,7 @@ type docCommand struct {
 var docCommands = []docCommand{
 	{"ctl ingress create", "ingress.go", "ingressCreateCmd", []string{"fqdn", "port"}},
 	{"ctl service create", "service.go", "serviceCreateCmd", []string{"name", "fqdn", "port"}},
+	{"ctl logs", "logs.go", "logsCmd", nil},
 }
 
 var (

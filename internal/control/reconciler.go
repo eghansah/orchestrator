@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"reflect"
 	"sort"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -76,6 +77,7 @@ func (r *Reconciler) reconcile(ctx context.Context) {
 	r.ctrl.MigrateHeadlessTargets()
 	state := r.ctrl.peer.State()
 	actual := r.actual.AllStates()
+	r.ctrl.pruneNotes(func(id string) bool { _, ok := state.Workloads[id]; return ok })
 
 	for _, wl := range state.Workloads {
 		// Another workload in this cycle may have removed this replica while
@@ -389,7 +391,7 @@ func (r *Reconciler) tryPlace(ctx context.Context, wl types.Workload, excluded m
 
 	placed.SpecHash = types.SpecHash(committed)
 	if err := r.ctrl.placeOnNode(ctx, addr, certDER, placed); err != nil {
-		r.ctrl.setPlaceError(wl.ID, err.Error()) // nerdctl's own words
+		r.ctrl.setPlaceError(wl.ID, redactSecrets(err.Error(), secretValues(committed, placed))) // nerdctl's own words
 		slog.Warn("reconciler: place failed", "workload", wl.ID, "node", nodeID, "err", err)
 		committed.Phase = types.PhaseFailed
 		_, _ = r.ctrl.peer.UpdateWorkload(committed)
@@ -636,6 +638,7 @@ func (r *Reconciler) checkRunning(ctx context.Context, wl types.Workload, state 
 		case c.State == types.StateExited && wl.Container.RestartPolicy.RestartsAfter(c.ExitCode):
 			slog.Info("reconciler: container exited; restarting in place per restart policy",
 				"workload", wl.ID, "node", wl.NodeID, "exit_code", c.ExitCode, "policy", wl.Container.RestartPolicy.Effective())
+			r.ctrl.noteRetry(wl.ID, fmt.Sprintf("the container exited with code %d; restarting it (restart policy %s)", c.ExitCode, wl.Container.RestartPolicy.Effective()))
 			r.tryPlace(ctx, wl, siblingNodes(state, wl))
 		case c.State == types.StateExited:
 			slog.Info("reconciler: container exited; stopping workload per restart policy",
@@ -644,7 +647,10 @@ func (r *Reconciler) checkRunning(ctx context.Context, wl types.Workload, state 
 			_, _ = r.ctrl.peer.UpdateWorkload(wl)
 		case c.State == "created":
 			// Created but never started (e.g. the agent died mid-run).
+			r.ctrl.noteRetry(wl.ID, "the container was created but never started")
 			r.tryPlace(ctx, wl, siblingNodes(state, wl))
+		case c.State == types.StateRunning:
+			r.ctrl.clearRetry(wl.ID)
 		}
 	case types.KindStack:
 		var st *types.ActualStack
@@ -663,7 +669,10 @@ func (r *Reconciler) checkRunning(ctx context.Context, wl types.Workload, state 
 			// restarts exited ones in place.
 			slog.Warn("reconciler: stack services not running; re-placing in place",
 				"workload", wl.ID, "node", wl.NodeID, "services", unhealthy)
+			r.ctrl.noteRetry(wl.ID, "services not running: "+describeServices(unhealthy, *st))
 			r.tryPlace(ctx, wl, siblingNodes(state, wl))
+		} else {
+			r.ctrl.clearRetry(wl.ID)
 		}
 	}
 }
@@ -711,6 +720,29 @@ func (r *Reconciler) checkStopped(wl types.Workload, actual map[string]types.Act
 // since a plain `compose up` never starts them. It returns nil when the
 // report carries no state (a node predating ActualContainer.State) or the
 // compose file cannot be parsed, so nothing is concluded from missing data.
+// describeServices says what the reported containers of the named services are
+// doing, e.g. "api (exited 1), db (missing)".
+func describeServices(names []string, st types.ActualStack) string {
+	var parts []string
+	for _, name := range names {
+		desc := "missing"
+		for _, c := range st.Services {
+			if c.ComposeService != name {
+				continue
+			}
+			desc = c.State
+			if c.State == types.StateExited {
+				desc = fmt.Sprintf("exited %d", c.ExitCode)
+			} else if desc == "" {
+				desc = "state unknown"
+			}
+			break
+		}
+		parts = append(parts, fmt.Sprintf("%s (%s)", name, desc))
+	}
+	return strings.Join(parts, ", ")
+}
+
 func unhealthyServices(wl types.Workload, st types.ActualStack) []string {
 	if wl.Stack == nil {
 		return nil

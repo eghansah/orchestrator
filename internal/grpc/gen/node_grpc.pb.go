@@ -28,6 +28,7 @@ const (
 	NodeService_GetCronFiring_FullMethodName     = "/orchestrator.NodeService/GetCronFiring"
 	NodeService_ForwardHTTP_FullMethodName       = "/orchestrator.NodeService/ForwardHTTP"
 	NodeService_ForwardTCP_FullMethodName        = "/orchestrator.NodeService/ForwardTCP"
+	NodeService_GetContainerLogs_FullMethodName  = "/orchestrator.NodeService/GetContainerLogs"
 )
 
 // NodeServiceClient is the client API for NodeService service.
@@ -67,6 +68,10 @@ type NodeServiceClient interface {
 	// ForwardTCP tunnels raw TCP bytes to a locally-bound container port.
 	// The first client message must set allocated_port; subsequent messages carry data.
 	ForwardTCP(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ForwardTCPRequest, ForwardTCPChunk], error)
+	// GetContainerLogs returns recent output of the containers this node runs
+	// for one workload. The node picks the containers itself, by the workload ID
+	// label, so a caller cannot read an arbitrary container.
+	GetContainerLogs(ctx context.Context, in *GetContainerLogsRequest, opts ...grpc.CallOption) (*GetContainerLogsResponse, error)
 }
 
 type nodeServiceClient struct {
@@ -170,6 +175,16 @@ func (c *nodeServiceClient) ForwardTCP(ctx context.Context, opts ...grpc.CallOpt
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type NodeService_ForwardTCPClient = grpc.BidiStreamingClient[ForwardTCPRequest, ForwardTCPChunk]
 
+func (c *nodeServiceClient) GetContainerLogs(ctx context.Context, in *GetContainerLogsRequest, opts ...grpc.CallOption) (*GetContainerLogsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetContainerLogsResponse)
+	err := c.cc.Invoke(ctx, NodeService_GetContainerLogs_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // NodeServiceServer is the server API for NodeService service.
 // All implementations must embed UnimplementedNodeServiceServer
 // for forward compatibility.
@@ -207,6 +222,10 @@ type NodeServiceServer interface {
 	// ForwardTCP tunnels raw TCP bytes to a locally-bound container port.
 	// The first client message must set allocated_port; subsequent messages carry data.
 	ForwardTCP(grpc.BidiStreamingServer[ForwardTCPRequest, ForwardTCPChunk]) error
+	// GetContainerLogs returns recent output of the containers this node runs
+	// for one workload. The node picks the containers itself, by the workload ID
+	// label, so a caller cannot read an arbitrary container.
+	GetContainerLogs(context.Context, *GetContainerLogsRequest) (*GetContainerLogsResponse, error)
 	mustEmbedUnimplementedNodeServiceServer()
 }
 
@@ -243,6 +262,9 @@ func (UnimplementedNodeServiceServer) ForwardHTTP(context.Context, *ForwardHTTPR
 }
 func (UnimplementedNodeServiceServer) ForwardTCP(grpc.BidiStreamingServer[ForwardTCPRequest, ForwardTCPChunk]) error {
 	return status.Error(codes.Unimplemented, "method ForwardTCP not implemented")
+}
+func (UnimplementedNodeServiceServer) GetContainerLogs(context.Context, *GetContainerLogsRequest) (*GetContainerLogsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetContainerLogs not implemented")
 }
 func (UnimplementedNodeServiceServer) mustEmbedUnimplementedNodeServiceServer() {}
 func (UnimplementedNodeServiceServer) testEmbeddedByValue()                     {}
@@ -416,6 +438,24 @@ func _NodeService_ForwardTCP_Handler(srv interface{}, stream grpc.ServerStream) 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type NodeService_ForwardTCPServer = grpc.BidiStreamingServer[ForwardTCPRequest, ForwardTCPChunk]
 
+func _NodeService_GetContainerLogs_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetContainerLogsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeServiceServer).GetContainerLogs(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeService_GetContainerLogs_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeServiceServer).GetContainerLogs(ctx, req.(*GetContainerLogsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // NodeService_ServiceDesc is the grpc.ServiceDesc for NodeService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -454,6 +494,10 @@ var NodeService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ForwardHTTP",
 			Handler:    _NodeService_ForwardHTTP_Handler,
+		},
+		{
+			MethodName: "GetContainerLogs",
+			Handler:    _NodeService_GetContainerLogs_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{
