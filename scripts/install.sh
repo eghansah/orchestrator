@@ -820,6 +820,9 @@ fi
 
 # ── Phase 3: install orchestrator binaries ──────────────────────────────────
 
+# Noted before it is created: see check_orchestrator_in_step.
+DATA_DIR_EXISTED=true
+[ -d "$DATA_DIR" ] || DATA_DIR_EXISTED=false
 run mkdir -p "$HOME/.local/bin" "$DATA_DIR"
 $DRY_RUN || save_ldap
 if [ -n "${LOKI_PASSWORD:-}" ] && ! $DRY_RUN; then
@@ -987,6 +990,19 @@ restart_changed_services() {
 	run systemctl --user restart "${list[@]}"
 }
 
+# check_orchestrator_in_step ACTIVE_BEFORE ORCH_CHANGED DATA_DIR_EXISTED: stops
+# when the orchestrator is running but its data directory did not exist. With
+# its unit unchanged, nothing here would restart it, so it would go on running
+# on state that was deleted under it, while the installer set up everything
+# else around a data directory the process never uses.
+check_orchestrator_in_step() {
+	case "$1" in *" orchestrator "*) ;; *) return 0 ;; esac
+	[ "$2" != true ] || return 0 # a changed unit restarts it further down
+	[ "$3" != true ] || return 0
+	local msg="the orchestrator is running, but its data directory $DATA_DIR did not exist. It was probably removed while the orchestrator ran, so the running process still holds the old cluster state, which is gone from disk. Stop the services, then run the installer again to start afresh: systemctl --user stop proxyd orchestrator"
+	if $DRY_RUN; then warn "$msg"; else fail "$msg"; fi
+}
+
 install_unit_if_changed() {
 	local name="$1" content="$2" path="$HOME/.config/systemd/user/$1"
 	mkdir -p "$(dirname "$path")"
@@ -1008,6 +1024,7 @@ if install_unit_if_changed orchestrator.service "$(render_orchestrator_unit)"; t
 if install_unit_if_changed proxyd.service "$(render_proxyd_unit)"; then CHANGED=true; PROXYD_CHANGED=true; fi
 
 ACTIVE_BEFORE="$(active_services)"
+check_orchestrator_in_step "$ACTIVE_BEFORE" "$ORCH_CHANGED" "$DATA_DIR_EXISTED"
 if $CHANGED || ! systemctl --user is-enabled orchestrator.service >/dev/null 2>&1; then
 	run systemctl --user daemon-reload
 fi

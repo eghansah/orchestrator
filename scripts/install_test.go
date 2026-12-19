@@ -258,3 +258,41 @@ echo "cidr=[$MESH_CIDR]"
 		}
 	}
 }
+
+// An orchestrator that is running while its data directory did not exist was
+// deleted under: with an unchanged unit the installer would never restart it.
+func TestInstallerRefusesAnOrchestratorRunningOnDeletedData(t *testing.T) {
+	script, err := os.ReadFile("install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := regexp.MustCompile(`(?ms)^check_orchestrator_in_step\(\) \{.*?^\}$`).Find(script)
+	if f == nil {
+		t.Fatal("install.sh has no check_orchestrator_in_step")
+	}
+	run := func(dry, call string) (string, error) {
+		prog := "set -euo pipefail\nDATA_DIR=/x/orch\nDRY_RUN=" + dry + "\n" +
+			"warn() { echo \"WARN: $*\"; }\nfail() { echo \"FAIL: $*\"; exit 1; }\n" + string(f) + "\n" + call + "\necho done\n"
+		out, err := exec.Command("bash", "-c", prog).CombinedOutput()
+		return string(out), err
+	}
+	// active, unit unchanged, data dir was missing: refuse.
+	out, err := run("false", `check_orchestrator_in_step " orchestrator proxyd " false false`)
+	if err == nil || !strings.Contains(out, "data directory /x/orch did not exist") || !strings.Contains(out, "systemctl --user stop proxyd orchestrator") {
+		t.Errorf("stale orchestrator accepted: %v %s", err, out)
+	}
+	// A dry run only warns.
+	if out, err := run("true", `check_orchestrator_in_step " orchestrator " false false`); err != nil || !strings.Contains(out, "WARN:") || !strings.Contains(out, "done") {
+		t.Errorf("dry run: %v %s", err, out)
+	}
+	for name, call := range map[string]string{
+		"a changed unit restarts it anyway": `check_orchestrator_in_step " orchestrator " true false`,
+		"the data dir existed":              `check_orchestrator_in_step " orchestrator " false true`,
+		"it is not running":                 `check_orchestrator_in_step " " false false`,
+		"only proxyd is running":            `check_orchestrator_in_step " proxyd " false false`,
+	} {
+		if out, err := run("false", call); err != nil || !strings.Contains(out, "done") {
+			t.Errorf("%s: refused: %v %s", name, err, out)
+		}
+	}
+}

@@ -47,6 +47,19 @@ Whichever auth method you use, the identity must be able to:
 
 "Save & test" on the connection form checks exactly these capabilities before the config is persisted, so a missing policy grant fails immediately here rather than silently later when a secret is created or placed.
 
+## Starting over on a node
+
+Stop the services before deleting the data directory:
+
+```bash
+systemctl --user stop proxyd orchestrator openbao
+```
+
+Deleting it while they run leaves them holding files that are gone, and the
+installer then stops with a message saying so. A fresh OpenBao has new unseal
+keys and a new root token, so the old ones no longer work. Containers from the
+old cluster stay in nerdctl until you remove them.
+
 ## TLS and the CA certificate
 
 When OpenBao serves HTTPS with a certificate from a private CA (the installer creates one), clients do not trust it by default. The CA certificate is how a client verifies that the server answering at your OpenBao address really is your OpenBao, and not something posing as it to capture credentials or hand out false secrets.

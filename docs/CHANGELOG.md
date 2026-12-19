@@ -4,6 +4,27 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## Unreleased — The installer notices services running on deleted data
+
+- Fixed: deleting the data directory while the services ran and then re-running
+  the installer made it generate a new OpenBao CA and certificate that the
+  running OpenBao never loaded, so the install failed 30 seconds later with
+  `OpenBao did not come up` and many `tls: bad certificate` lines in the log.
+  The installer now stops straight away, before creating anything, when OpenBao
+  is running but its data directory or TLS files are missing, and says to stop it
+  with `systemctl --user stop openbao` and run the installer again.
+- The same check for the orchestrator: if it is running, its unit is unchanged
+  and its data directory did not exist, the installer stops and says to run
+  `systemctl --user stop proxyd orchestrator` first. Under `--dry-run` it only
+  warns.
+- A re-run on a node that is already connected to OpenBao now warns when it had
+  to make a new OpenBao CA, because the orchestrator still trusts the old one
+  until the new `tls/ca.crt` is added as a trusted CA for OpenBao.
+- To start over on a node, stop the services first, then delete the data
+  directory. Deleting it while they run leaves them holding files that are gone.
+
+---
+
 ## v0.4.5 — Registry logins are shared with the nodes that need them (2026-12-19)
 
 - Added: images from a private registry (such as `ghcr.io`) now pull on every

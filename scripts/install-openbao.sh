@@ -52,6 +52,32 @@ TLS_DIR="$BAO_DIR/tls"
 CONNECTED="$BAO_DIR/.connected"
 WORKLOADS_ENABLED="$BAO_DIR/.workload-secrets"
 umask 077
+
+# openbao_running: succeeds while the OpenBao service is active.
+openbao_running() { systemctl --user is-active --quiet openbao.service 2>/dev/null; }
+
+# check_openbao_in_step DATA_EXISTED TLS_EXISTED: stops the install when a
+# running OpenBao no longer matches the files on disk. That happens when the
+# data directory is deleted while OpenBao runs: the process keeps its old data
+# and certificate in memory, enable --now leaves it alone, and a new CA made
+# now would never be loaded, so the health check fails 30 seconds later with
+# "bad certificate". Say so now instead.
+check_openbao_in_step() {
+	openbao_running || return 0
+	if [ "$1" != true ]; then
+		fail "OpenBao is running, but its data directory $BAO_DIR/data does not exist. It was probably removed while OpenBao was running, so the running process still holds the old data, which is gone from disk, and a certificate this install would not load. Stop it, then run the installer again (it will set up OpenBao afresh, with new unseal keys): systemctl --user stop openbao"
+	fi
+	if [ "$2" != true ]; then
+		fail "OpenBao is running, but its TLS files in $TLS_DIR are missing. Installing now would make a new CA that the running OpenBao would never load, and the orchestrator would stop trusting it. Restore the folder from a backup, or stop OpenBao (systemctl --user stop openbao) and run the installer again, then register the new CA in the web console as a trusted CA for OpenBao."
+	fi
+}
+
+DATA_EXISTED=true
+[ -d "$BAO_DIR/data" ] || DATA_EXISTED=false
+TLS_EXISTED=true
+{ [ -s "$TLS_DIR/ca.crt" ] && [ -s "$TLS_DIR/server.crt" ]; } || TLS_EXISTED=false
+check_openbao_in_step "$DATA_EXISTED" "$TLS_EXISTED"
+
 mkdir -p "$BAO_DIR/data" "$TLS_DIR" "$HOME/.local/bin" "$HOME/.config/systemd/user"
 
 TMP="$(mktemp -d)"
@@ -60,7 +86,9 @@ tar -xzf "$BUNDLE" -C "$TMP" bao
 install -m755 "$TMP/bao" "$BAO"
 
 # ── TLS: a private CA plus a server certificate for $ADDR ────────────────────
+NEW_CA=false
 if [ ! -s "$TLS_DIR/ca.crt" ]; then
+	NEW_CA=true
 	openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj "/CN=orchestrator OpenBao CA" \
 		-addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
 		-keyout "$TLS_DIR/ca.key" -out "$TLS_DIR/ca.crt" 2>/dev/null
@@ -132,6 +160,10 @@ enable_workload_secrets() {
 
 if [ -f "$CONNECTED" ]; then
 	log "already initialised and connected"
+	if $NEW_CA; then
+		log "WARNING: a new OpenBao CA was made, and the orchestrator still trusts the old one."
+		log "  Add $TLS_DIR/ca.crt as a trusted CA for OpenBao in the web console, or the orchestrator cannot reach OpenBao."
+	fi
 	if [ "$(status_code)" != 0 ]; then
 		log "OpenBao is SEALED: unseal with 'ctl bao unseal' (3 times) or the web console"
 	elif [ ! -f "$WORKLOADS_ENABLED" ] && [ -n "${BAO_TOKEN:-}" ]; then
