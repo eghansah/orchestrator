@@ -4,6 +4,13 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## Unreleased — Upgrades restart the services they replace
+
+- Fixed: re-running `install.sh` replaced the binaries but never restarted a running `orchestrator` or `proxyd`, so a node kept running the old version (and the old embedded `ingressd` image) until someone restarted it by hand. The installer now restarts them when their binary or unit file changed, and only if they were already running. A new `--no-restart` flag installs without restarting and prints the command to run later. On a cluster, upgrade non-leaders first and the leader last.
+- The docs claimed re-runs "restart only services whose configuration changed". That was not true; it now is.
+
+---
+
 ## v0.4.1 — Mesh network on newer nerdctl; installer asks where the console listens (2026-12-18)
 
 - Fixed: on nerdctl 2.x the mesh network `mesh0` was never created. A missing network was reported as `no network found matching: mesh0`, which was not recognised as "missing", so `meshrouterd` failed every 5 seconds with `mesh network is not ready` and `ingressd` started without the mesh. It is now created as intended.

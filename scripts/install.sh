@@ -67,6 +67,7 @@ JOIN=""
 JOIN_TOKEN=""
 NERDCTL_OVERRIDE=""
 DRY_RUN=false
+NO_RESTART=false
 SKIP_RUNTIME_SETUP=false
 SKIP_OPENBAO=false
 OPENBAO_ADDR=""
@@ -133,6 +134,8 @@ Cluster topology (passed through to the orchestrator systemd unit):
   --loki-tenant ID         Loki tenant ID
 
 Installer behavior:
+  --no-restart             Do not restart running services after installing a new
+                           version (they keep running the old one until restarted)
   --dry-run                Print what would happen without doing it
   --non-interactive        Never ask questions (the default without a terminal).
                            In a terminal, settings not given as options are asked
@@ -170,6 +173,7 @@ while [ $# -gt 0 ]; do
 	--admin-token) ADMIN_TOKEN="$2"; shift 2 ;;
 	--namespace) NAMESPACE="$2"; shift 2 ;;
 	--nerdctl) NERDCTL_OVERRIDE="$2"; shift 2 ;;
+	--no-restart) NO_RESTART=true; shift ;;
 	--dry-run) DRY_RUN=true; shift ;;
 	--non-interactive) NON_INTERACTIVE=true; shift ;;
 	--skip-runtime-setup) SKIP_RUNTIME_SETUP=true; shift ;;
@@ -783,8 +787,17 @@ if [ -n "${LOKI_PASSWORD:-}" ] && ! $DRY_RUN; then
 	(umask 077 && printf '%s\n' "$LOKI_PASSWORD" >"$LOKI_PASSWORD_FILE")
 	chmod 600 "$LOKI_PASSWORD_FILE"
 fi
+# A running service keeps the code it started with, so note which binaries
+# differ from the ones installed: those services are restarted further down.
+ORCH_CHANGED=false
+PROXYD_CHANGED=false
+file_sum() { sha256sum "$1" 2>/dev/null | awk '{print $1}'; }
 for bin in orchestrator ctl proxyd; do
 	[ -f "$SCRIPT_DIR/$bin" ] || fail "$bin binary not found next to install.sh"
+	if [ "$(file_sum "$SCRIPT_DIR/$bin")" != "$(file_sum "$HOME/.local/bin/$bin")" ]; then
+		[ "$bin" != orchestrator ] || ORCH_CHANGED=true
+		[ "$bin" != proxyd ] || PROXYD_CHANGED=true
+	fi
 	run install -m755 "$SCRIPT_DIR/$bin" "$HOME/.local/bin/$bin"
 done
 log "installed orchestrator, ctl, proxyd to ~/.local/bin"
@@ -892,6 +905,48 @@ WantedBy=default.target
 EOF
 }
 
+# services_to_restart ORCH_CHANGED PROXYD_CHANGED prints the services that must
+# be restarted for a new binary or unit to take effect. proxyd requires
+# orchestrator, so a new orchestrator restarts both.
+services_to_restart() {
+	if [ "$1" = true ]; then
+		echo "orchestrator proxyd"
+	elif [ "$2" = true ]; then
+		echo "proxyd"
+	fi
+}
+
+# active_services prints " name name " for the services running right now.
+active_services() {
+	local svc out=" "
+	for svc in orchestrator proxyd; do
+		if systemctl --user is-active --quiet "$svc.service" 2>/dev/null; then
+			out="$out$svc "
+		fi
+	done
+	echo "$out"
+}
+
+# restart_changed_services ACTIVE_BEFORE ORCH_CHANGED PROXYD_CHANGED restarts
+# the services that were already running and whose binary or unit changed.
+# A service that was not running is started by enable --now instead. With
+# --no-restart it only says what to run.
+restart_changed_services() {
+	local active="$1" svc list=()
+	for svc in $(services_to_restart "$2" "$3"); do
+		case "$active" in
+		*" $svc "*) list+=("$svc.service") ;;
+		esac
+	done
+	[ "${#list[@]}" -gt 0 ] || return 0
+	if $NO_RESTART; then
+		warn "${list[*]} keep running the old version until restarted: systemctl --user restart ${list[*]}"
+		return 0
+	fi
+	log "restarting ${list[*]} to run the new version"
+	run systemctl --user restart "${list[@]}"
+}
+
 install_unit_if_changed() {
 	local name="$1" content="$2" path="$HOME/.config/systemd/user/$1"
 	mkdir -p "$(dirname "$path")"
@@ -909,14 +964,17 @@ install_unit_if_changed() {
 }
 
 CHANGED=false
-if install_unit_if_changed orchestrator.service "$(render_orchestrator_unit)"; then CHANGED=true; fi
-if install_unit_if_changed proxyd.service "$(render_proxyd_unit)"; then CHANGED=true; fi
+if install_unit_if_changed orchestrator.service "$(render_orchestrator_unit)"; then CHANGED=true; ORCH_CHANGED=true; fi
+if install_unit_if_changed proxyd.service "$(render_proxyd_unit)"; then CHANGED=true; PROXYD_CHANGED=true; fi
 
+ACTIVE_BEFORE="$(active_services)"
 if $CHANGED || ! systemctl --user is-enabled orchestrator.service >/dev/null 2>&1; then
 	run systemctl --user daemon-reload
 fi
+# enable --now starts a stopped service but leaves a running one alone.
 run systemctl --user enable --now orchestrator.service
 run systemctl --user enable --now proxyd.service
+restart_changed_services "$ACTIVE_BEFORE" "$ORCH_CHANGED" "$PROXYD_CHANGED"
 
 # ── OpenBao (bootstrap node only, when bundled) ─────────────────────────────
 
