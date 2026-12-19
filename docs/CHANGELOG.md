@@ -4,6 +4,12 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## Unreleased — Removing a workload removes its anonymous volumes
+
+- Fixed: `ctl rm` (and removing a stack) left behind the anonymous volumes of the removed containers, which build up for images that declare a `VOLUME` such as postgres and redis. They are now deleted with the workload, and the removal waits until nerdctl no longer lists them. **Data in an anonymous volume is deleted with the workload**; named volumes, and volumes a stack declares, are never removed. A volume that will not go does not fail the removal; the node's log names it. The mesh network migration, which removes containers so they can be placed again, still keeps their volumes.
+
+---
+
 ## v0.4.3 — Standalone client download (2026-12-19)
 
 - New: `ctl` is published on its own as `ctl-<version>-<os>-<arch>` for Linux and macOS (amd64 and arm64), and `scripts/get-ctl.sh` downloads it, checks it against `checksums.sha256` and installs it to `~/.local/bin`, with no root and no runtime. Server nodes still use `get.sh`. The macOS builds have not been run on a Mac. Windows is not packaged.

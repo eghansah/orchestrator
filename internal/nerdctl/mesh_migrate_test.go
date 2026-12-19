@@ -35,6 +35,8 @@ case " $* " in
     touch $S/net ;;
   *" ps -a "*) cat $S/ps 2>/dev/null ;;
   *" inspect --type=container "*) cat $S/inspect ;;
+  *" volume inspect "*) echo '[{"Labels":null}]' ;;
+  *" volume ls "*) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
   *" compose "*" up "*) [ -f $S/compose-fail ] && { echo "compose up failed" >&2; exit 1; } ;;
 esac
 exit 0
@@ -86,7 +88,7 @@ const attachedPS = `{"ID":"w1","Names":"web"}
 `
 
 const attachedInspect = `[
- {"Id":"w1","Name":"web","Config":{"Labels":{"orchestrator.workload-id":"wl-web","nerdctl/networks":"[\"bridge\",\"mesh0\"]"}}},
+ {"Id":"w1","Name":"web","Mounts":[{"Type":"volume","Name":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"Config":{"Labels":{"orchestrator.workload-id":"wl-web","nerdctl/networks":"[\"bridge\",\"mesh0\"]"}}},
  {"Id":"c1","Name":"shop-api-1","Config":{"Labels":{"com.docker.compose.project":"shop","nerdctl/networks":"[\"mesh0\"]"}}},
  {"Id":"i1","Name":"ingressd","Config":{"Labels":{"orchestrator.system-service":"ingressd","nerdctl/networks":"[\"bridge\",\"mesh0\"]"}}},
  {"Id":"m1","Name":"manual","Config":{"Labels":{"nerdctl/networks":"[\"mesh0\"]"}}}
@@ -188,6 +190,11 @@ func TestMigrationSuspendsSystemServicesAndResumesComposeRecovery(t *testing.T) 
 	}
 	if strings.Contains(log, "rm -- ingressd") {
 		t.Error("ingressd removed directly instead of through its controller")
+	}
+	// These containers are placed again, so their volumes are not this
+	// migration's to delete (web mounts an anonymous one in this fixture).
+	if strings.Contains(log, "volume rm") {
+		t.Errorf("the migration deleted a volume:\n%s", log)
 	}
 	if _, drift, _ := f.client.CheckMeshNetwork(context.Background(), testSpec); len(drift) != 0 {
 		t.Fatalf("rebuilt network drifted: %v", drift)
