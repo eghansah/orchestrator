@@ -163,7 +163,7 @@ It detects that IP; on a machine with several, the installer asks which, or set
 `--data-addr`. The first node's address is recorded when the cluster is created,
 so choose it then.
 
-Each run is idempotent — re-running `install.sh` with the same flags is safe and only restarts services whose configuration actually changed.
+Each run is idempotent — re-running `install.sh` with the same flags is safe. It restarts `orchestrator` and `proxyd` only when their binary or unit file actually changed, and only if they were already running (a stopped one is just started). On a cluster, upgrade the non-leader nodes first and the leader last: restarting the leader triggers a re-election, usually in under 2 seconds. Pass `--no-restart` to install without restarting; the services then keep running the old version until you run `systemctl --user restart orchestrator proxyd`.
 
 ## Testing the installer on a VM
 
@@ -205,7 +205,7 @@ existing install, and the RHEL family.
 ## Recovering from a failed install
 
 `install.sh` is safe to repeat: it skips what is done and restarts only services
-whose configuration changed. Fix the cause, then run it again with the same
+whose binary or configuration changed. Fix the cause, then run it again with the same
 flags. Answers you gave at the prompts are offered as defaults; settings it never
 asks about (such as `--ingressd-http`) must be given again. Run it as `orch`,
 logged in directly (ssh), from the folder you installed from.
