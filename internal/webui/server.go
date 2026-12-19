@@ -832,7 +832,9 @@ func (s *Server) handleStack(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleRemove(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	resp, err := s.ctrl.RemoveWorkload(r.Context(), &gen.RemoveWorkloadRequest{WorkloadId: id})
+	// ?keep_volumes=true keeps the removed containers' anonymous volumes.
+	keep := r.URL.Query().Get("keep_volumes") == "true"
+	resp, err := s.ctrl.RemoveWorkload(r.Context(), &gen.RemoveWorkloadRequest{WorkloadId: id, KeepVolumes: keep})
 	if err != nil {
 		st, _ := status.FromError(err)
 		writeError(w, grpcHTTPStatus(st.Code()), st.Message())

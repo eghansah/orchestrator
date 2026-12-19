@@ -2274,9 +2274,13 @@ type RemoveWorkloadRequest struct {
 	WorkloadId string                 `protobuf:"bytes,1,opt,name=workload_id,json=workloadId,proto3" json:"workload_id,omitempty"`
 	// Runtime identity is supplied by the control plane so an agent can remove
 	// workloads even when its in-memory placement map was lost on restart.
-	WorkloadName  string `protobuf:"bytes,2,opt,name=workload_name,json=workloadName,proto3" json:"workload_name,omitempty"`
-	IsStack       bool   `protobuf:"varint,3,opt,name=is_stack,json=isStack,proto3" json:"is_stack,omitempty"`
-	Revision      uint64 `protobuf:"varint,4,opt,name=revision,proto3" json:"revision,omitempty"` // set by the control plane; ignored from clients
+	WorkloadName string `protobuf:"bytes,2,opt,name=workload_name,json=workloadName,proto3" json:"workload_name,omitempty"`
+	IsStack      bool   `protobuf:"varint,3,opt,name=is_stack,json=isStack,proto3" json:"is_stack,omitempty"`
+	Revision     uint64 `protobuf:"varint,4,opt,name=revision,proto3" json:"revision,omitempty"` // set by the control plane; ignored from clients
+	// Keep the anonymous volumes of the removed containers (by default they are
+	// deleted with the workload). The control plane records the choice on the
+	// workload, so a teardown retried later honours it.
+	KeepVolumes   bool `protobuf:"varint,5,opt,name=keep_volumes,json=keepVolumes,proto3" json:"keep_volumes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2337,6 +2341,13 @@ func (x *RemoveWorkloadRequest) GetRevision() uint64 {
 		return x.Revision
 	}
 	return 0
+}
+
+func (x *RemoveWorkloadRequest) GetKeepVolumes() bool {
+	if x != nil {
+		return x.KeepVolumes
+	}
+	return false
 }
 
 type RemoveWorkloadResponse struct {
@@ -2907,13 +2918,14 @@ const file_types_proto_rawDesc = "" +
 	"\tcpu_cores\x18\x01 \x01(\rR\bcpuCores\x12!\n" +
 	"\fmemory_bytes\x18\x02 \x01(\x04R\vmemoryBytes\x12\x1d\n" +
 	"\n" +
-	"disk_bytes\x18\x03 \x01(\x04R\tdiskBytes\"\x94\x01\n" +
+	"disk_bytes\x18\x03 \x01(\x04R\tdiskBytes\"\xb7\x01\n" +
 	"\x15RemoveWorkloadRequest\x12\x1f\n" +
 	"\vworkload_id\x18\x01 \x01(\tR\n" +
 	"workloadId\x12#\n" +
 	"\rworkload_name\x18\x02 \x01(\tR\fworkloadName\x12\x19\n" +
 	"\bis_stack\x18\x03 \x01(\bR\aisStack\x12\x1a\n" +
-	"\brevision\x18\x04 \x01(\x04R\brevision\"L\n" +
+	"\brevision\x18\x04 \x01(\x04R\brevision\x12!\n" +
+	"\fkeep_volumes\x18\x05 \x01(\bR\vkeepVolumes\"L\n" +
 	"\x16RemoveWorkloadResponse\x12\x1a\n" +
 	"\baccepted\x18\x01 \x01(\bR\baccepted\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xbc\x03\n" +

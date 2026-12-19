@@ -25,6 +25,7 @@ type fakeNode struct {
 	mu         sync.Mutex
 	placed     []string
 	removed    []string
+	removeKeep []bool // KeepVolumes of every removal attempt, failed ones included
 	failRemove bool
 	onPlace    func() // runs during a placement, like a slow image pull
 	reject     string // if set, placements are refused with this reason
@@ -78,6 +79,7 @@ func (n *fakeNode) PlaceWorkload(_ context.Context, req *gen.PlaceWorkloadReques
 func (n *fakeNode) RemoveWorkload(_ context.Context, req *gen.RemoveWorkloadRequest) (*gen.RemoveWorkloadResponse, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	n.removeKeep = append(n.removeKeep, req.KeepVolumes)
 	if n.failRemove {
 		return &gen.RemoveWorkloadResponse{Accepted: false, Reason: "compose down: boom"}, nil
 	}
@@ -89,6 +91,12 @@ func (n *fakeNode) setFailRemove(fail bool) {
 	n.mu.Lock()
 	n.failRemove = fail
 	n.mu.Unlock()
+}
+
+func (n *fakeNode) removalKeeps() []bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return append([]bool(nil), n.removeKeep...)
 }
 
 func (n *fakeNode) placements() []string {

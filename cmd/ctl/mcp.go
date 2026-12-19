@@ -58,6 +58,7 @@ type mcpArgs struct {
 	Compose        string   `json:"compose"`
 	Number         uint32   `json:"number"`
 	Confirm        bool     `json:"confirm"`
+	KeepVolumes    bool     `json:"keep_volumes"`
 }
 
 func object(required []string, props map[string]any) map[string]any {
@@ -92,7 +93,6 @@ func mcpTools(allowWrites bool) []mcpTool {
 			},
 		}
 	}
-	idOnly := object([]string{"id"}, map[string]any{"id": prop("string", "workload ID")})
 	tools := []mcpTool{
 		read("cluster_status", "Leader, nodes and every workload with its phase.", func(ctx context.Context, c gen.ControlServiceClient) (proto.Message, error) {
 			return c.GetClusterState(ctx, &gen.GetClusterStateRequest{})
@@ -232,11 +232,15 @@ func mcpTools(allowWrites bool) []mcpTool {
 			},
 		},
 		mcpTool{
-			Name: "remove_workload", writes: true, InputSchema: idOnly,
-			Description: "Stop and remove a workload. This cannot be undone from here.",
+			Name: "remove_workload", writes: true,
+			InputSchema: object([]string{"id"}, map[string]any{
+				"id":           prop("string", "workload ID"),
+				"keep_volumes": prop("boolean", "keep the anonymous volumes of the removed containers; by default they are deleted with the workload, and data in them is lost. Named volumes are never deleted"),
+			}),
+			Description: "Stop and remove a workload, and delete its anonymous volumes unless keep_volumes is set. This cannot be undone from here.",
 			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": true},
 			call: func(ctx context.Context, c gen.ControlServiceClient, a mcpArgs) (proto.Message, error) {
-				resp, err := c.RemoveWorkload(ctx, &gen.RemoveWorkloadRequest{WorkloadId: a.ID})
+				resp, err := c.RemoveWorkload(ctx, &gen.RemoveWorkloadRequest{WorkloadId: a.ID, KeepVolumes: a.KeepVolumes})
 				if err == nil && !resp.Accepted {
 					return nil, fmt.Errorf("rejected: %s", resp.Reason)
 				}

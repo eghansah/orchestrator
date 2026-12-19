@@ -444,14 +444,18 @@ func (a *Agent) RemoveWorkload(ctx context.Context, req *gen.RemoveWorkloadReque
 	}
 	a.mu.Unlock()
 
+	var opts []nerdctl.RemoveOption
+	if req.KeepVolumes {
+		opts = append(opts, nerdctl.KeepVolumes())
+	}
 	var removeErr error
 	if isStack {
 		if name == "" {
 			return nil, status.Error(codes.InvalidArgument, "workload_name is required for stack removal")
 		}
-		removeErr = a.nc.ComposeDown(ctx, name)
+		removeErr = a.nc.ComposeDown(ctx, name, opts...)
 	} else {
-		removeErr = a.nc.RemoveContainerByWorkloadID(ctx, req.WorkloadId, name)
+		removeErr = a.nc.RemoveContainerByWorkloadID(ctx, req.WorkloadId, name, opts...)
 	}
 	if removeErr != nil {
 		return &gen.RemoveWorkloadResponse{Accepted: false, Reason: removeErr.Error()}, nil

@@ -302,6 +302,10 @@ message RemoveWorkloadRequest {
   string workload_name = 2;
   bool is_stack = 3;
   uint64 revision = 4; // set by the control plane; ignored from clients
+  // Keep the anonymous volumes of the removed containers (by default they are
+  // deleted with the workload). The control plane records the choice on the
+  // workload, so a teardown retried later honours it.
+  bool keep_volumes = 5;
 }
 
 message RemoveWorkloadResponse {

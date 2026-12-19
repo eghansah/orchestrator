@@ -204,3 +204,38 @@ func TestFailedStackRemovalLeavesVolumes(t *testing.T) {
 		t.Fatalf("volumes removed although the teardown failed: %v", got)
 	}
 }
+
+// KeepVolumes leaves the volumes alone and does not even look for them.
+func TestKeepVolumesLeavesThemInPlace(t *testing.T) {
+	r := newVolumeRuntime(t, mounts, anonA, "keepme")
+	if err := r.client(t).RemoveContainerByWorkloadID(context.Background(), "wl", "web", KeepVolumes()); err != nil {
+		t.Fatal(err)
+	}
+	// The fake lists no containers for the workload; use the direct form too.
+	if err := r.client(t).removeContainerAndVolumes(context.Background(), "web", KeepVolumes()); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.volumes(t); len(got) != 2 {
+		t.Fatalf("volumes after a removal that keeps them: %v", got)
+	}
+	if log := r.log(t); strings.Contains(log, "volume rm") || strings.Contains(log, "inspect --type=container") {
+		t.Fatalf("looked at or removed volumes:\n%s", log)
+	}
+	if !strings.Contains(r.log(t), " rm -- web") {
+		t.Fatalf("the container itself was not removed:\n%s", r.log(t))
+	}
+
+	r = newVolumeRuntime(t, mounts, anonA, "keepme")
+	r.set(t, "ps", "web1\n")
+	c := r.client(t)
+	stageStack(t, c, "shop")
+	if err := c.ComposeDown(context.Background(), "shop", KeepVolumes()); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.volumes(t); len(got) != 2 {
+		t.Fatalf("stack volumes after a removal that keeps them: %v", got)
+	}
+	if !strings.Contains(r.log(t), " down ") {
+		t.Fatalf("the stack was not taken down:\n%s", r.log(t))
+	}
+}

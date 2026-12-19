@@ -232,6 +232,10 @@ type Workload struct {
 	// Revision is the Raft log index of the last checked write, 0 if there has
 	// been none. A writer that read an older revision is refused.
 	Revision uint64
+	// KeepVolumes is set when removal was asked for with the volumes kept. It is
+	// stored on the record, not only sent with the request, because a teardown
+	// that fails is retried from this record, long after the request.
+	KeepVolumes bool `json:",omitempty"`
 
 	// ResolvedSecretFiles carries plaintext for Type==secret VolumeMount/
 	// ComposeSecretMount entries, populated at placement time. Present only

@@ -16,6 +16,24 @@ import (
 // it belonged to once the container is gone.
 var anonymousVolumeName = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
+// RemoveOption changes how a workload is removed.
+type RemoveOption func(*removeOptions)
+
+type removeOptions struct{ keepVolumes bool }
+
+// KeepVolumes leaves the anonymous volumes of the removed containers in place.
+// By default they are deleted with the workload, since nothing else can find
+// them once the container is gone.
+func KeepVolumes() RemoveOption { return func(o *removeOptions) { o.keepVolumes = true } }
+
+func removeOptionsOf(opts []RemoveOption) removeOptions {
+	var o removeOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	return o
+}
+
 // volumeWait is how long a removal waits for volumes to disappear.
 var volumeWait = 10 * time.Second
 
@@ -111,11 +129,15 @@ func (c *Client) settleVolumes(ctx context.Context, workload string, volumes []s
 }
 
 // removeContainerAndVolumes is removeContainer for a workload someone asked to
-// remove: it also deletes the anonymous volumes the container created. The mesh
-// migration calls removeContainer directly, because that container is placed
-// again and its volume is not this removal's to delete.
-func (c *Client) removeContainerAndVolumes(ctx context.Context, name string) error {
-	volumes := c.anonymousVolumesOf(ctx, name)
+// remove: it also deletes the anonymous volumes the container created, unless
+// the caller keeps them. The mesh migration calls removeContainer directly,
+// because that container is placed again and its volume is not this removal's
+// to delete.
+func (c *Client) removeContainerAndVolumes(ctx context.Context, name string, opts ...RemoveOption) error {
+	var volumes []string
+	if !removeOptionsOf(opts).keepVolumes {
+		volumes = c.anonymousVolumesOf(ctx, name)
+	}
 	if err := c.removeContainer(ctx, name); err != nil {
 		return err
 	}

@@ -12,8 +12,9 @@ import (
 
 func rmCmd(server string, args []string) {
 	fs := flag.NewFlagSet("rm", flag.ExitOnError)
+	keepVolumes := fs.Bool("keep-volumes", false, "keep the anonymous volumes of the removed containers (by default they are deleted with the workload; named volumes are never deleted)")
 	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: ctl rm WORKLOAD_ID [WORKLOAD_ID...]")
+		fmt.Fprintln(os.Stderr, "Usage: ctl rm [--keep-volumes] WORKLOAD_ID [WORKLOAD_ID...]")
 		fs.PrintDefaults()
 	}
 	_ = fs.Parse(args)
@@ -32,7 +33,7 @@ func rmCmd(server string, args []string) {
 		// Teardown can outlive the normal 10-second RPC deadline while nerdctl
 		// releases the stack network and its port bindings.
 		c, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		resp, err := client.RemoveWorkload(c, &gen.RemoveWorkloadRequest{WorkloadId: id})
+		resp, err := client.RemoveWorkload(c, &gen.RemoveWorkloadRequest{WorkloadId: id, KeepVolumes: *keepVolumes})
 		cancel()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "%s: %v\n", id, err)
