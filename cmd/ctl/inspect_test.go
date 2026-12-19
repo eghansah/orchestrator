@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -103,5 +104,26 @@ func TestFailureReason(t *testing.T) {
 	}
 	if got := failureReason(ctx, fakeInspectClient{resp: &gen.InspectWorkloadResponse{}}, "w1"); got != "" {
 		t.Errorf("empty inspection: %q", got)
+	}
+}
+
+// A failed stack update says in --json whether the previous definition is back.
+func TestErrorJSONCarriesRollbackDetails(t *testing.T) {
+	var got struct {
+		Error map[string]any `json:"error"`
+	}
+	raw := errorJSON(exitFailed, "update of workload w1 failed: boom", map[string]any{"workload_id": "w1", "rolled_back": true})
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Error["code"] != "failed" || got.Error["rolled_back"] != true || got.Error["workload_id"] != "w1" || got.Error["message"] == "" {
+		t.Errorf("error = %v", got.Error)
+	}
+	var plain struct {
+		Error map[string]any `json:"error"`
+	}
+	_ = json.Unmarshal(errorJSON(exitRejected, "no", nil), &plain)
+	if _, has := plain.Error["rolled_back"]; has || len(plain.Error) != 2 {
+		t.Errorf("an ordinary error gained fields: %v", plain.Error)
 	}
 }
