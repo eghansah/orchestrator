@@ -88,7 +88,9 @@ func detectK3s() bool {
 
 func (s *Server) handleSystemDiagnostics(w http.ResponseWriter, _ *http.Request) {
 	warnings := checkPort443Conflict()
-	warnings = append(warnings, checkMeshCIDROverlap(s.peer.State().MeshCIDR)...)
+	if st := s.peer.State(); meshOnThisNode(st, s.peer.NodeID()) {
+		warnings = append(warnings, checkMeshCIDROverlap(st.MeshCIDR)...)
+	}
 	warnings = append(warnings, checkProxydRunning()...)
 	if warnings == nil {
 		warnings = []string{}

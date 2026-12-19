@@ -13,6 +13,7 @@ import (
 
 	"github.com/hashicorp/raft"
 
+	"github.com/eghansah/orchestrator/internal/meshcidr"
 	"github.com/eghansah/orchestrator/pkg/types"
 )
 
@@ -69,6 +70,8 @@ const (
 	cmdApplyAPIToken  // create an API token
 	cmdRemoveAPIToken // revoke an API token
 
+	cmdSetMeshCIDR // set the cluster mesh range and reassign every node's subnet
+
 	cmdTypeCount // not a command; keep last
 )
 
@@ -113,11 +116,13 @@ const (
 // maps automatically and every snapshot round-trips the whole struct.
 const maxCronHistory = 50
 
-// defaultMeshCIDR is the cluster-wide mesh address range from which the leader
-// carves a /24 per node. 100.64.0.0/10 (RFC 6598, carrier-grade NAT) is chosen
-// because it almost never collides with real LANs. Configurable per cluster via
-// ClusterState.MeshCIDR. See docs/mesh-network.md.
-const defaultMeshCIDR = "100.64.0.0/10"
+// defaultMeshCIDR is what a cluster means by an unset or initial MeshCIDR. It
+// is the range every cluster used before the range became settable, and it must
+// not change: replaying an old log has to allocate exactly the subnets it did.
+// New clusters get meshcidr.Default by an explicit cmdSetMeshCIDR before their
+// first node registers; existing ones move with `ctl mesh set-cidr`. See
+// docs/mesh-network.md.
+const defaultMeshCIDR = meshcidr.Legacy
 
 // ClusterState is the desired-state view maintained by the FSM.
 type ClusterState struct {
@@ -212,6 +217,33 @@ func allocMeshSubnet(cidr string, inUse map[string]bool) (subnet, addr string, e
 		cur = nextSlash24(cur)
 	}
 	return "", "", fmt.Errorf("mesh CIDR %q exhausted: no free /24", cidr)
+}
+
+// reassignMeshSubnets allocates every node that has a mesh subnet a new /24 from
+// cidr and returns the changed nodes, leaving nodes untouched. Nodes are taken
+// in ID order so every replica reaches the same answer. It fails, changing
+// nothing, when cidr cannot hold them all.
+func reassignMeshSubnets(cidr string, nodes map[string]types.Node) (map[string]types.Node, error) {
+	var ids []string
+	for id, n := range nodes {
+		if n.MeshSubnet != "" {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	inUse := make(map[string]bool, len(ids))
+	moved := make(map[string]types.Node, len(ids))
+	for _, id := range ids {
+		subnet, addr, err := allocMeshSubnet(cidr, inUse)
+		if err != nil {
+			return nil, fmt.Errorf("reassign mesh subnet for node %s: %w", id, err)
+		}
+		inUse[subnet] = true
+		n := nodes[id]
+		n.MeshSubnet, n.MeshAddr = subnet, addr
+		moved[id] = n
+	}
+	return moved, nil
 }
 
 // nextSlash24 returns the address 256 higher than a (the base of the next /24).
@@ -375,6 +407,31 @@ func (f *fsm) Apply(l *raft.Log) any {
 			return err
 		}
 		delete(f.state.APITokens, id)
+
+	case cmdSetMeshCIDR:
+		var cidr string
+		if err := json.Unmarshal(cmd.Data, &cidr); err != nil {
+			return err
+		}
+		// Only what allocation needs is checked here: this runs again on every
+		// replay, so it must not depend on policy that may change. Peer.SetMeshCIDR
+		// applies the strict rules before the command is written.
+		p, err := netip.ParsePrefix(cidr)
+		if err != nil {
+			return fmt.Errorf("mesh CIDR %q: %w", cidr, err)
+		}
+		canonical := p.Masked().String()
+		if f.state.MeshCIDR == canonical {
+			break
+		}
+		moved, err := reassignMeshSubnets(canonical, f.state.Nodes)
+		if err != nil {
+			return err
+		}
+		f.state.MeshCIDR = canonical
+		for id, n := range moved {
+			f.state.Nodes[id] = n
+		}
 
 	case cmdRemoveApp:
 		var name string

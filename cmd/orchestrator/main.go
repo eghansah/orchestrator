@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"hash/fnv"
@@ -42,6 +43,7 @@ import (
 	"github.com/eghansah/orchestrator/internal/ingresscfg"
 	"github.com/eghansah/orchestrator/internal/localregistry"
 	"github.com/eghansah/orchestrator/internal/logforward"
+	"github.com/eghansah/orchestrator/internal/meshcidr"
 	"github.com/eghansah/orchestrator/internal/meshd"
 	"github.com/eghansah/orchestrator/internal/meshidx"
 	"github.com/eghansah/orchestrator/internal/nerdctl"
@@ -105,6 +107,8 @@ type config struct {
 	meshListenPort int    // local UDP port for WireGuard (>= 1024)
 	meshEndpoint   string // externally reachable WireGuard endpoint (host:port); default dataAddr:meshListenPort
 	meshBackend    string // "container" (default) or "netstack"
+	meshCIDR       string // mesh address range for a new cluster; "" = meshcidr.Default
+	checkMeshCIDR  string // --check-mesh-cidr: report overlaps with this host and exit
 	nodeDeadAfter  time.Duration
 
 	lokiURL  string // empty disables log forwarding
@@ -158,6 +162,8 @@ func parseFlags() config {
 	flag.IntVar(&cfg.meshListenPort, "mesh-listen-port", 51820, "local UDP port for the mesh WireGuard device (must be ≥1024)")
 	flag.StringVar(&cfg.meshEndpoint, "mesh-endpoint", "", "externally reachable WireGuard endpoint host:port (default: data-addr:mesh-listen-port)")
 	flag.DurationVar(&cfg.nodeDeadAfter, "node-dead-after", 0, "let workloads move off a node that has sent no state report for this long, e.g. 10m (0 = never; drain or remove the node instead)")
+	flag.StringVar(&cfg.meshCIDR, "mesh-cidr", "", "mesh address range for a NEW cluster (default "+meshcidr.Default+"); ignored once any node has a mesh subnet. It must not overlap any network this node's containers reach")
+	flag.StringVar(&cfg.checkMeshCIDR, "check-mesh-cidr", "", "check a mesh range against this host's networks, print any overlap, and exit (used by install.sh)")
 	flag.StringVar(&cfg.meshBackend, "mesh-backend", "container", `WireGuard device backend: "container" (meshrouterd, default) or "netstack" (in-process userland)`)
 	flag.StringVar(&cfg.ldapAddr, "ldap-addr", "", "LDAP/AD server address host:port (empty = use local password auth)")
 	flag.BoolVar(&cfg.ldapTLS, "ldap-tls", false, "use implicit TLS when connecting to LDAP (LDAPS, typically port 636)")
@@ -197,6 +203,9 @@ func parseFlags() config {
 
 func main() {
 	cfg := parseFlags()
+	if cfg.checkMeshCIDR != "" {
+		os.Exit(checkMeshCIDRCommand(cfg.checkMeshCIDR, os.Stdout, os.Stderr))
+	}
 	// Auto-bootstrap when the data directory is fresh (no raft.db) and this
 	// node is not joining an existing cluster. This lets a first-time deployment
 	// work without any flags beyond what the user actually cares about.
@@ -545,7 +554,7 @@ func main() {
 	go acmeCertificateLoop(ctx, peer)
 
 	// Once we are leader, register this node in the cluster state.
-	go selfRegisterLoop(ctx, peer, cfg.nodeID, grpcAdvertise, cfg.dataAddr, ownCertDER, meshPubKey, meshEndpoint)
+	go selfRegisterLoop(ctx, peer, cfg.nodeID, grpcAdvertise, cfg.dataAddr, ownCertDER, meshPubKey, meshEndpoint, cfg.meshCIDR)
 
 	// Keep the local WireGuard peer set in sync with cluster state, and ensure the
 	// per-node mesh0 nerdctl network exists so managed containers get mesh IPs.
@@ -920,7 +929,7 @@ func refreshMeshFacts(peer *internraft.Peer, nodeID, pubKey, endpoint string) er
 // record into the Raft state once so the cluster knows its gRPC address and
 // cert, then keeps its mesh identity current (followers do the same through
 // their heartbeats).
-func selfRegisterLoop(ctx context.Context, peer *internraft.Peer, nodeID, grpcAddr, dataIP string, ownCertDER []byte, meshPubKey, meshEndpoint string) {
+func selfRegisterLoop(ctx context.Context, peer *internraft.Peer, nodeID, grpcAddr, dataIP string, ownCertDER []byte, meshPubKey, meshEndpoint, meshRange string) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
@@ -940,6 +949,24 @@ func selfRegisterLoop(ctx context.Context, peer *internraft.Peer, nodeID, grpcAd
 					return
 				}
 				continue
+			}
+			// The range is chosen before the first mesh subnet is handed out,
+			// because the node's subnet comes from it.
+			if meshPubKey != "" {
+				if err := ensureMeshRange(peer, meshRange); err != nil {
+					var clash *meshRangeClash
+					if errors.As(err, &clash) {
+						slog.Error("refusing to start the mesh: " + clash.Error() +
+							"\nset --mesh-cidr to a range that overlaps none of them")
+						os.Exit(1)
+					}
+					if internraft.IsRejected(err) {
+						slog.Warn("the cluster keeps its previous mesh range until every node is upgraded", "err", err)
+					} else {
+						slog.Warn("could not set the mesh range yet; retrying", "err", err)
+						continue
+					}
+				}
 			}
 			n := types.Node{
 				ID:           nodeID,
