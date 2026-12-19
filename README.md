@@ -102,11 +102,11 @@ ctl nodes
 ctl drain <node-id>
 
 # HTTP ingress
-ctl ingress create --workload <id> --port 80 --host app.example.com
+ctl ingress create --fqdn <workload> --port 80 --host app.example.com
 ctl ingress list
 
 # Internal services (DNS + TCP)
-ctl service create --name db --workload <id> --port 5432
+ctl service create --name db --fqdn <workload> --port 5432
 ctl service list
 ```
 

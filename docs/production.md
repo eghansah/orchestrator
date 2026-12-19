@@ -480,7 +480,7 @@ The web console generates a self-signed domain certificate when none is supplied
 ```bash
 # Ingress with TLS — domain cert must exist in cluster state
 ctl domain create api.example.com --cert cert.pem --key key.pem
-ctl ingress create --host api.example.com --path / --service api
+ctl ingress create --host api.example.com --path / --fqdn api --port 80
 ctl domain list      # name, certificate source, expiry
 ```
 
@@ -717,15 +717,17 @@ ctl drain NODE_ID
 
 The ingress proxy matches requests by `Host` header and URL path prefix, longest-prefix-wins.
 
+`--fqdn` names the target container: a single container's workload name, or `service.workload` for one service of a Compose stack.
+
 ```bash
 # Route all traffic to a workload
-ctl ingress create --workload WORKLOAD_ID --port 80
+ctl ingress create --fqdn WORKLOAD --port 80
 
 # Route by host
-ctl ingress create --workload WORKLOAD_ID --port 3000 --host api.example.com
+ctl ingress create --fqdn WORKLOAD --port 3000 --host api.example.com
 
 # Route by path prefix
-ctl ingress create --workload WORKLOAD_ID --port 8080 --path /app
+ctl ingress create --fqdn WORKLOAD --port 8080 --path /app
 
 # List rules
 ctl ingress list
@@ -740,9 +742,11 @@ After creating an ingress rule, send traffic to any node's ingress address (e.g.
 
 Services provide stable named endpoints for TCP traffic (databases, caches, internal APIs). The system auto-assigns a port in the 40000–42767 range.
 
+`--fqdn` takes the same form as for ingress rules: `workload`, or `service.workload` for a stack service.
+
 ```bash
 # Expose a workload's port as a named service
-ctl service create --name db --workload WORKLOAD_ID --port 5432
+ctl service create --name db --fqdn WORKLOAD --port 5432
 # → created service abc123ef (system port 40000)
 
 # List services
