@@ -68,6 +68,7 @@ const (
 	ControlService_GetBaoSealStatus_FullMethodName       = "/orchestrator.ControlService/GetBaoSealStatus"
 	ControlService_UnsealBao_FullMethodName              = "/orchestrator.ControlService/UnsealBao"
 	ControlService_RunNetworkTroubleshoot_FullMethodName = "/orchestrator.ControlService/RunNetworkTroubleshoot"
+	ControlService_RunDoctor_FullMethodName              = "/orchestrator.ControlService/RunDoctor"
 	ControlService_InspectWorkload_FullMethodName        = "/orchestrator.ControlService/InspectWorkload"
 	ControlService_GetWorkloadLogs_FullMethodName        = "/orchestrator.ControlService/GetWorkloadLogs"
 )
@@ -186,6 +187,13 @@ type ControlServiceClient interface {
 	// Raft mutation — it always runs on whichever node receives it, never
 	// forwarded to or requiring the leader.
 	RunNetworkTroubleshoot(ctx context.Context, in *RunNetworkTroubleshootRequest, opts ...grpc.CallOption) (*RunNetworkTroubleshootResponse, error)
+	// RunDoctor checks that what a deployment needs is in place: registry
+	// access for its images, OpenBao, container DNS, service backends, the
+	// ingress PROXY-protocol setup and HTTP-01 reachability. It changes nothing.
+	// Like RunNetworkTroubleshoot it is node-local: the node that receives it
+	// makes the connections and reads its own host files, and it does not
+	// require the leader.
+	RunDoctor(ctx context.Context, in *RunDoctorRequest, opts ...grpc.CallOption) (*RunDoctorResponse, error)
 	// InspectWorkload explains one workload's state without host access: the
 	// last placement error, why a stack's services keep restarting, each
 	// service's state and exit code, an app's release and health check. It
@@ -697,6 +705,16 @@ func (c *controlServiceClient) RunNetworkTroubleshoot(ctx context.Context, in *R
 	return out, nil
 }
 
+func (c *controlServiceClient) RunDoctor(ctx context.Context, in *RunDoctorRequest, opts ...grpc.CallOption) (*RunDoctorResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RunDoctorResponse)
+	err := c.cc.Invoke(ctx, ControlService_RunDoctor_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *controlServiceClient) InspectWorkload(ctx context.Context, in *InspectWorkloadRequest, opts ...grpc.CallOption) (*InspectWorkloadResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(InspectWorkloadResponse)
@@ -831,6 +849,13 @@ type ControlServiceServer interface {
 	// Raft mutation — it always runs on whichever node receives it, never
 	// forwarded to or requiring the leader.
 	RunNetworkTroubleshoot(context.Context, *RunNetworkTroubleshootRequest) (*RunNetworkTroubleshootResponse, error)
+	// RunDoctor checks that what a deployment needs is in place: registry
+	// access for its images, OpenBao, container DNS, service backends, the
+	// ingress PROXY-protocol setup and HTTP-01 reachability. It changes nothing.
+	// Like RunNetworkTroubleshoot it is node-local: the node that receives it
+	// makes the connections and reads its own host files, and it does not
+	// require the leader.
+	RunDoctor(context.Context, *RunDoctorRequest) (*RunDoctorResponse, error)
 	// InspectWorkload explains one workload's state without host access: the
 	// last placement error, why a stack's services keep restarting, each
 	// service's state and exit code, an app's release and health check. It
@@ -998,6 +1023,9 @@ func (UnimplementedControlServiceServer) UnsealBao(context.Context, *UnsealBaoRe
 }
 func (UnimplementedControlServiceServer) RunNetworkTroubleshoot(context.Context, *RunNetworkTroubleshootRequest) (*RunNetworkTroubleshootResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RunNetworkTroubleshoot not implemented")
+}
+func (UnimplementedControlServiceServer) RunDoctor(context.Context, *RunDoctorRequest) (*RunDoctorResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RunDoctor not implemented")
 }
 func (UnimplementedControlServiceServer) InspectWorkload(context.Context, *InspectWorkloadRequest) (*InspectWorkloadResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method InspectWorkload not implemented")
@@ -1908,6 +1936,24 @@ func _ControlService_RunNetworkTroubleshoot_Handler(srv interface{}, ctx context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ControlService_RunDoctor_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RunDoctorRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).RunDoctor(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_RunDoctor_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).RunDoctor(ctx, req.(*RunDoctorRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ControlService_InspectWorkload_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(InspectWorkloadRequest)
 	if err := dec(in); err != nil {
@@ -2146,6 +2192,10 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RunNetworkTroubleshoot",
 			Handler:    _ControlService_RunNetworkTroubleshoot_Handler,
+		},
+		{
+			MethodName: "RunDoctor",
+			Handler:    _ControlService_RunDoctor_Handler,
 		},
 		{
 			MethodName: "InspectWorkload",

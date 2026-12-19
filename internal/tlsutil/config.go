@@ -64,8 +64,8 @@ func ClientTLSConfig(ownCert tls.Certificate, serverCertDER []byte) *tls.Config 
 // readOnlyMethods are the ControlService calls a read-only token may make. A
 // method not listed here needs the admin token, including any added later.
 // GetOpenBaoStatus is left out because it returns the AppRole role_id, and
-// RunNetworkTroubleshoot because it makes the node open connections, and
-// GetWorkloadLogs because container output is whatever the application printed.
+// RunNetworkTroubleshoot and RunDoctor because they make the node open
+// connections, and GetWorkloadLogs because container output is whatever the application printed.
 var readOnlyMethods = func() map[string]struct{} {
 	m := map[string]struct{}{}
 	for _, name := range []string{

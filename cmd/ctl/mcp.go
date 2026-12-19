@@ -59,6 +59,9 @@ type mcpArgs struct {
 	Number         uint32   `json:"number"`
 	Confirm        bool     `json:"confirm"`
 	Workload       string   `json:"workload"`
+	Images         []string `json:"images"`
+	Domains        []string `json:"domains"`
+	NeedsSecrets   bool     `json:"needs_secrets"`
 	Service        string   `json:"service"`
 	Tail           uint32   `json:"tail"`
 	KeepVolumes    bool     `json:"keep_volumes"`
@@ -107,6 +110,18 @@ func mcpTools(allowWrites bool) []mcpTool {
 		read("list_apps", "Apps, which release of each is serving, and the status of the latest.", func(ctx context.Context, c gen.ControlServiceClient) (proto.Message, error) {
 			return c.ListApps(ctx, &gen.ListAppsRequest{})
 		}),
+		{
+			Name: "run_doctor", Description: "Check a deployment's prerequisites before or after deploying, from the node ctl is connected to: registry pull access for images, OpenBao readiness, container DNS, service backends, the host HAProxy PROXY-protocol setting, and HTTP-01 reachability of domains. Read-only. Each check says whether a fault is in the cluster or outside it, with commands to fix it. Needs the admin token.",
+			InputSchema: object(nil, map[string]any{
+				"images":        list("string", "image references the deployment will pull"),
+				"domains":       list("string", "domains that will need a Let's Encrypt certificate; default: every one"),
+				"needs_secrets": prop("boolean", "the deployment uses secrets, so OpenBao must be ready"),
+			}),
+			Annotations: map[string]any{"readOnlyHint": true},
+			call: func(ctx context.Context, c gen.ControlServiceClient, a mcpArgs) (proto.Message, error) {
+				return c.RunDoctor(ctx, &gen.RunDoctorRequest{Images: a.Images, Domains: a.Domains, NeedsSecrets: a.NeedsSecrets})
+			},
+		},
 		{
 			Name: "inspect_workload", Description: "Why a workload is not running: the last placement error, each service's state and exit code, how often it was re-placed, an app's release and health check. Use it before reading logs.",
 			InputSchema: object([]string{"workload"}, map[string]any{"workload": prop("string", "workload ID or name")}),
@@ -434,7 +449,7 @@ func callTool(tool mcpTool, raw json.RawMessage, client gen.ControlServiceClient
 		if args.TimeoutSeconds > 0 {
 			timeout = time.Duration(min(args.TimeoutSeconds, 3600)) * time.Second
 		}
-	case "run_container", "update_stack", "remove_workload", "deploy_app":
+	case "run_container", "update_stack", "remove_workload", "deploy_app", "run_doctor":
 		timeout = defaultWaitTimeout // placement and teardown happen during the call
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)

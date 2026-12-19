@@ -76,7 +76,7 @@ Run `ctl --server node1:7946 login` first so that `ctl` can verify the server.
 
 | Tool | Available |
 |---|---|
-| `cluster_status`, `inspect_workload`, `workload_logs`, `list_apps`, `list_releases`, `wait_for_release`, `list_services`, `list_ingress`, `list_config`, `list_cron_jobs`, `list_registries`, `wait_for_workload` | always |
+| `cluster_status`, `inspect_workload`, `workload_logs`, `run_doctor`, `list_apps`, `list_releases`, `wait_for_release`, `list_services`, `list_ingress`, `list_config`, `list_cron_jobs`, `list_registries`, `wait_for_workload` | always |
 | `deploy_app`, `update_stack`, `remove_app`, `detach_app`, `rollback_app`, `cancel_deploy`, `run_container`, `remove_workload`, `add_registry`, `update_registry`, `remove_registry` | with `ctl mcp --allow-writes` and the admin token |
 
 `workload_logs` returns whatever the application printed, so it needs the admin

@@ -40,8 +40,9 @@ type Server struct {
 	ownCert      tls.Certificate
 	bao          *baoclient.Session // caches/renews the OpenBao AppRole login (no-op for static-token configs)
 	agent        *agent.Agent
-	dataDir      string // for persisting RunNetworkTroubleshoot's report log
-	nettestImage string // e.g. "127.0.0.1:PORT/nettest:v1.2.3"; empty if not embedded
+	dataDir      string       // for persisting RunNetworkTroubleshoot's report log
+	probes       doctorProbes // network operations of RunDoctor; zero means real ones; tests replace them
+	nettestImage string       // e.g. "127.0.0.1:PORT/nettest:v1.2.3"; empty if not embedded
 
 	// submitMu serializes the mesh name check with the first Raft write of a
 	// new submission, so two concurrent submissions on this leader cannot both
