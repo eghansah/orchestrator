@@ -4,6 +4,19 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## v0.4.8 — Failed stack updates say whether they were rolled back in --json (2026-12-19)
+
+- Fixed: with `--json`, a failed `ctl stack --update` printed only an error code
+  and message. The error object now also has `workload_id` and `rolled_back`, so a
+  script can tell whether the previous definition is running again.
+- Docs: `docs/agents.md` now explains how to find out why a deployment is not
+  working (`ctl inspect`, `ctl logs`, `ctl doctor`, which token each needs and how
+  to read a check's `scope`) and how to update a stack in place. The README quick
+  reference, the exit-code table and the MCP notes match v0.4.7's commands.
+- No node upgrade is needed for this release; it only changes `ctl`.
+
+---
+
 ## v0.4.7 — Find out why a deployment fails, and update stacks in place (2026-12-19)
 
 - Added: `ctl inspect WORKLOAD` says why a workload is not running: the last
