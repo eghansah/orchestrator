@@ -276,6 +276,29 @@ uploaded to external document/object storage once closed out.
 - **Needs:** scoping — what "long-term" means (retention window, compliance
   driver?), design doc once scoped.
 
+## 🟡 Follow-ups to `ctl inspect`, `ctl logs`, `ctl doctor` and `ctl stack --update`
+
+Shipped in v0.4.7 (see `production.md`); these are what was left out.
+
+- **Web console views.** The three diagnostics and the stack update exist in
+  `ctl`, `--json` and MCP only. The console has no workload "why is it not
+  running" panel, log viewer, readiness page or stack update button.
+- **Durable error history.** `ctl inspect` takes the last placement error and
+  retry reason from the leader's memory, so a leader change empties them. Keeping
+  them in the Raft log would cost a write per failed attempt; a bounded
+  per-workload "last failure" record is the likely shape.
+- **Cluster-wide `ctl doctor`.** Each run checks the node it is connected to
+  (registry access, resolver order, listeners, the host HAProxy). Running it on
+  every node and merging the results would need a node-to-node call, like the one
+  `ctl logs` uses.
+- **Stack update gaps.** A replicated stack rolls one replica per cycle with no
+  immediate rollback. Anonymous volumes are kept on update but not reused by the
+  new containers.
+- **arm64 node releases.** `make release` needs QEMU or an arm64 builder for the
+  arm64 embedded images; v0.4.x ships linux/amd64 nodes only.
+- **Live verification.** `ctl logs` and `ctl stack --update` were tested with
+  fakes only, not against a multi-node cluster with real nerdctl.
+
 ---
 
 ## How to use this file
