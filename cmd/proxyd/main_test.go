@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -212,5 +213,195 @@ func TestProxyAcceptRoundRobinsCursor(t *testing.T) {
 			t.Errorf("backend %q selected %d times, want %d (even distribution over %d rounds)",
 				b, seen[b], rounds/len(backends), rounds)
 		}
+	}
+}
+
+// ── listener reload regressions (issue #43) ──────────────────────────────────
+
+// taggedBackend answers every connection with tag, so a test can tell which
+// backend a proxied connection reached.
+func taggedBackend(t *testing.T, tag string) uint32 {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = c.Write([]byte(tag))
+			_ = c.Close()
+		}
+	}()
+	return uint32(ln.Addr().(*net.TCPAddr).Port)
+}
+
+func freeTCPPort(t *testing.T) uint32 {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return uint32(l.Addr().(*net.TCPAddr).Port)
+}
+
+func askProxy(t *testing.T, port uint32) string {
+	t.Helper()
+	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second)
+	if err != nil {
+		t.Fatalf("dial proxy: %v", err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+	b, err := io.ReadAll(conn)
+	if err != nil {
+		t.Fatalf("read from proxy: %v", err)
+	}
+	return string(b)
+}
+
+func svcConfig(systemPort, backendPort uint32) proxycfg.Config {
+	return proxycfg.Config{DataIP: "127.0.0.1", Entries: []proxycfg.Entry{{
+		ServiceName: "db", SystemPort: systemPort, NodeID: "node-1", AllocatedPort: backendPort, ContainerPort: 5432,
+	}}}
+}
+
+func newTestDaemon(t *testing.T) *daemon {
+	t.Helper()
+	d := &daemon{nodeID: "node-1", listeners: make(map[string]listenerEntry), statusPath: filepath.Join(t.TempDir(), "listeners.json")}
+	t.Cleanup(func() {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		for _, le := range d.listeners {
+			le.cancel()
+		}
+	})
+	return d
+}
+
+// A redeploy changes a service's backend port while its system port stays the
+// same. The listener must never go away: every connection, including those
+// right after each change, reaches the current backend.
+func TestRapidBackendChangeKeepsSystemPortBound(t *testing.T) {
+	a, b := taggedBackend(t, "A"), taggedBackend(t, "B")
+	sys := freeTCPPort(t)
+	d := newTestDaemon(t)
+	d.apply(svcConfig(sys, a))
+	addr := fmt.Sprintf("127.0.0.1:%d", sys)
+	first := d.listeners[addr].stop
+
+	for i := 0; i < 200; i++ {
+		want, port := "A", a
+		if i%2 == 0 {
+			want, port = "B", b
+		}
+		d.apply(svcConfig(sys, port))
+		if got := askProxy(t, sys); got != want {
+			t.Fatalf("iteration %d: reached backend %q, want %q", i, got, want)
+		}
+	}
+	if len(d.failed) != 0 {
+		t.Fatalf("bind failures recorded: %+v", d.failed)
+	}
+	if d.listeners[addr].stop != first {
+		t.Fatal("listener was rebound for a backend-only change")
+	}
+}
+
+// Removing a listener releases its address before cancel returns, so a rebind
+// on the same address cannot fail with "address already in use".
+func TestCancelReleasesAddressImmediately(t *testing.T) {
+	sys := freeTCPPort(t)
+	backend := taggedBackend(t, "A")
+	d := newTestDaemon(t)
+	addr := fmt.Sprintf("127.0.0.1:%d", sys)
+	for i := 0; i < 100; i++ {
+		d.apply(svcConfig(sys, backend))
+		d.listeners[addr].cancel()
+		delete(d.listeners, addr)
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			t.Fatalf("iteration %d: address still held after cancel: %v", i, err)
+		}
+		ln.Close()
+	}
+}
+
+// A bind that fails is retried on a timer, with no config change, and the
+// failure is visible in the status file until it recovers.
+func TestBindFailureRetriesWithoutConfigChange(t *testing.T) {
+	backend := taggedBackend(t, "A")
+	holder, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sys := uint32(holder.Addr().(*net.TCPAddr).Port)
+	addr := fmt.Sprintf("127.0.0.1:%d", sys)
+
+	d := newTestDaemon(t)
+	d.apply(svcConfig(sys, backend))
+	if _, running := d.listeners[addr]; running || d.failed[addr] == nil {
+		t.Fatalf("expected a recorded bind failure, listeners=%d failed=%v", len(d.listeners), d.failed)
+	}
+	st, err := proxycfg.ReadListenerStatus(d.statusPath)
+	if err != nil || st == nil || len(st.Listeners) != 1 {
+		t.Fatalf("status = %+v, err %v", st, err)
+	}
+	if l := st.Listeners[0]; l.Ready || l.Service != "db" || l.Error == "" || l.Attempts != 1 {
+		t.Fatalf("status should show the bind error: %+v", l)
+	}
+
+	d.retryBinds() // still held: stays failed, attempts grow
+	if d.failed[addr] == nil || d.failed[addr].attempts != 2 {
+		t.Fatalf("failure not retried: %+v", d.failed[addr])
+	}
+
+	holder.Close()
+	d.retryBinds() // the config has not changed since the first apply
+	if _, running := d.listeners[addr]; !running || len(d.failed) != 0 {
+		t.Fatalf("not recovered: listeners=%d failed=%v", len(d.listeners), d.failed)
+	}
+	if got := askProxy(t, sys); got != "A" {
+		t.Fatalf("reached %q", got)
+	}
+	st, _ = proxycfg.ReadListenerStatus(d.statusPath)
+	if l := st.Listeners[0]; !l.Ready || l.Error != "" {
+		t.Fatalf("status after recovery: %+v", l)
+	}
+}
+
+// A listener whose accept loop dies on its own is noticed and rebound.
+func TestDeadListenerIsRebound(t *testing.T) {
+	backend := taggedBackend(t, "A")
+	sys := freeTCPPort(t)
+	d := newTestDaemon(t)
+	d.apply(svcConfig(sys, backend))
+	addr := fmt.Sprintf("127.0.0.1:%d", sys)
+
+	d.mu.Lock()
+	_ = d.listeners[addr].ln.Close() // the socket vanishes without proxyd asking
+	d.mu.Unlock()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		d.mu.Lock()
+		_, running := d.listeners[addr]
+		d.mu.Unlock()
+		if !running {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("dead listener was not noticed")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	d.retryBinds()
+	if got := askProxy(t, sys); got != "A" {
+		t.Fatalf("after rebind reached %q", got)
 	}
 }

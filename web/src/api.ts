@@ -707,6 +707,25 @@ export interface NetworkTroubleshootReport {
   overlaps: NetworkTroubleshootOverlap[];
   conn_tests?: NetworkTroubleshootConnResult[];
   mesh?: MeshStatus;
+  proxy?: ProxyListeners; // proxyd's service listeners; absent if it never reported
+}
+
+export interface ProxyListener {
+  addr: string;
+  service: string;
+  ready: boolean;
+  backends?: string[];
+  error?: string; // last bind failure while not ready
+  attempts?: number;
+  since: string;
+}
+
+export interface ProxyListeners {
+  updated_at: string;
+  pid: number;
+  listeners: ProxyListener[] | null;
+  stale: boolean; // proxyd has stopped refreshing the status: probably not running
+  error?: string; // the status file could not be read
 }
 
 export interface NetworkTroubleshootResponse {

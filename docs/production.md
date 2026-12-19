@@ -18,7 +18,7 @@ The orchestrator is a usermode-only distributed container runtime. Every node ru
 | `proxyd` | `<data-dir>/proxy/config.json` | TCP proxy for named services + `svc.local` DNS |
 | `ingressd` (container) | `<data-dir>/ingress/config.json` | Drives HAProxy for HTTP/HTTPS ingress; holds TLS certs |
 
-The orchestrator rewrites both config files every 2 seconds when cluster state changes. Both daemons watch for file changes (via `inotify`) and apply updates with zero downtime — `proxyd` rebinds TCP listeners; `ingressd` generates a new `haproxy.cfg` and does a graceful HAProxy reload (`-sf`).
+The orchestrator rewrites both config files every 2 seconds when cluster state changes. Both daemons watch for file changes (via `inotify`) and apply updates with zero downtime — `proxyd` updates its TCP listeners in place; `ingressd` generates a new `haproxy.cfg` and does a graceful HAProxy reload (`-sf`).
 
 **What it does not do:**
 - No Kubernetes compatibility layer
@@ -251,6 +251,8 @@ proxyd manages:
 - One TCP listener per service at `<data-ip>:<system-port>` → proxied to a local container port or a remote node's Service listener
 - A UDP+TCP DNS server on `--dns-addr` answering `*.svc.local` A/SRV and `*.mesh` A queries. Record updates replace the lookup table without restarting listeners; failed listeners retry automatically.
 
+**Listener reloads.** A service whose backend changes (for example after a redeploy) keeps its listening socket; the new backend serves the next connection. A listener is closed before its address can be reused. A port that cannot be bound, or whose listener dies, is retried every 2 seconds until it works, whether or not `config.json` changes. proxyd records each service port's state in `<data-dir>/proxy/listeners.json` (refreshed at least every 15 seconds). `ctl network troubleshoot` and the web console's troubleshooter show it as **SERVICE LISTENERS**: `[FAIL]` rows give the bind error and the number of failed attempts, and a status that has stopped updating means proxyd is not running.
+
 For a TCP Service targeting a replica group, `*.svc.local` returns the data IPs of nodes with running replicas. Each node forwards the Service port to its own replica; a node without a replica forwards to a replica node. DNS clients choose an address, so this provides discovery across replicas rather than guaranteed per-connection balancing. Ingress rules targeting a replica group use HAProxy round-robin across live mesh IPs, with health checks; when no replica is available, the route returns 503.
 
 With the container mesh backend and DNS enabled, `meshrouterd` also serves both
@@ -401,7 +403,7 @@ equivalent unless a drain lands at the same instant.
 ### Mesh diagnostics
 
 ```bash
-ctl network troubleshoot                      # includes the MESH section on mesh nodes
+ctl network troubleshoot                      # includes the MESH section on mesh nodes, and SERVICE LISTENERS (proxyd)
 ctl network troubleshoot --target api.shop.mesh:8080
 ```
 

@@ -280,6 +280,9 @@ func (a *Agent) InspectVolume(ctx context.Context, name string) (*nerdctl.Volume
 // whose subnet collides with a real host interface.
 func (a *Agent) AnalyzeNetworks(ctx context.Context) (*nettroubleshoot.Report, error) {
 	report, err := nettroubleshoot.Analyze(ctx, a.nc)
+	if err == nil {
+		report.Proxy = nettroubleshoot.ReadProxyListeners(a.nc.DataDir(), time.Now())
+	}
 	if err == nil && a.meshStatus != nil {
 		report.Mesh = a.meshStatus()
 		report.Mesh.NeedsRecreation = needsRecreation(a.State().Containers)
