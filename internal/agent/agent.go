@@ -282,12 +282,25 @@ func (a *Agent) AnalyzeNetworks(ctx context.Context) (*nettroubleshoot.Report, e
 	report, err := nettroubleshoot.Analyze(ctx, a.nc)
 	if err == nil {
 		report.Proxy = nettroubleshoot.ReadProxyListeners(a.nc.DataDir(), time.Now())
+		report.Resolvers = a.resolverReport(ctx)
 	}
 	if err == nil && a.meshStatus != nil {
 		report.Mesh = a.meshStatus()
 		report.Mesh.NeedsRecreation = needsRecreation(a.State().Containers)
 	}
 	return report, err
+}
+
+// resolverReport checks the managed containers' resolver order, or returns
+// nil if it cannot be read.
+func (a *Agent) resolverReport(ctx context.Context) *nettroubleshoot.ResolverReport {
+	containers, err := a.nc.ContainerResolvers(ctx)
+	if err != nil {
+		slog.Warn("network troubleshoot: cannot read container resolvers", "err", err)
+		return nil
+	}
+	ip, port := a.nc.ResolverExpectation()
+	return nettroubleshoot.AnalyzeResolvers(ip, port, containers)
 }
 
 // needsRecreation names running managed containers that mesh discovery

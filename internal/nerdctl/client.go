@@ -728,6 +728,7 @@ func (c *Client) RunContainerWithSecrets(ctx context.Context, workloadID, specHa
 		slog.Error("nerdctl: run container failed", "name", spec.Name, "err", err)
 		return err
 	}
+	c.pinContainers(ctx, []string{spec.Name})
 	return nil
 }
 
@@ -1243,6 +1244,9 @@ func (c *Client) ListContainers(ctx context.Context) ([]types.ActualContainer, e
 				applyInspect(&result[i], r, meshNet)
 			}
 		}
+		// Repair resolvers on every poll: covers containers placed before the
+		// repair existed and any that were recreated outside a placement.
+		c.pinResolvers(inspected)
 	}
 	return result, nil
 }
@@ -1469,6 +1473,7 @@ func (c *Client) ComposeUpWithSecrets(ctx context.Context, workloadID, specHash 
 		return err
 	}
 	pruneStackSecrets(spec)
+	c.pinContainers(ctx, c.stackContainerNames(ctx, spec.Name))
 	// A fresh placement restores the project, superseding any recovery a
 	// mesh migration left pending for it.
 	c.pendingMu.Lock()
@@ -1674,9 +1679,11 @@ type serviceInfo struct {
 
 // ContainerInspectResult holds the fields we surface from `nerdctl inspect`.
 type ContainerInspectResult struct {
-	ID    string `json:"Id"`
-	Name  string `json:"Name"`
-	State struct {
+	ID   string `json:"Id"`
+	Name string `json:"Name"`
+	// ResolvConfPath is the host file the container mounts as /etc/resolv.conf.
+	ResolvConfPath string `json:"ResolvConfPath"`
+	State          struct {
 		Status    string `json:"Status"`
 		Running   bool   `json:"Running"`
 		Pid       int    `json:"Pid"`

@@ -30,7 +30,7 @@ func TestListenerStatusRoundTrip(t *testing.T) {
 	if bad := st.NotReady(); len(bad) != 1 || bad[0].Service != "web" {
 		t.Fatalf("NotReady = %+v", bad)
 	}
-	if st.Stale(now.Add(StatusStaleAfter - time.Second)) || !st.Stale(now.Add(StatusStaleAfter+time.Second)) {
+	if st.Stale(now.Add(StatusStaleAfter-time.Second)) || !st.Stale(now.Add(StatusStaleAfter+time.Second)) {
 		t.Error("staleness threshold wrong")
 	}
 	if StatusPath("/data/proxy/config.json") != "/data/proxy/listeners.json" || StatusPathFor("/data") != "/data/proxy/listeners.json" {
