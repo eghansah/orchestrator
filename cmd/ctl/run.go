@@ -119,6 +119,7 @@ func runStackCmd(server string, args []string) {
 	file := fs.String("f", "", "path to compose file (required)")
 	replicas := fs.Int("replicas", 1, "number of stack instances to run across nodes")
 	relocatable := fs.Bool("relocatable", false, "allow moving to another node when its node is lost, even with volumes")
+	update := fs.Bool("update", false, "replace the definition of the existing stack of that name in place, keeping its node, secrets and volumes")
 	wait, timeout := waitFlags(fs)
 	var secrets, secretMounts, configs, workloadSecrets, globalSecrets, owners stringList
 	fs.Var(&workloadSecrets, "workload-secret", "mount a service's own secret at /run/secrets/NAME, as `SERVICE:NAME` (repeatable); set it with \"ctl secret set\"")
@@ -128,7 +129,7 @@ func runStackCmd(server string, args []string) {
 	fs.Var(&secretMounts, "secret-mount", "mount secret as a file `SERVICE:secret_name[:target[:mode]]` (repeatable)")
 	fs.Var(&configs, "config", "inject config value as env var `ENV_VAR=config_name` (repeatable)")
 	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: ctl stack --name NAME -f FILE [--secret ENV_VAR=secret_name] [--secret-mount SERVICE:secret_name[:target[:mode]]] [--config ENV_VAR=config_name]")
+		fmt.Fprintln(os.Stderr, "Usage: ctl stack --name NAME -f FILE [--update] [--secret ENV_VAR=secret_name] [--secret-mount SERVICE:secret_name[:target[:mode]]] [--config ENV_VAR=config_name]")
 		fs.PrintDefaults()
 	}
 	_ = fs.Parse(args)
@@ -162,6 +163,7 @@ func runStackCmd(server string, args []string) {
 	defer cancel()
 
 	resp, err := client.SubmitStack(c, &gen.SubmitStackRequest{
+		Update: *update,
 		Spec: &gen.ComposeStackSpec{
 			Name:         *name,
 			Replicas:     int32(*replicas),

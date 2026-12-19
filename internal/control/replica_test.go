@@ -28,8 +28,9 @@ type fakeNode struct {
 	removed    []string
 	removeKeep []bool // KeepVolumes of every removal attempt, failed ones included
 	failRemove bool
-	onPlace    func() // runs during a placement, like a slow image pull
-	reject     string // if set, placements are refused with this reason
+	onPlace    func()                     // runs during a placement, like a slow image pull
+	reject     string                     // if set, placements are refused with this reason
+	rejectFn   func(*gen.Workload) string // if set and it returns a reason, that placement is refused
 
 	logsReqs []*gen.GetContainerLogsRequest // every GetContainerLogs request, in order
 	logs     []*gen.NodeContainerLogs       // what GetContainerLogs answers
@@ -70,9 +71,12 @@ func (n *fakeNode) PlaceWorkload(_ context.Context, req *gen.PlaceWorkloadReques
 	n.mu.Lock()
 	n.placed = append(n.placed, req.Workload.Id)
 	n.logins = append(n.logins, req.Workload.RegistryLogins)
-	onPlace, reject := n.onPlace, n.reject
+	onPlace, reject, rejectFn := n.onPlace, n.reject, n.rejectFn
 	n.onPlace = nil
 	n.mu.Unlock()
+	if rejectFn != nil && reject == "" {
+		reject = rejectFn(req.Workload)
+	}
 	if reject != "" {
 		return &gen.PlaceWorkloadResponse{Reason: reject}, nil
 	}

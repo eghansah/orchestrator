@@ -655,8 +655,11 @@ func (x *SubmitContainerRequest) GetSpec() *ContainerSpec {
 }
 
 type SubmitStackRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Spec          *ComposeStackSpec      `protobuf:"bytes,1,opt,name=spec,proto3" json:"spec,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Spec  *ComposeStackSpec      `protobuf:"bytes,1,opt,name=spec,proto3" json:"spec,omitempty"`
+	// update replaces the definition of the existing stack of that name in place
+	// (same ID, node, secrets and volumes) instead of creating a new one.
+	Update        bool `protobuf:"varint,2,opt,name=update,proto3" json:"update,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -698,11 +701,21 @@ func (x *SubmitStackRequest) GetSpec() *ComposeStackSpec {
 	return nil
 }
 
+func (x *SubmitStackRequest) GetUpdate() bool {
+	if x != nil {
+		return x.Update
+	}
+	return false
+}
+
 type SubmitResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	WorkloadId    string                 `protobuf:"bytes,1,opt,name=workload_id,json=workloadId,proto3" json:"workload_id,omitempty"`
-	Accepted      bool                   `protobuf:"varint,2,opt,name=accepted,proto3" json:"accepted,omitempty"`
-	Reason        string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"` // non-empty on rejection
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	WorkloadId string                 `protobuf:"bytes,1,opt,name=workload_id,json=workloadId,proto3" json:"workload_id,omitempty"`
+	Accepted   bool                   `protobuf:"varint,2,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	Reason     string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"` // non-empty on rejection
+	// rolled_back is set when an update failed and the previous definition is
+	// back in place; reason says why the update failed.
+	RolledBack    bool `protobuf:"varint,4,opt,name=rolled_back,json=rolledBack,proto3" json:"rolled_back,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -756,6 +769,13 @@ func (x *SubmitResponse) GetReason() string {
 		return x.Reason
 	}
 	return ""
+}
+
+func (x *SubmitResponse) GetRolledBack() bool {
+	if x != nil {
+		return x.RolledBack
+	}
+	return false
 }
 
 type ListWorkloadsRequest struct {
@@ -5695,14 +5715,17 @@ const file_control_proto_rawDesc = "" +
 	"\ttruncated\x18\x05 \x01(\bR\ttruncated\x12\x14\n" +
 	"\x05error\x18\x06 \x01(\tR\x05error\"I\n" +
 	"\x16SubmitContainerRequest\x12/\n" +
-	"\x04spec\x18\x01 \x01(\v2\x1b.orchestrator.ContainerSpecR\x04spec\"H\n" +
+	"\x04spec\x18\x01 \x01(\v2\x1b.orchestrator.ContainerSpecR\x04spec\"`\n" +
 	"\x12SubmitStackRequest\x122\n" +
-	"\x04spec\x18\x01 \x01(\v2\x1e.orchestrator.ComposeStackSpecR\x04spec\"e\n" +
+	"\x04spec\x18\x01 \x01(\v2\x1e.orchestrator.ComposeStackSpecR\x04spec\x12\x16\n" +
+	"\x06update\x18\x02 \x01(\bR\x06update\"\x86\x01\n" +
 	"\x0eSubmitResponse\x12\x1f\n" +
 	"\vworkload_id\x18\x01 \x01(\tR\n" +
 	"workloadId\x12\x1a\n" +
 	"\baccepted\x18\x02 \x01(\bR\baccepted\x12\x16\n" +
-	"\x06reason\x18\x03 \x01(\tR\x06reason\"K\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\x12\x1f\n" +
+	"\vrolled_back\x18\x04 \x01(\bR\n" +
+	"rolledBack\"K\n" +
 	"\x14ListWorkloadsRequest\x123\n" +
 	"\x06phases\x18\x01 \x03(\x0e2\x1b.orchestrator.WorkloadPhaseR\x06phases\"M\n" +
 	"\x15ListWorkloadsResponse\x124\n" +

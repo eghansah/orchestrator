@@ -205,6 +205,14 @@ func (s *Server) SubmitStack(ctx context.Context, req *gen.SubmitStackRequest) (
 		Phase:     types.PhasePending,
 		CreatedAt: time.Now(),
 	}
+	if req.Update {
+		return s.updateStack(ctx, wl)
+	}
+	if existing, ok := s.findStack(spec.Name); ok {
+		return nil, status.Errorf(codes.AlreadyExists,
+			"stack %q already exists (workload %s); to change its definition in place, keeping its node, secrets and volumes, submit it again with --update",
+			spec.Name, existing.ID)
+	}
 	return s.scheduleAndPlace(ctx, wl)
 }
 
