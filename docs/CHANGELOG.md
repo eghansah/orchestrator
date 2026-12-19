@@ -4,14 +4,7 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
-## Unreleased — Upgrades restart the services they replace
-
-- Fixed: re-running `install.sh` replaced the binaries but never restarted a running `orchestrator` or `proxyd`, so a node kept running the old version (and the old embedded `ingressd` image) until someone restarted it by hand. The installer now restarts them when their binary or unit file changed, and only if they were already running. A new `--no-restart` flag installs without restarting and prints the command to run later. On a cluster, upgrade non-leaders first and the leader last.
-- The docs claimed re-runs "restart only services whose configuration changed". That was not true; it now is.
-
----
-
-## Unreleased — Mesh range that does not clash with Tailscale
+## v0.4.2 — Mesh range that clears Tailscale and can be changed; upgrades restart services (2026-12-19)
 
 - Changed: a new cluster's mesh range is now `172.29.0.0/16`, not `100.64.0.0/10`, which clashed with Tailscale (containers on the mesh could not reach any Tailscale peer). Choose another with `--mesh-cidr` on the first node; the installer asks. Clusters created before stay on `100.64.0.0/10` until moved with `ctl mesh set-cidr`.
 - New: `ctl mesh set-cidr RANGE [--yes] [--wait]` moves a running cluster onto another range, `ctl mesh cidr` shows it and `ctl mesh status` shows a node's mesh network; all take `--json`. Without `--yes` the command shows each node's old and new subnet and changes nothing. The leader refuses a range that overlaps its own networks, cannot hold every node, or that a node has not been upgraded to accept. Each node then recreates its WireGuard device and `mesh0` on its new subnet, and managed workloads attached to it are placed again; a node whose own networks overlap the new range keeps its old network and says why. Web API: `GET`/`POST /api/mesh/cidr`, `GET /api/mesh/status`. Not exposed over MCP yet.
@@ -19,6 +12,8 @@ All notable changes to the Orchestrator are documented here.
 - New: the range is checked against the host's interfaces and routes before the first mesh subnet is handed out, and the orchestrator refuses to start the mesh on an overlap, naming the networks. `orchestrator --check-mesh-cidr RANGE` runs the same check.
 - Fixed: the "mesh range overlaps a network interface" system warning appeared on nodes that do not use the mesh, and ignored routes. It now shows only on mesh nodes and covers routes.
 - Cluster protocol is now 8 (a new command sets the range).
+- Fixed: re-running `install.sh` replaced the binaries but never restarted a running `orchestrator` or `proxyd`, so a node kept running the old version (and the old embedded `ingressd` image) until someone restarted it by hand. The installer now restarts them when their binary or unit file changed, and only if they were already running. A new `--no-restart` flag installs without restarting and prints the command to run later. On a cluster, upgrade non-leaders first and the leader last.
+- The docs claimed re-runs "restart only services whose configuration changed". That was not true; it now is.
 
 ---
 
