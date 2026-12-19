@@ -175,6 +175,34 @@ shipped. What remains is the per-secret rotation policy system:
   `restart`/`cutover` would be a brief blip per instance rather than a coordinated roll.
 - **Needs:** design doc; rolling-restart support across replicas.
 
+## 🟡 Local users (sign-in without a directory)
+
+Console and `ctl login` users exist only as an LDAP/AD allowlist today: the
+password is checked against the directory, and the one other login is the shared
+`admin` password, which stops working once any user exists. A site with no
+directory has no way to give people their own accounts.
+
+- **Idea:** local users as a second, **opt-in** provider next to LDAP. Same
+  accounts list and MFA; passwords set with `ctl user create` / `ctl user passwd`
+  (with `--json`); the shared `admin` login stays as first-run and break-glass.
+- **Open decision, where the hash lives:**
+  - *In the cluster state* (argon2id, salted): simple, but the hash is on every
+    node, in the Raft log and in snapshots and backups, and an old hash stays in
+    the log until compaction. Needs a new Raft command (protocol 9), so every
+    node is upgraded first; check how an older binary handles an unknown command
+    before shipping.
+  - *In OpenBao userpass*: no hash ever enters the cluster state, but nobody can
+    sign in with a password while OpenBao is sealed (after every reboot), and it
+    is a single instance that not every cluster has.
+- **Also wanted either way:** send logins to the leader. The failed-attempt
+  limiter and the sessions live in each node's memory, so guesses spread across N
+  nodes get N times the allowance. This applies to LDAP logins today too.
+- **Must not leak:** the hash stays out of the API, the export bundle and logs;
+  an unknown user takes as long to refuse as a wrong password.
+- **Status:** discussed, not designed. No design doc yet. Local accounts also
+  lose the directory's central lockout and instant offboarding, so disabling a
+  leaver becomes a manual step; the docs would have to say so.
+
 ## 🔴 Network isolation (per-workload network segmentation)
 
 Let a user create named networks and assign a workload to one at creation
