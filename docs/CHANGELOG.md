@@ -6,7 +6,9 @@ All notable changes to the Orchestrator are documented here.
 
 ## Unreleased — Mesh range that does not clash with Tailscale
 
-- Changed: a new cluster's mesh range is now `172.29.0.0/16`, not `100.64.0.0/10`, which clashed with Tailscale (containers on the mesh could not reach any Tailscale peer). Choose another with `--mesh-cidr` on the first node; the installer asks. Clusters created before keep `100.64.0.0/10`; moving one means creating it again.
+- Changed: a new cluster's mesh range is now `172.29.0.0/16`, not `100.64.0.0/10`, which clashed with Tailscale (containers on the mesh could not reach any Tailscale peer). Choose another with `--mesh-cidr` on the first node; the installer asks. Clusters created before stay on `100.64.0.0/10` until moved with `ctl mesh set-cidr`.
+- New: `ctl mesh set-cidr RANGE [--yes] [--wait]` moves a running cluster onto another range, `ctl mesh cidr` shows it and `ctl mesh status` shows a node's mesh network; all take `--json`. Without `--yes` the command shows each node's old and new subnet and changes nothing. The leader refuses a range that overlaps its own networks, cannot hold every node, or that a node has not been upgraded to accept. Each node then recreates its WireGuard device and `mesh0` on its new subnet, and managed workloads attached to it are placed again; a node whose own networks overlap the new range keeps its old network and says why. Web API: `GET`/`POST /api/mesh/cidr`, `GET /api/mesh/status`. Not exposed over MCP yet.
+- Fixed: a node given a different mesh address kept its old WireGuard device, so with the netstack backend the new address was never used until a restart.
 - New: the range is checked against the host's interfaces and routes before the first mesh subnet is handed out, and the orchestrator refuses to start the mesh on an overlap, naming the networks. `orchestrator --check-mesh-cidr RANGE` runs the same check.
 - Fixed: the "mesh range overlaps a network interface" system warning appeared on nodes that do not use the mesh, and ignored routes. It now shows only on mesh nodes and covers routes.
 - Cluster protocol is now 8 (a new command sets the range).

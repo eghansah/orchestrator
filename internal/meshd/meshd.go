@@ -45,6 +45,7 @@ type Manager struct {
 
 	mu       sync.Mutex
 	dev      Device // nil until this node's mesh address is assigned
+	devAddr  string // the address dev was created with
 	lastUAPI string // last config applied, so we skip redundant Configure calls
 
 	expectedPeers, configuredPeers int
@@ -96,12 +97,22 @@ func (m *Manager) Reconcile(nodes map[string]types.Node, selfID string) (err err
 	m.configuredPeers = len(peers)
 	uapi := RenderUAPI(m.priv, m.listenPort, peers)
 
+	// The device takes its address when it is created, so a node that is given
+	// a different one (the cluster's mesh range changed) needs a new device. The
+	// old one is closed first: it holds the listen port.
+	if m.dev != nil && m.devAddr != self.MeshAddr {
+		slog.Info("mesh address changed; recreating the device", "from", m.devAddr, "to", self.MeshAddr)
+		if err := m.dev.Close(); err != nil {
+			return fmt.Errorf("close wireguard device on %s: %w", m.devAddr, err)
+		}
+		m.dev, m.devAddr, m.lastUAPI = nil, "", ""
+	}
 	if m.dev == nil {
 		dev, err := m.newDevice(self.MeshAddr)
 		if err != nil {
 			return fmt.Errorf("create wireguard device on %s: %w", self.MeshAddr, err)
 		}
-		m.dev = dev
+		m.dev, m.devAddr = dev, self.MeshAddr
 		slog.Info("mesh device up", "addr", self.MeshAddr, "subnet", self.MeshSubnet, "listen_port", m.listenPort)
 	}
 

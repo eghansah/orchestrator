@@ -43,7 +43,7 @@ func TestMeshWarningNamesTheNetworkAndTheFix(t *testing.T) {
 	if len(warnings) == 0 {
 		t.Skip("this machine has no IPv4 networks to overlap")
 	}
-	for _, want := range []string{"overlaps the cluster's mesh range", "--mesh-cidr", "mesh tunnel"} {
+	for _, want := range []string{"overlaps the cluster's mesh range", "ctl mesh set-cidr", "mesh tunnel"} {
 		if !strings.Contains(warnings[0], want) {
 			t.Errorf("warning lacks %q:\n%s", want, warnings[0])
 		}

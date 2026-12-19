@@ -135,14 +135,14 @@ must be IPv4, between `/10` and `/24`.
 
 Three rules are built in:
 
-1. **One range for the whole cluster, chosen when it is created.** The leader
-   carves a `/24` per node out of it, so every node must agree. It is stored in
-   the cluster state, not a per-node flag, and set with `--mesh-cidr` on the
-   first node (the installer asks; `install.sh --mesh --mesh-cidr RANGE`). Once
-   any node has a mesh subnet, the flag is ignored: moving the range would
-   renumber running nodes. A cluster created before the range was settable keeps
-   `100.64.0.0/10`; there is no in-place change for it yet, so create it again on
-   a new range if it clashes.
+1. **One range for the whole cluster.** The leader carves a `/24` per node out
+   of it, so every node must agree. It is stored in the cluster state, not a
+   per-node flag. Choose it with `--mesh-cidr` on the first node (the installer
+   asks; `install.sh --mesh --mesh-cidr RANGE`). Once any node has a mesh
+   subnet that flag is ignored, so restarting a node never renumbers the
+   cluster. Change a running cluster's range with `ctl mesh set-cidr` (see
+   [Changing the range of a running cluster](#changing-the-range-of-a-running-cluster)).
+   A cluster created before the range was settable is on `100.64.0.0/10`.
 2. **Refuses to start on a clash.** Before the first mesh subnet is handed out,
    the leader compares the range against this host's interface addresses and
    routes. On an overlap the orchestrator exits with the networks it found and
@@ -156,6 +156,43 @@ Three rules are built in:
    mesh is on.
 
 (The per-node slice size, `/24`, i.e. 254 containers per node, is fixed.)
+
+## Changing the range of a running cluster
+
+```bash
+ctl mesh cidr                          # the range, and each node's subnet
+ctl mesh set-cidr 172.28.0.0/16        # shows the plan; changes nothing
+ctl mesh set-cidr 172.28.0.0/16 --yes --wait
+ctl mesh status                        # this node's mesh network and peers
+```
+
+Without `--yes` the command lists every node's current and new subnet and
+exits with status 2. All of them accept `--json`.
+
+What a change does:
+
+- **Every node gets a new `/24`** from the new range, in node-ID order, and
+  new mesh addresses. The leader refuses the request if the range overlaps its
+  own interfaces or routes, cannot hold every node (a `/24` holds one), or a
+  node has not been upgraded to a build that knows the command.
+- **Each node then rebuilds its own mesh network.** The WireGuard device is
+  recreated on the new address, `meshrouterd` is recreated, and `mesh0` is
+  removed and created again on the new subnet. Managed containers and stacks
+  attached to it are removed and placed again by the reconciler, which brings
+  them back with addresses in the new range; expect them to be down for about a
+  minute. System services (`ingressd`, `meshrouterd`) are suspended and
+  restarted. A container that was **not** started by the orchestrator and is
+  attached to `mesh0` blocks the move on that node until you detach it.
+- **A node whose own networks overlap the new range keeps its old mesh network**
+  and reports why in `ctl mesh status` (`error`). The cluster-wide range has
+  already changed, so free the overlap or move the cluster to another range.
+- **`--wait`** returns once the node `ctl` is connected to has moved. Other
+  nodes move on their own; check each with `ctl --server NODE mesh status`.
+- **During the move**, a node that has moved and one that has not are on
+  different subnets, so mesh traffic between them should not flow until both
+  have caught up. Each node follows the cluster state on its own schedule. This
+  has been exercised on one node only; run the first change on a cluster you
+  can afford to disturb.
 
 ## How nodes find each other
 

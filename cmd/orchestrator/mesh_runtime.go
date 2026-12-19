@@ -3,7 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"net/netip"
+	"strings"
 	"sync"
 	"time"
 
@@ -111,7 +114,15 @@ func meshNetworkLoop(ctx context.Context, peer *internraft.Peer, nc *nerdctl.Cli
 		key := n.MeshSubnet + "\x00" + n.MeshAddr + "\x00" + meshCIDR
 		if key != lastKey || !healthy || time.Since(lastCheck) >= meshCheckInterval {
 			lastCheck = time.Now()
-			err := nc.EnsureMeshNetwork(ctx, spec, meshMigrationHooks(cfg, services, workloadID))
+			// Moving the network onto a new range is the one change that can put
+			// it on top of a network this host really uses, so look first.
+			var err error
+			if exists, drift, checkErr := nc.CheckMeshNetwork(ctx, spec); checkErr == nil {
+				err = rangeMoveRefused(spec, exists, drift)
+			}
+			if err == nil {
+				err = nc.EnsureMeshNetwork(ctx, spec, meshMigrationHooks(cfg, services, workloadID))
+			}
 			now := time.Now()
 			if err != nil {
 				healthy = false
@@ -194,4 +205,37 @@ func meshMigrationHooks(cfg config, services *systemservices.Controller, workloa
 		SuspendSystem:    services.Suspend,
 		WorkloadID:       workloadID,
 	}
+}
+
+// movesRange reports whether drift is the network no longer matching the
+// cluster's range, as opposed to an MTU or similar repair.
+func movesRange(drift nerdctl.MeshDrift) bool {
+	for _, d := range drift {
+		if strings.HasPrefix(d, "subnet is not") || strings.HasPrefix(d, "gateway is") || strings.HasPrefix(d, "route ") {
+			return true
+		}
+	}
+	return false
+}
+
+// rangeMoveRefused returns an error when rebuilding this node's mesh network on
+// spec's range would overlap a network this host uses. The node then keeps its
+// current network and its workloads keep reaching the real one; the operator
+// frees the overlap or moves the cluster to another range (ctl mesh set-cidr).
+// A network that does not exist yet is not held back: a new node on a range
+// that overlaps is only warned about.
+func rangeMoveRefused(spec nerdctl.MeshNetworkSpec, exists bool, drift nerdctl.MeshDrift) error {
+	if !exists || !movesRange(drift) {
+		return nil
+	}
+	p, err := netip.ParsePrefix(spec.MeshCIDR)
+	if err != nil {
+		return nil
+	}
+	conflicts := hostConflicts(p.Masked())
+	if len(conflicts) == 0 {
+		return nil
+	}
+	return fmt.Errorf("not moving the mesh network onto %s, so this node keeps its current one: %s",
+		spec.MeshCIDR, meshcidr.Describe(p.Masked(), conflicts))
 }

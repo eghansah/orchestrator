@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/eghansah/orchestrator/internal/meshcidr"
+	"github.com/eghansah/orchestrator/internal/nerdctl"
 	internraft "github.com/eghansah/orchestrator/internal/raft"
 	"github.com/eghansah/orchestrator/pkg/types"
 )
@@ -132,5 +133,43 @@ func TestCheckMeshCIDRCommand(t *testing.T) {
 	errOut.Reset()
 	if code := checkMeshCIDRCommand("nonsense", &out, &errOut); code != 1 || errOut.Len() == 0 {
 		t.Fatalf("invalid range: code %d, err %q", code, errOut.String())
+	}
+}
+
+func TestANodeKeepsItsMeshNetworkRatherThanMoveOntoARealOne(t *testing.T) {
+	spec := nerdctl.MeshNetworkSpec{Name: "mesh0", Subnet: "172.28.0.0/24", Gateway: "172.28.0.1", MeshCIDR: "172.28.0.0/16"}
+	moved := nerdctl.MeshDrift{"subnet is not 172.28.0.0/24", "route 172.28.0.0/16 via 172.28.0.1 missing"}
+	clash := func(netip.Prefix) []meshcidr.HostNet {
+		return []meshcidr.HostNet{{What: `interface "eth0"`, Prefix: netip.MustParsePrefix("172.28.9.0/24")}}
+	}
+	old := hostConflicts
+	t.Cleanup(func() { hostConflicts = old })
+
+	hostConflicts = clash
+	err := rangeMoveRefused(spec, true, moved)
+	if err == nil {
+		t.Fatal("moved onto a range that overlaps this host")
+	}
+	for _, want := range []string{"keeps its current one", `interface "eth0" is on 172.28.9.0/24`} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("message lacks %q:\n%v", want, err)
+		}
+	}
+	// Not a move of the range: an MTU repair on a host that already overlaps (a
+	// cluster still on 100.64.0.0/10 beside Tailscale) must still go ahead.
+	if err := rangeMoveRefused(spec, true, nerdctl.MeshDrift{"MTU is 1500, want 1380"}); err != nil {
+		t.Errorf("an MTU repair was held back: %v", err)
+	}
+	// A network that does not exist yet is created, with only a warning to follow.
+	if err := rangeMoveRefused(spec, false, nil); err != nil {
+		t.Errorf("first creation was held back: %v", err)
+	}
+	// And when nothing overlaps, the move goes ahead.
+	hostConflicts = func(netip.Prefix) []meshcidr.HostNet { return nil }
+	if err := rangeMoveRefused(spec, true, moved); err != nil {
+		t.Errorf("a clear move was held back: %v", err)
+	}
+	if !movesRange(nerdctl.MeshDrift{"gateway is 1.1.1.1, want 2.2.2.2"}) || movesRange(nil) {
+		t.Error("movesRange misclassifies the drift")
 	}
 }

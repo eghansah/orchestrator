@@ -169,6 +169,8 @@ doneFlags:
 		contextCmd(rest)
 	case "token":
 		tokenCmd(webBase, rest)
+	case "mesh":
+		meshCmd(webBase, rest)
 	case "version":
 		fmt.Println(version)
 	case "help", "--help", "-h":
@@ -201,6 +203,7 @@ Commands:
   logout  Revoke this context's token and delete the local copy
   context  List, switch, add or remove saved clusters
   token   List, create or revoke API tokens
+  mesh    Show or change the cluster's mesh range, and a node's mesh status
   domain  Manage domains and their TLS certificates (including Let's Encrypt)
   deploy  Deploy an app from a Compose file and follow it
   rollback Restore an earlier release of an app
