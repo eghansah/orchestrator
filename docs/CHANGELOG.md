@@ -4,7 +4,7 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
-## Unreleased — Standalone client download
+## v0.4.3 — Standalone client download (2026-12-19)
 
 - New: `ctl` is published on its own as `ctl-<version>-<os>-<arch>` for Linux and macOS (amd64 and arm64), and `scripts/get-ctl.sh` downloads it, checks it against `checksums.sha256` and installs it to `~/.local/bin`, with no root and no runtime. Server nodes still use `get.sh`. The macOS builds have not been run on a Mac. Windows is not packaged.
 
