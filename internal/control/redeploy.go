@@ -66,6 +66,9 @@ func (s *Server) RedeployKeepingData(ctx context.Context, next types.Workload) (
 		spec := *next.Stack
 		updated.Stack = &spec
 	}
+	if err := checkSubmittedPorts(updated); err != nil {
+		return nil, true, err
+	}
 	if err := s.checkSubmittedSecrets(updated); err != nil {
 		return nil, true, err
 	}

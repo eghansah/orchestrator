@@ -206,6 +206,9 @@ func (s *Server) SubmitStack(ctx context.Context, req *gen.SubmitStackRequest) (
 
 // scheduleAndPlace picks a node, commits to Raft, then calls PlaceWorkload on the agent.
 func (s *Server) scheduleAndPlace(ctx context.Context, wl types.Workload) (*gen.SubmitResponse, error) {
+	if err := checkSubmittedPorts(wl); err != nil {
+		return nil, err
+	}
 	if err := s.checkSubmittedSecrets(wl); err != nil {
 		return nil, err
 	}

@@ -5,19 +5,19 @@ import (
 	"slices"
 	"strings"
 
-	internraft "github.com/eghansah/orchestrator/internal/raft"
 	"github.com/eghansah/orchestrator/pkg/types"
 	"gopkg.in/yaml.v3"
 )
 
-// rewriteComposePorts replaces short-form port declarations in a compose YAML
-// with loopback bindings using the FSM-assigned AllocatedPorts, e.g.:
+// rewriteComposePorts replaces port declarations in a compose YAML with
+// loopback bindings using the FSM-assigned AllocatedPorts, e.g.:
 //
 //   - "8080:80"  →  - "127.0.0.1:30001:80/tcp"
 //   - "80"       →  - "127.0.0.1:30001:80/tcp"
 //
-// Lines that don't match a known container port are left unchanged.
-// Long-form (target:/published:) entries are not rewritten.
+// Short and long form entries are handled, whether the list is written inline
+// (ports: ["80"]) or as a block. Entries that don't match an allocation are
+// left unchanged. Allocations are matched to entries in document order.
 func rewriteComposePorts(yaml string, allocations []types.PortAllocation) string {
 	if len(allocations) == 0 {
 		return yaml
@@ -43,31 +43,16 @@ func rewriteComposePorts(yaml string, allocations []types.PortAllocation) string
 	// counters tracks how many times each container port has been rewritten so
 	// far, used to pick the correct binding from the slice above.
 	counters := make(map[uint32]int)
-
-	lines := strings.Split(yaml, "\n")
-	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if !strings.HasPrefix(trimmed, "- ") {
-			continue
-		}
-		val := strings.TrimSpace(strings.TrimPrefix(trimmed, "- "))
-		val = strings.Trim(val, "\"'")
-
-		containerPort, _ := internraft.PortContainerSide(val)
-		if containerPort == 0 {
-			continue
-		}
-		bindings := byContainer[containerPort]
-		idx := counters[containerPort]
+	return types.RewriteComposePorts(yaml, func(p types.ComposePort) (string, bool) {
+		bindings := byContainer[p.ContainerPort]
+		idx := counters[p.ContainerPort]
 		if idx >= len(bindings) {
-			continue
+			return "", false
 		}
+		counters[p.ContainerPort]++
 		b := bindings[idx]
-		counters[containerPort]++
-		indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
-		lines[i] = fmt.Sprintf(`%s- "127.0.0.1:%d:%d/%s"`, indent, b.allocated, containerPort, b.proto)
-	}
-	return strings.Join(lines, "\n")
+		return fmt.Sprintf("127.0.0.1:%d:%d/%s", b.allocated, p.ContainerPort, b.proto), true
+	})
 }
 
 // injectMeshNetwork rewrites a compose YAML so that every service is attached
