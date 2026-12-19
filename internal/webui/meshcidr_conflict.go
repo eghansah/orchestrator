@@ -2,61 +2,44 @@ package webui
 
 import (
 	"fmt"
-	"net"
+	"net/netip"
 
-	"github.com/eghansah/orchestrator/internal/nettroubleshoot"
+	"github.com/eghansah/orchestrator/internal/meshcidr"
+	"github.com/eghansah/orchestrator/internal/raft"
 )
 
-// checkMeshCIDROverlap warns if the cluster's configured mesh overlay CIDR
-// overlaps a subnet already live on one of this node's real network
-// interfaces. The mesh CIDR defaults to RFC 6598 space (100.64.0.0/10)
-// specifically because it "almost never collides with real LANs" (see
-// internal/raft/fsm.go), but some cloud providers hand out private/VPC
-// addresses from that exact range. When that happens, a per-node mesh /24
-// carved from the pool can be numerically identical to the host's real
-// underlay subnet: containers get a mesh gateway address that looks like the
-// host's real router but is actually an unrelated, disconnected nerdctl
-// bridge, and traffic to real hosts on that network silently times out
-// instead of reaching them.
+// checkMeshCIDROverlap warns when the cluster's mesh range overlaps a network
+// this node really uses, an interface subnet or a route.
+//
+// The mesh sends everything inside its range into its tunnel, not only the /24
+// each node owns. So a containers' route to a real network inside the range
+// (a Tailscale peer, a VPN, a LAN) ends up in the tunnel and goes nowhere, and a
+// carved /24 that equals a real subnet gives containers a gateway address that
+// looks like the host's router but is not.
 func checkMeshCIDROverlap(meshCIDR string) []string {
 	if meshCIDR == "" {
 		return nil
 	}
-	_, meshNet, err := net.ParseCIDR(meshCIDR)
+	p, err := netip.ParsePrefix(meshCIDR)
 	if err != nil {
 		return nil
 	}
-
-	ifaces, err := net.Interfaces()
-	if err != nil {
-		return nil
-	}
-
 	var warnings []string
-	for _, iface := range ifaces {
-		addrs, err := iface.Addrs()
-		if err != nil {
-			continue
-		}
-		for _, addr := range addrs {
-			ipNet, ok := addr.(*net.IPNet)
-			if !ok || ipNet.IP.To4() == nil || ipNet.IP.IsLoopback() {
-				continue
-			}
-			if !nettroubleshoot.CIDRsOverlap(meshNet, ipNet) {
-				continue
-			}
-			warnings = append(warnings, fmt.Sprintf(
-				"This node's network interface %q is on %s, which overlaps the cluster's mesh overlay CIDR "+
-					"(%s). Mesh subnets are carved from that range and handed to containers as their own "+
-					"private addresses; if a carved /24 collides with this interface's real subnet, containers "+
-					"get a mesh gateway address that looks identical to but is disconnected from the host's "+
-					"real router, and traffic to real hosts on that network can silently time out instead of "+
-					"reaching them. Set the cluster's mesh CIDR to a range that doesn't overlap any node's "+
-					"real network.",
-				iface.Name, ipNet.String(), meshCIDR,
-			))
-		}
+	for _, c := range meshcidr.HostConflicts(p.Masked()) {
+		warnings = append(warnings, fmt.Sprintf(
+			"This node's %s is on %s, which overlaps the cluster's mesh range (%s). Containers on the mesh "+
+				"cannot reach that network: traffic for it is sent into the mesh tunnel instead. The range is "+
+				"chosen when the cluster is created (--mesh-cidr, default %s), so to change it create the cluster "+
+				"on a range that overlaps no node's real network.",
+			c.What, c.Prefix, meshCIDR, meshcidr.Default))
 	}
 	return warnings
+}
+
+// meshOnThisNode reports whether this node takes part in the mesh, which is
+// when it has been given a mesh subnet. A node without the mesh has nothing to
+// collide with, so it is not warned.
+func meshOnThisNode(st raft.ClusterState, nodeID string) bool {
+	n, ok := st.Nodes[nodeID]
+	return ok && n.MeshSubnet != ""
 }

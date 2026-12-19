@@ -54,6 +54,10 @@ Now `web` on Node A can dial `db` on Node B directly at `100.64.2.5`, as if they
 were plugged into the same switch — even though they're on different machines.
 This private, cluster-wide network is what we'll call the **mesh**.
 
+> The `100.64.x` addresses in the examples on this page are only illustrations.
+> A new cluster's range is `172.29.0.0/16` by default and you can choose another;
+> see [Choosing the address range](#choosing-the-address-range).
+
 ## The constraint that shapes everything
 
 This project runs **without root / without special privileges**. We can't touch
@@ -99,44 +103,59 @@ one flat private network.
    (Node A)              routing rule          (encrypted)
 ```
 
-## Choosing the address range (configurable)
+## Choosing the address range
 
-`100.64.x` above is just an example — **the range is a setting you choose**, and you
-*must* pick one that doesn't clash with the real network your machines already use.
+The mesh gives containers private addresses from one range, and the range must
+not overlap any real network those containers reach: your LAN, a VPN, Tailscale,
+Docker. The reason is how the mesh routes. Each node owns a `/24` of the range,
+but the route inside a container covers the **whole** range, and `meshrouterd`
+sends everything in it into the tunnel. A real host that happens to sit inside
+the range is therefore unreachable from mesh containers: the traffic goes into
+the tunnel and nowhere else. Keep the range as small as the cluster needs, since
+a larger range captures more of the address space.
 
-Here's why it matters. The "send it through the tunnel" rule only lives inside the
-container sandbox, so it never touches your host's own networking. But if the mesh
-range overlaps a real network your containers need to reach (say a database on your
-LAN), a container trying to reach that real machine could get sent into the tunnel
-by mistake. So the one rule is: **the mesh range must not overlap any real network
-your containers talk to.**
+**Default: `172.29.0.0/16`** (256 nodes). It is ordinary private address space,
+so software that only treats RFC 1918 ranges as private still does, and it is
+high in `172.16.0.0/12`, which Docker reaches last (it carves from `172.17`
+upward) and which AWS default VPCs use only at `172.31.0.0/16`. The previous
+default, `100.64.0.0/10`, is the block Tailscale draws every node address from,
+so it clashed for anyone running Tailscale. Do not use the whole `172.16.0.0/12`
+as the range: it would route every real network in that block into the tunnel.
 
-Private addresses come in a few reserved blocks. If your network already uses the
-common ones, pick a free one:
-
-| Block | Looks like | Notes |
+| Range | Fits when | Watch out for |
 |---|---|---|
-| `10.0.0.0/8` | `10.*` | often already used on company/home LANs |
-| `192.168.0.0/16` | `192.168.*` | the typical home-router range |
-| `172.16.0.0/12` | `172.16.*`–`172.31.*` | often free; good fallback |
-| `100.64.0.0/10` | `100.64.*`–`100.127.*` | reserved for exactly this kind of overlay; almost never used locally |
+| `172.29.0.0/16` (default) | most hosts | Docker or a VPN that already uses it |
+| another `/16` in `172.16.0.0/12`, e.g. `172.28.0.0/16` | the default is taken | Docker bridges from `172.17` up, AWS `172.31.0.0/16` |
+| `198.19.0.0/16` | nothing else on the node uses it | not RFC 1918, so some tools treat it as public; proxy tools such as Clash use `198.18.0.0/16` |
+| `10.x.0.0/16`, `192.168.x.0/22` | you know your network | very commonly used by LANs and VPNs |
 
-**Default: `100.64.0.0/10`.** It's the safest pick because hardly any real network
-uses it (it's the same range Tailscale picks, for the same reason). Override it
-(e.g. to `172.20.0.0/16`) if that suits you better.
+Avoid `100.64.0.0/10` while Tailscale is in use, `169.254.0.0/16` (link-local),
+`240.0.0.0/4` (reserved) and any range your VPN pushes routes for. The range
+must be IPv4, between `/10` and `/24`.
 
-Two safety rules built into the setting:
+Three rules are built in:
 
-1. **One range for the whole cluster.** The leader carves per-node slices out of it,
-   so every node must agree. It's set **once when the cluster is created** and stored
-   in shared state — not a per-node flag that could drift out of sync.
-2. **Refuses to start on a clash.** When a node starts, it compares the chosen range
-   against the addresses its own host actually uses. If they overlap, it stops with a
-   clear error instead of silently breaking traffic — your protection against the
-   `10.*` / `192.*` collision.
+1. **One range for the whole cluster, chosen when it is created.** The leader
+   carves a `/24` per node out of it, so every node must agree. It is stored in
+   the cluster state, not a per-node flag, and set with `--mesh-cidr` on the
+   first node (the installer asks; `install.sh --mesh --mesh-cidr RANGE`). Once
+   any node has a mesh subnet, the flag is ignored: moving the range would
+   renumber running nodes. A cluster created before the range was settable keeps
+   `100.64.0.0/10`; there is no in-place change for it yet, so create it again on
+   a new range if it clashes.
+2. **Refuses to start on a clash.** Before the first mesh subnet is handed out,
+   the leader compares the range against this host's interface addresses and
+   routes. On an overlap the orchestrator exits with the networks it found and
+   asks for another `--mesh-cidr`. `orchestrator --check-mesh-cidr RANGE` runs
+   the same check on its own, and `install.sh` uses it to re-ask until the
+   answer is clear. It checks the node it runs on; a different node's networks
+   are only reported by that node's own warning.
+3. **A warning on any mesh node that overlaps later.** A network added after the
+   cluster was created (installing Tailscale, say) can still overlap the range.
+   The system warnings list it on that node. They appear only on nodes where the
+   mesh is on.
 
-(The per-node slice size — `/24`, i.e. 254 containers per node — can also be made
-configurable, but the range itself is the setting that matters.)
+(The per-node slice size, `/24`, i.e. 254 containers per node, is fixed.)
 
 ## How nodes find each other
 

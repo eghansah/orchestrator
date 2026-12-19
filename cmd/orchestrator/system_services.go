@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/eghansah/orchestrator/internal/meshcidr"
 	"github.com/eghansah/orchestrator/internal/nerdctl"
 	internraft "github.com/eghansah/orchestrator/internal/raft"
 	"github.com/eghansah/orchestrator/internal/systemservices"
@@ -126,7 +127,7 @@ func registerMeshService(services *systemservices.Controller, peer *internraft.P
 		}
 		cidr := state.MeshCIDR
 		if cidr == "" {
-			cidr = "100.64.0.0/10"
+			cidr = meshcidr.Legacy
 		}
 		return reconcileMeshRouter(ctx, cfg, node.MeshAddr, node.MeshSubnet, cidr, native.BridgeDevice)
 	}, func(ctx context.Context) error { return stopSystemContainer(ctx, cfg, "meshrouterd") })

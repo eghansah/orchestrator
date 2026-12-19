@@ -4,6 +4,15 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## Unreleased — Mesh range that does not clash with Tailscale
+
+- Changed: a new cluster's mesh range is now `172.29.0.0/16`, not `100.64.0.0/10`, which clashed with Tailscale (containers on the mesh could not reach any Tailscale peer). Choose another with `--mesh-cidr` on the first node; the installer asks. Clusters created before keep `100.64.0.0/10`; moving one means creating it again.
+- New: the range is checked against the host's interfaces and routes before the first mesh subnet is handed out, and the orchestrator refuses to start the mesh on an overlap, naming the networks. `orchestrator --check-mesh-cidr RANGE` runs the same check.
+- Fixed: the "mesh range overlaps a network interface" system warning appeared on nodes that do not use the mesh, and ignored routes. It now shows only on mesh nodes and covers routes.
+- Cluster protocol is now 8 (a new command sets the range).
+
+---
+
 ## v0.4.1 — Mesh network on newer nerdctl; installer asks where the console listens (2026-12-18)
 
 - Fixed: on nerdctl 2.x the mesh network `mesh0` was never created. A missing network was reported as `no network found matching: mesh0`, which was not recognised as "missing", so `meshrouterd` failed every 5 seconds with `mesh network is not ready` and `ingressd` started without the mesh. It is now created as intended.

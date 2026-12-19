@@ -19,6 +19,7 @@ import (
 	raftboltdb "github.com/hashicorp/raft-boltdb/v2"
 	"go.etcd.io/bbolt"
 
+	"github.com/eghansah/orchestrator/internal/meshcidr"
 	"github.com/eghansah/orchestrator/pkg/types"
 )
 
@@ -601,6 +602,28 @@ func (p *Peer) ApplyAPIToken(t types.APIToken) error {
 // RemoveAPIToken revokes an API token.
 func (p *Peer) RemoveAPIToken(id string) error {
 	return p.apply(cmdRemoveAPIToken, id)
+}
+
+// NodeID is this node's ID in the cluster.
+func (p *Peer) NodeID() string { return p.config.NodeID }
+
+// SetMeshCIDR sets the cluster's mesh range and moves every node that already
+// has a mesh subnet into it. It returns the range in canonical form. The
+// strict operator rules (size, reserved blocks) are checked here, before the
+// command is written; an unchanged range causes no Raft write.
+func (p *Peer) SetMeshCIDR(cidr string) (string, error) {
+	prefix, err := meshcidr.Parse(cidr)
+	if err != nil {
+		return "", &RejectedError{err: err}
+	}
+	canonical := prefix.String()
+	if p.State().MeshCIDR == canonical {
+		return canonical, nil
+	}
+	if err := p.apply(cmdSetMeshCIDR, canonical); err != nil {
+		return "", err
+	}
+	return canonical, nil
 }
 
 // ApplyHeadlessService adds or updates a headless service. Callers validate

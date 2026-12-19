@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/eghansah/orchestrator/internal/meshcidr"
 	"github.com/eghansah/orchestrator/internal/meshd"
 	"github.com/eghansah/orchestrator/internal/nerdctl"
 	internraft "github.com/eghansah/orchestrator/internal/raft"
@@ -104,7 +105,7 @@ func meshNetworkLoop(ctx context.Context, peer *internraft.Peer, nc *nerdctl.Cli
 		}
 		meshCIDR := state.MeshCIDR
 		if meshCIDR == "" {
-			meshCIDR = "100.64.0.0/10"
+			meshCIDR = meshcidr.Legacy
 		}
 		spec := nerdctl.MeshNetworkSpec{Name: meshNetworkName, Subnet: n.MeshSubnet, Gateway: n.MeshAddr, MeshCIDR: meshCIDR, MTU: meshd.DefaultMTU}
 		key := n.MeshSubnet + "\x00" + n.MeshAddr + "\x00" + meshCIDR
