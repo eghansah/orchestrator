@@ -158,6 +158,14 @@ service ControlService {
   // forwarded to or requiring the leader.
   rpc RunNetworkTroubleshoot(RunNetworkTroubleshootRequest) returns (RunNetworkTroubleshootResponse);
 
+  // RunDoctor checks that what a deployment needs is in place: registry
+  // access for its images, OpenBao, container DNS, service backends, the
+  // ingress PROXY-protocol setup and HTTP-01 reachability. It changes nothing.
+  // Like RunNetworkTroubleshoot it is node-local: the node that receives it
+  // makes the connections and reads its own host files, and it does not
+  // require the leader.
+  rpc RunDoctor(RunDoctorRequest) returns (RunDoctorResponse);
+
   // InspectWorkload explains one workload's state without host access: the
   // last placement error, why a stack's services keep restarting, each
   // service's state and exit code, an app's release and health check. It
@@ -729,4 +737,28 @@ message DeleteRegistryRequest {
 
 message DeleteRegistryResponse {
   bool accepted = 1;
+}
+
+message RunDoctorRequest {
+  repeated string images  = 1; // image references the deployment will pull
+  repeated string domains = 2; // domains that will need a certificate; empty = every ACME domain
+  bool needs_secrets      = 3; // the deployment declares secrets: OpenBao must be ready
+  string haproxy_config   = 4; // host HAProxy config to read; empty = /etc/haproxy/haproxy.cfg
+}
+
+message DoctorCheck {
+  string id       = 1; // registry, openbao, dns, services, proxy-protocol, acme ...
+  string category = 2; // registry, secrets, dns, services, ingress, tls
+  string subject  = 3;
+  string status   = 4; // pass | warn | fail | skip
+  string scope    = 5; // cluster | external
+  string message  = 6;
+  repeated string next = 7; // commands or steps that fix it
+}
+
+message RunDoctorResponse {
+  string node_id = 1; // the node that ran the checks
+  repeated DoctorCheck checks = 2;
+  bool ok = 3;        // no check failed
+  int64 generated_at = 4;
 }

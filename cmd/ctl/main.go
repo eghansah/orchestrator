@@ -125,6 +125,8 @@ doneFlags:
 		nodesCmd(server, rest)
 	case "rm":
 		rmCmd(server, rest)
+	case "doctor":
+		doctorCmd(server, rest)
 	case "inspect":
 		inspectCmd(server, rest)
 	case "logs":
@@ -203,6 +205,7 @@ Commands:
   drain   Mark a node as draining
   status  Show full cluster state
   wait    Wait for a workload to be running
+  doctor  Check that a deployment's prerequisites are in place (registry, OpenBao, DNS, ingress, TLS)
   inspect Explain why a workload is not running (placement error, service exits, health)
   logs    Read a workload's container output from the node that runs it
   mcp     Serve the cluster to an AI agent over MCP (stdio)
