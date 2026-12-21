@@ -22,6 +22,7 @@ ctl deploy                 # reads compose.yaml, follows the release
 ctl deploy -f other.yaml --detach
 ctl app list
 ctl app releases myshop
+ctl app export myshop      # the live release as a Compose file
 ctl app cancel myshop      # stop a deploy in progress
 ctl rollback myshop        # return to the previous good release
 ctl rollback myshop --to 3
@@ -78,6 +79,18 @@ paths under it, such as `/api`.
 Changing the app's port interrupts the domain until the new release is live,
 because the rule keeps the old port until then. Removing the `domain` line
 removes the rule on the next release.
+
+## Seeing and exporting apps
+
+The web console lists apps under **Workloads → Apps**: the live release's
+settings, secret names and release history. It is read-only; to change an app,
+deploy its file again.
+
+`ctl app export NAME [--release N] [--output FILE]`, or **Export Compose file**
+in the console, writes a release as an app file, with the image pinned to its
+digest. It is generated from what was recorded, so comments and ignored settings
+are not there. It includes environment values, so treat it as sensitive; secret
+values are never included.
 
 ## Secrets
 

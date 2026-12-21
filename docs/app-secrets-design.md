@@ -41,14 +41,15 @@ start, and the node's fetcher mounts the files. The release only records names.
 
 The app file itself is not stored. Each release holds the parsed settings (the
 manifest), including secret names, and the last 20 are kept. Apps therefore do
-not appear among the console's saved definitions.
+not appear among the console's saved definitions; the console's Apps page shows
+them, and can export a release as a new file.
 
 ## Not built
 
 - Env delivery, and file owner or mode settings.
 - Generating values (`--generate-secret`), and sharing one generated value between
   services.
-- A web console view of an app's secrets. The Secrets API and `ctl` cover them.
+- Setting an app's secret values from the console's Apps page.
 - Several services per app.
 
 ## Known gaps

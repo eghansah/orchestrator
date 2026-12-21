@@ -122,7 +122,7 @@ Run `ctl --server node1:7946 login` first so that `ctl` can verify the server.
 
 | Tool | Available |
 |---|---|
-| `cluster_status`, `inspect_workload`, `workload_logs`, `run_doctor`, `list_apps`, `list_releases`, `wait_for_release`, `list_services`, `list_ingress`, `list_config`, `list_cron_jobs`, `list_registries`, `wait_for_workload` | always |
+| `cluster_status`, `inspect_workload`, `workload_logs`, `run_doctor`, `export_app`, `list_apps`, `list_releases`, `wait_for_release`, `list_services`, `list_ingress`, `list_config`, `list_cron_jobs`, `list_registries`, `wait_for_workload` | always |
 | `deploy_app`, `update_stack`, `remove_app`, `detach_app`, `rollback_app`, `cancel_deploy`, `run_container`, `remove_workload`, `add_registry`, `update_registry`, `remove_registry` | with `ctl mcp --allow-writes` and the admin token |
 
 `workload_logs` returns whatever the application printed, so it needs the admin
@@ -138,7 +138,10 @@ tool call passes through the model and its transcript. `add_registry` and
 a token that can only read images, and delete the file afterwards. `list_registries`
 shows where each password is kept but never the password.
 
-`run_doctor` and `workload_logs` appear in the tool list for every token but are
+`export_app` writes each environment value as `${NAME}`, so values do not enter a
+transcript; `ctl deploy` refuses such a file until they are filled in.
+
+`export_app`, `run_doctor` and `workload_logs` appear in the tool list for every token but are
 refused with a read-only token, because they open connections or return what the
 application printed.
 

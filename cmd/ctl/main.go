@@ -199,7 +199,7 @@ doneFlags:
 // groupUsage answers --help for commands that have no flag set of their own to
 // do it: those taking a subcommand, and status.
 var groupUsage = map[string]string{
-	"app":      "Usage: ctl app <list|releases NAME|cancel NAME|detach NAME|rm NAME [--yes]>",
+	"app":      "Usage: ctl app <list|releases NAME|export NAME|cancel NAME|detach NAME|rm NAME [--yes]>",
 	"deleted":  "Usage: ctl deleted list\n       ctl deleted restore NAME\n       ctl deleted delete NAME   (purged after 30 days)",
 	"status":   "Usage: ctl status",
 	"bao":      "Usage: ctl bao <status|unseal> [flags]",

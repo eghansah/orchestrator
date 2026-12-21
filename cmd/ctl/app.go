@@ -17,7 +17,7 @@ import (
 
 func appCmd(server string, args []string) {
 	usage := func() {
-		fmt.Fprintln(os.Stderr, "Usage: ctl app <list|releases NAME|cancel NAME|detach NAME|rm NAME [--yes]>")
+		fmt.Fprintln(os.Stderr, "Usage: ctl app <list|releases NAME|export NAME|cancel NAME|detach NAME|rm NAME [--yes]>")
 		os.Exit(exitUsage)
 	}
 	if len(args) == 0 {
@@ -35,6 +35,22 @@ func appCmd(server string, args []string) {
 			usage()
 		}
 		appReleasesCmd(server, fs.Arg(0))
+	case "export":
+		fs := flag.NewFlagSet("app export", flag.ExitOnError)
+		release := fs.Uint("release", 0, "release to write (default: the live one)")
+		output := fs.String("output", "", "write to this file instead of stdout")
+		rest, name := args[1:], ""
+		if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+			name, rest = rest[0], rest[1:]
+		}
+		_ = fs.Parse(rest)
+		if name == "" && fs.NArg() == 1 {
+			name = fs.Arg(0)
+		}
+		if name == "" {
+			usage()
+		}
+		appExportCmd(server, name, uint32(*release), *output)
 	case "cancel":
 		fs := flag.NewFlagSet("app cancel", flag.ExitOnError)
 		_ = fs.Parse(args[1:])
@@ -67,6 +83,29 @@ func appCmd(server string, args []string) {
 		appRemoveCmd(server, name, *yes, *timeout)
 	default:
 		usage()
+	}
+}
+
+// appExportCmd writes a release as a Compose file. It can hold credentials
+// kept in environment variables, so a file it creates is private.
+func appExportCmd(server, name string, release uint32, output string) {
+	conn, client := dial(server)
+	defer conn.Close()
+	c, cancel := reqCtx()
+	defer cancel()
+	resp, err := client.ExportApp(c, &gen.ExportAppRequest{App: name, Number: release})
+	if err != nil {
+		die("export app: %v", err)
+	}
+	if output != "" {
+		if err := os.WriteFile(output, []byte(resp.Compose), 0o600); err != nil {
+			fail(exitError, "export app: %v", err)
+		}
+		report(resp, "wrote release %d of %s to %s\n", resp.Release.Number, name, output)
+		return
+	}
+	if !emit(resp) {
+		fmt.Print(resp.Compose)
 	}
 }
 

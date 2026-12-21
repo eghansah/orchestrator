@@ -61,6 +61,7 @@ const (
 	ControlService_GetRelease_FullMethodName             = "/orchestrator.ControlService/GetRelease"
 	ControlService_CancelRelease_FullMethodName          = "/orchestrator.ControlService/CancelRelease"
 	ControlService_Rollback_FullMethodName               = "/orchestrator.ControlService/Rollback"
+	ControlService_ExportApp_FullMethodName              = "/orchestrator.ControlService/ExportApp"
 	ControlService_RemoveApp_FullMethodName              = "/orchestrator.ControlService/RemoveApp"
 	ControlService_DetachApp_FullMethodName              = "/orchestrator.ControlService/DetachApp"
 	ControlService_SetOpenBaoConfig_FullMethodName       = "/orchestrator.ControlService/SetOpenBaoConfig"
@@ -168,6 +169,9 @@ type ControlServiceClient interface {
 	CancelRelease(ctx context.Context, in *CancelReleaseRequest, opts ...grpc.CallOption) (*Release, error)
 	// Rollback records a new release restoring an earlier one.
 	Rollback(ctx context.Context, in *RollbackRequest, opts ...grpc.CallOption) (*Release, error)
+	// ExportApp writes a release as a Compose file. It holds environment values,
+	// so it needs the admin token.
+	ExportApp(ctx context.Context, in *ExportAppRequest, opts ...grpc.CallOption) (*ExportAppResponse, error)
 	RemoveApp(ctx context.Context, in *RemoveAppRequest, opts ...grpc.CallOption) (*AppObjectsResponse, error)
 	DetachApp(ctx context.Context, in *DetachAppRequest, opts ...grpc.CallOption) (*AppObjectsResponse, error)
 	// SetOpenBaoConfig stores the OpenBao connection configuration in cluster state.
@@ -635,6 +639,16 @@ func (c *controlServiceClient) Rollback(ctx context.Context, in *RollbackRequest
 	return out, nil
 }
 
+func (c *controlServiceClient) ExportApp(ctx context.Context, in *ExportAppRequest, opts ...grpc.CallOption) (*ExportAppResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ExportAppResponse)
+	err := c.cc.Invoke(ctx, ControlService_ExportApp_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *controlServiceClient) RemoveApp(ctx context.Context, in *RemoveAppRequest, opts ...grpc.CallOption) (*AppObjectsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(AppObjectsResponse)
@@ -830,6 +844,9 @@ type ControlServiceServer interface {
 	CancelRelease(context.Context, *CancelReleaseRequest) (*Release, error)
 	// Rollback records a new release restoring an earlier one.
 	Rollback(context.Context, *RollbackRequest) (*Release, error)
+	// ExportApp writes a release as a Compose file. It holds environment values,
+	// so it needs the admin token.
+	ExportApp(context.Context, *ExportAppRequest) (*ExportAppResponse, error)
 	RemoveApp(context.Context, *RemoveAppRequest) (*AppObjectsResponse, error)
 	DetachApp(context.Context, *DetachAppRequest) (*AppObjectsResponse, error)
 	// SetOpenBaoConfig stores the OpenBao connection configuration in cluster state.
@@ -1002,6 +1019,9 @@ func (UnimplementedControlServiceServer) CancelRelease(context.Context, *CancelR
 }
 func (UnimplementedControlServiceServer) Rollback(context.Context, *RollbackRequest) (*Release, error) {
 	return nil, status.Error(codes.Unimplemented, "method Rollback not implemented")
+}
+func (UnimplementedControlServiceServer) ExportApp(context.Context, *ExportAppRequest) (*ExportAppResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ExportApp not implemented")
 }
 func (UnimplementedControlServiceServer) RemoveApp(context.Context, *RemoveAppRequest) (*AppObjectsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RemoveApp not implemented")
@@ -1810,6 +1830,24 @@ func _ControlService_Rollback_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ControlService_ExportApp_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ExportAppRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ExportApp(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ExportApp_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ExportApp(ctx, req.(*ExportAppRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ControlService_RemoveApp_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(RemoveAppRequest)
 	if err := dec(in); err != nil {
@@ -2164,6 +2202,10 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Rollback",
 			Handler:    _ControlService_Rollback_Handler,
+		},
+		{
+			MethodName: "ExportApp",
+			Handler:    _ControlService_ExportApp_Handler,
 		},
 		{
 			MethodName: "RemoveApp",
