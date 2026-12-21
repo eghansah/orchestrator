@@ -110,9 +110,10 @@ Cluster topology (passed through to the orchestrator systemd unit):
   --registry-addr ADDR     Local image registry address (empty disables it)
   --ingressd-http ADDR     ingressd host HTTP binding (default: 127.0.0.1:8080)
   --ingressd-https ADDR    ingressd host HTTPS binding (default: 127.0.0.1:8443)
-  --ingressd-proxy-protocol  Accept the PROXY protocol, for a host HAProxy that uses
-                           send-proxy; plain HTTP to ingressd is then refused
-  --no-ingressd-proxy-protocol  turn it off (a re-run otherwise keeps it)
+  --ingressd-proxy-protocol  Require the PROXY protocol on ingressd (default), as sent
+                           by a host HAProxy with send-proxy
+  --no-ingressd-proxy-protocol  accept plain HTTP/HTTPS instead, for clients or a
+                           proxy that connect directly (kept on a re-run)
   --mesh                   Enable the WireGuard mesh overlay
   --mesh-listen-port PORT  Mesh UDP listen port (default: 51820)
   --mesh-endpoint ADDR     Public mesh endpoint (default: data address:port)
@@ -236,8 +237,8 @@ if ! $INGRESSD_GIVEN; then
 fi
 
 if [ -z "$INGRESSD_PROXY_PROTOCOL" ]; then
-	INGRESSD_PROXY_PROTOCOL=false
-	had --ingressd-proxy-protocol && INGRESSD_PROXY_PROTOCOL=true
+	INGRESSD_PROXY_PROTOCOL=true
+	had --ingressd-proxy-protocol=false && INGRESSD_PROXY_PROTOCOL=false
 fi
 
 # LDAP values hold spaces and '%', so they are kept in a file of their own
@@ -874,7 +875,7 @@ RUNTIME_FLAGS=""
 [ -n "$DATA_ADDR" ] && RUNTIME_FLAGS="$RUNTIME_FLAGS --data-addr $(unit_value "$DATA_ADDR")"
 RUNTIME_FLAGS="$RUNTIME_FLAGS --registry-addr $(unit_value "$REGISTRY_ADDR")"
 RUNTIME_FLAGS="$RUNTIME_FLAGS --ingressd-http $(unit_value "$INGRESSD_HTTP") --ingressd-https $(unit_value "$INGRESSD_HTTPS")"
-$INGRESSD_PROXY_PROTOCOL && RUNTIME_FLAGS="$RUNTIME_FLAGS --ingressd-proxy-protocol"
+$INGRESSD_PROXY_PROTOCOL || RUNTIME_FLAGS="$RUNTIME_FLAGS --ingressd-proxy-protocol=false"
 RUNTIME_FLAGS="$RUNTIME_FLAGS$(ldap_flags)"
 $MESH && RUNTIME_FLAGS="$RUNTIME_FLAGS --mesh --mesh-listen-port $MESH_LISTEN_PORT"
 $MESH && [ -n "$MESH_CIDR" ] && RUNTIME_FLAGS="$RUNTIME_FLAGS --mesh-cidr $MESH_CIDR"

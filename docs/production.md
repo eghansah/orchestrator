@@ -470,7 +470,7 @@ to the console and recorded in orchestrator logs.
 | `--https-addr` | `:443` | HAProxy HTTPS bind address inside the container (empty = disabled) |
 | `--proxy-protocol` | false | Accept PROXY protocol v1/v2 headers; use when the host HAProxy sends `send-proxy` |
 
-For the `ingressd` that the orchestrator manages, do not set these flags yourself. Run the orchestrator with `--ingressd-proxy-protocol` (or `install.sh --ingressd-proxy-protocol`) to start it with `--proxy-protocol`; the container is replaced when the setting changes. Set it on every node whose host HAProxy uses `send-proxy`. With it on, ingressd refuses requests that have no PROXY header, including ones sent straight to its bind address.
+For the `ingressd` that the orchestrator manages, do not set these flags yourself. It is started with `--proxy-protocol` by default, so whatever connects to it must send a PROXY header (`send-proxy` in HAProxy); other requests are refused. If clients connect to it directly, or your proxy cannot send the header, run the orchestrator with `--ingressd-proxy-protocol=false` (or `install.sh --no-ingressd-proxy-protocol`) on that node. The container is replaced when the setting changes.
 
 ### How ingressd manages HAProxy
 
@@ -725,7 +725,7 @@ ctl doctor -f docker-compose.yml      # tests every image the file names
 | `dns` | Whether the managed containers on this node resolve `svc.local` first (see Resolver order). | cluster |
 | `listeners` | Whether proxyd has bound every service port on this node. | cluster |
 | `service` | Each `ctl service`: its target workload exists, runs, is healthy and publishes the port; otherwise the same explanation as `ctl inspect`. | cluster |
-| `proxy-protocol` | Sends one request to this node's ingressd HTTP bind plainly and behind a PROXY v1 header to learn which it accepts, and reads the host HAProxy configuration (`--haproxy-config`, default `/etc/haproxy/haproxy.cfg`) for `send-proxy` on the server lines for that bind. A mismatch, which makes every request through the host proxy fail with HTTP 400, is a failure with the line to change. If the file cannot be read it says what to verify instead. A managed ingressd accepts it only when the orchestrator runs with `--ingressd-proxy-protocol`, so either set that or remove `send-proxy`. | outside (host config) |
+| `proxy-protocol` | Sends one request to this node's ingressd HTTP bind plainly and behind a PROXY v1 header to learn which it accepts, and reads the host HAProxy configuration (`--haproxy-config`, default `/etc/haproxy/haproxy.cfg`) for `send-proxy` on the server lines for that bind. A mismatch, which makes every request through the host proxy fail with HTTP 400, is a failure with the line to change. If the file cannot be read it says what to verify instead. A managed ingressd requires it unless the orchestrator runs with `--ingressd-proxy-protocol=false`. | outside (host config) |
 | `acme` | For `--domain` (default: every Let's Encrypt domain): the public DNS record, a request to `http://DOMAIN/.well-known/acme-challenge/...` on port 80, and a reading of the last Let's Encrypt error (timeout, refused, DNS, rate limit, wrong answer). | outside, unless port 80 answers HTTP 400 |
 
 What `ctl doctor` cannot know: the port 80 probe comes from the node itself, so a provider firewall that blocks only the internet is invisible to it. A timeout is reported as "probably blocked outside the cluster", with the ports to open, but the tool never claims to manage or have inspected a provider's firewall. Registry access is tested from this node; another node may have a different network. Each check runs on one node, so run `ctl --server NODE doctor` on the node that serves ingress or runs the workload to test that node.
@@ -1102,7 +1102,7 @@ Also verify `<data-dir>/ingress/certs/<rule-id>.pem` exists inside the container
 **Real client IP shows as 127.0.0.1 in container logs**
 
 The host HAProxy is forwarding without PROXY protocol. Either:
-- Add `send-proxy` to the host HAProxy backend stanzas **and** restart the orchestrator with `--ingressd-proxy-protocol` (for an `ingressd` you run by hand, pass it `--proxy-protocol`)
+- Add `send-proxy` to the host HAProxy backend stanzas **and** make sure the orchestrator does not run with `--ingressd-proxy-protocol=false` (for an `ingressd` you run by hand, pass it `--proxy-protocol`)
 - Or accept that `X-Forwarded-For` reflects the host HAProxy's IP rather than the real client (harmless for most use cases)
 
 ## Log forwarding to Loki

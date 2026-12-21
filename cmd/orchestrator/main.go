@@ -161,7 +161,7 @@ func parseFlags() config {
 	flag.StringVar(&cfg.registryAddr, "registry-addr", "127.0.0.1:5000", "built-in local container registry listen address (empty to disable)")
 	flag.StringVar(&cfg.ingressdHTTP, "ingressd-http", "127.0.0.1:8080", "host:port for ingressd HTTP bind (empty to disable ingressd auto-deploy)")
 	flag.StringVar(&cfg.ingressdHTTPS, "ingressd-https", "127.0.0.1:8443", "host:port for ingressd HTTPS bind")
-	flag.BoolVar(&cfg.ingressdProxyProtocol, "ingressd-proxy-protocol", false, "make ingressd accept the PROXY protocol, for a host HAProxy that uses send-proxy (plain HTTP to ingressd is then refused)")
+	flag.BoolVar(&cfg.ingressdProxyProtocol, "ingressd-proxy-protocol", true, "require the PROXY protocol on ingressd, as sent by a host HAProxy with send-proxy; set =false if clients or a proxy without it connect to ingressd directly")
 	flag.BoolVar(&cfg.mesh, "mesh", false, "enable the userland WireGuard mesh overlay (see docs/mesh-network.md)")
 	flag.IntVar(&cfg.meshListenPort, "mesh-listen-port", 51820, "local UDP port for the mesh WireGuard device (must be ≥1024)")
 	flag.StringVar(&cfg.meshEndpoint, "mesh-endpoint", "", "externally reachable WireGuard endpoint host:port (default: data-addr:mesh-listen-port)")

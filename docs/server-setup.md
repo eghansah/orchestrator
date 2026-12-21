@@ -83,8 +83,11 @@ frontend https
 
 backend ingressd
     mode http
-    server ingressd 127.0.0.1:8443 ssl verify none sni req.hdr(host)
+    server ingressd 127.0.0.1:8443 ssl verify none sni req.hdr(host) send-proxy
 ```
+
+`send-proxy` is required: `ingressd` refuses connections without it, and it
+passes on the visitor's address.
 
 `verify none` is acceptable only because this connection never leaves the server.
 
@@ -110,14 +113,15 @@ With more than one node, list each node's `ingressd` in the backend, and set
 
 ```
     balance roundrobin
-    server node1 127.0.0.1:8443    ssl verify none sni req.hdr(host) check no-check-ssl
-    server node2 100.64.0.2:8443   ssl verify none sni req.hdr(host) check no-check-ssl
+    server node1 127.0.0.1:8443    ssl verify none sni req.hdr(host) send-proxy check no-check-ssl
+    server node2 100.64.0.2:8443   ssl verify none sni req.hdr(host) send-proxy check no-check-ssl
 ```
 
 ### Cloudflare Tunnel
 
 No open ports and no certificates to renew; Cloudflare decrypts your traffic. Do
-not allow 443 in the firewall. For each app, in the `cloudflared` configuration:
+not allow 443 in the firewall. `cloudflared` does not send the PROXY protocol,
+so re-run the installer with `--no-ingressd-proxy-protocol`. For each app, in the `cloudflared` configuration:
 
 ```yaml
 ingress:
