@@ -50,3 +50,17 @@ func TestAppsPage(t *testing.T) {
 		}
 	}
 }
+
+func TestConsoleServesEveryListedDoc(t *testing.T) {
+	s := newTestServer(t)
+	s.adminToken = "admin"
+	for name := range allowedDocs {
+		r := httptest.NewRequest(http.MethodGet, "/api/docs/"+name, nil)
+		r.Header.Set("Authorization", "Bearer admin")
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, r)
+		if w.Code != http.StatusOK || w.Body.Len() == 0 {
+			t.Errorf("%s = %d, %d bytes", name, w.Code, w.Body.Len())
+		}
+	}
+}
