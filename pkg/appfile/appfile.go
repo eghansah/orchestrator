@@ -33,7 +33,7 @@ func Parse(data []byte) (manifest types.AppManifest, notices []string, err error
 
 	for _, key := range slices.Sorted(maps.Keys(doc)) {
 		switch {
-		case key == "name" || key == "services":
+		case key == "name" || key == "services" || key == "secrets":
 		case key == "version":
 			notices = append(notices, "version is obsolete and ignored")
 		case key == "x-orchestrator":
@@ -57,6 +57,12 @@ func Parse(data []byte) (manifest types.AppManifest, notices []string, err error
 		}
 	}
 
+	declared, err := declaredSecrets(doc["secrets"])
+	if err != nil {
+		return manifest, nil, err
+	}
+	used := map[string]bool{}
+
 	ports := map[uint32]bool{}
 	manifest.Replicas = 1
 	for _, key := range slices.Sorted(maps.Keys(service)) {
@@ -69,6 +75,25 @@ func Parse(data []byte) (manifest types.AppManifest, notices []string, err error
 		case key == "environment":
 			if manifest.Env, err = environment(value); err != nil {
 				return manifest, nil, err
+			}
+		case key == "secrets":
+			list, ok := value.([]any)
+			if !ok {
+				return manifest, nil, errors.New("secrets must be a list")
+			}
+			for _, entry := range list {
+				secret, err := serviceSecret(entry)
+				if err != nil {
+					return manifest, nil, fmt.Errorf("secrets: %w", err)
+				}
+				used[secret.source] = true
+				if global := declared[secret.source]; global != "" {
+					secret.Scope = types.SecretScopeGlobal
+					if global != secret.Name {
+						secret.Global = global
+					}
+				}
+				manifest.Secrets = append(manifest.Secrets, secret.ServiceSecret)
 			}
 		case key == "expose" || key == "ports":
 			list, ok := value.([]any)
@@ -124,6 +149,11 @@ func Parse(data []byte) (manifest types.AppManifest, notices []string, err error
 			return manifest, nil, fmt.Errorf("service setting %q is not supported", key)
 		}
 	}
+	for _, name := range slices.Sorted(maps.Keys(declared)) {
+		if !used[name] {
+			return manifest, nil, fmt.Errorf("secret %q is declared but the service does not list it", name)
+		}
+	}
 	switch len(ports) {
 	case 0:
 	case 1:
@@ -134,6 +164,81 @@ func Parse(data []byte) (manifest types.AppManifest, notices []string, err error
 		return manifest, nil, errors.New("only one port is supported for now")
 	}
 	return manifest, notices, manifest.Validate()
+}
+
+// declaredSecrets reads the top-level secrets, mapping each name to the global
+// secret it copies, "" for the app's own. Compose needs these entries to run the
+// file locally; here they are optional unless a secret is global.
+func declaredSecrets(v any) (map[string]string, error) {
+	out := map[string]string{}
+	if v == nil {
+		return out, nil
+	}
+	entries, ok := v.(map[string]any)
+	if !ok {
+		return nil, errors.New("top-level secrets must be a mapping")
+	}
+	for name, v := range entries {
+		entry, ok := v.(map[string]any)
+		if !ok || entry["external"] != true {
+			return nil, fmt.Errorf("secret %q needs \"external: true\"; values are set with ctl, never read from files", name)
+		}
+		out[name] = ""
+		for key, value := range entry {
+			switch key {
+			case "external":
+			case "x-orchestrator":
+				ext, ok := value.(map[string]any)
+				if !ok || len(ext) != 1 || ext["global"] == nil {
+					return nil, fmt.Errorf("secret %q: x-orchestrator accepts only global", name)
+				}
+				global, err := text(ext["global"], "secret "+name+" global")
+				if err != nil {
+					return nil, err
+				}
+				out[name] = global
+			default:
+				return nil, fmt.Errorf("secret %q: %q is not supported", name, key)
+			}
+		}
+	}
+	return out, nil
+}
+
+type listedSecret struct {
+	types.ServiceSecret
+	source string // the name it is listed under
+}
+
+// serviceSecret reads one entry of a service's secrets: a name, or the long
+// form with source and an absolute target.
+func serviceSecret(v any) (listedSecret, error) {
+	long, ok := v.(map[string]any)
+	if !ok {
+		name, err := text(v, "secret")
+		return listedSecret{ServiceSecret: types.ServiceSecret{Name: name}, source: name}, err
+	}
+	var out listedSecret
+	for key, value := range long {
+		s, err := text(value, "secret "+key)
+		if err != nil {
+			return out, err
+		}
+		switch key {
+		case "source":
+			out.source, out.Name = s, s
+		case "target":
+			out.Target = s
+		case "as":
+			return out, errors.New("delivery as an environment variable is not supported yet; read the file in /run/secrets")
+		default:
+			return out, fmt.Errorf("%q is not supported", key)
+		}
+	}
+	if out.source == "" {
+		return out, errors.New("the long form needs a source")
+	}
+	return out, nil
 }
 
 // text reads a string, refusing Compose variable interpolation, which would

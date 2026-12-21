@@ -77,7 +77,8 @@ func rollbackTarget(app types.App) (types.Release, bool) {
 func sameDeployment(a, b types.Release) bool {
 	am, bm := a.Manifest, b.Manifest
 	return a.Image == b.Image && am.Port == bm.Port && am.Health == bm.Health &&
-		am.Replicas == bm.Replicas && am.Domain == bm.Domain && maps.Equal(am.Env, bm.Env)
+		am.Replicas == bm.Replicas && am.Domain == bm.Domain && maps.Equal(am.Env, bm.Env) &&
+		slices.Equal(am.Secrets, bm.Secrets)
 }
 
 // Rollback records a new release restoring an earlier one.
@@ -104,6 +105,10 @@ func (s *Server) Rollback(_ context.Context, req *gen.RollbackRequest) (*gen.Rel
 		if target.Status != types.ReleaseLive {
 			return nil, status.Errorf(codes.FailedPrecondition, "release %d never went live (%s); pick one that did", target.Number, target.Status)
 		}
+	}
+	// A value may have been deleted since that release ran.
+	if err := s.checkAppSecrets(target.Manifest); err != nil {
+		return nil, err
 	}
 	next := restoration(target)
 	next.AutoRollback = target.Number != app.Live

@@ -11,7 +11,9 @@ import (
 	"time"
 
 	gen "github.com/eghansah/orchestrator/internal/grpc/gen"
+	"github.com/eghansah/orchestrator/internal/raft"
 	"github.com/eghansah/orchestrator/pkg/appfile"
+	"github.com/eghansah/orchestrator/pkg/types"
 )
 
 // The cluster gives a release five minutes; wait a little longer for its answer.
@@ -25,9 +27,35 @@ func deployRequest(data []byte) (*gen.DeployRequest, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return &gen.DeployRequest{Manifest: &gen.AppManifest{
+	manifest := &gen.AppManifest{
 		Name: m.Name, Image: m.Image, Port: m.Port, Replicas: uint32(m.Replicas), Env: m.Env, Health: m.Health, Domain: m.Domain,
-	}}, notices, nil
+	}
+	for _, sec := range m.Secrets {
+		out := &gen.AppSecret{Name: sec.Name, Target: sec.Target}
+		if sec.EffectiveScope() == types.SecretScopeGlobal {
+			out.Global = sec.GlobalName()
+		}
+		manifest.Secrets = append(manifest.Secrets, out)
+	}
+	return &gen.DeployRequest{Manifest: manifest}, notices, nil
+}
+
+// requireAppSecretSupport refuses to send secrets to a cluster with an older
+// node: an older leader would drop the field and deploy the app without them.
+func requireAppSecretSupport(ctx context.Context, client gen.ControlServiceClient, m *gen.AppManifest) error {
+	if len(m.Secrets) == 0 {
+		return nil
+	}
+	resp, err := client.ListNodes(ctx, &gen.ListNodesRequest{})
+	if err != nil {
+		return err
+	}
+	for _, n := range resp.Nodes {
+		if n.ProtocolVersion < raft.AppSecretsProtocol {
+			return fmt.Errorf("app secrets need every node upgraded first; node %s is older", n.NodeId)
+		}
+	}
+	return nil
 }
 
 func readAppFile(path string) ([]byte, error) {
@@ -116,6 +144,9 @@ func deployCmd(server string, args []string) {
 	// Looking up the image's digest can be slow.
 	c, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
+	if err := requireAppSecretSupport(c, client, req.Manifest); err != nil {
+		die("deploy: %v", err)
+	}
 	r, err := client.Deploy(c, req)
 	if err != nil {
 		die("deploy: %v", err)
@@ -136,6 +167,9 @@ func followRelease(client gen.ControlServiceClient, app string, r *gen.Release, 
 			what = fmt.Sprintf("restoring release %d as", r.RollbackOf)
 		}
 		fmt.Printf("%s release %d of %s (%s)\nCtrl-C stops following; the deploy continues\n", what, r.Number, app, r.Image)
+		if r.RollbackOf != 0 && len(r.Secrets) > 0 {
+			fmt.Println("note: secret values are not rolled back; the app gets the current ones")
+		}
 	}
 	wctx, stop := context.WithTimeout(context.Background(), timeout)
 	defer stop()

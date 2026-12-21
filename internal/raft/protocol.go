@@ -39,6 +39,10 @@ var commandProtocol = map[cmdType]uint32{
 // ACMEProtocol is the first protocol version that stores ACME domain state.
 const ACMEProtocol uint32 = 6
 
+// AppSecretsProtocol is the first protocol version that stores the secrets an
+// app declares.
+const AppSecretsProtocol uint32 = 9
+
 // requiredProtocol also covers newer data carried by an older command, where
 // an older node dropping it would matter: declared workload secrets and
 // OpenBao-managed certificates.
@@ -49,6 +53,10 @@ func requiredProtocol(t cmdType, payload any) uint32 {
 		payload = w.Workload
 	}
 	switch p := payload.(type) {
+	case releaseCreate:
+		if len(p.Release.Manifest.Secrets) > 0 {
+			required = max(required, AppSecretsProtocol)
+		}
 	case types.Workload:
 		secrets = (p.Container != nil && len(p.Container.Secrets) > 0) || (p.Stack != nil && len(p.Stack.Secrets) > 0)
 	case types.WorkloadTemplate:

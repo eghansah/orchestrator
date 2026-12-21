@@ -29,6 +29,9 @@ func (s *Server) CreateRelease(ctx context.Context, manifest types.AppManifest, 
 			return types.Release{}, status.Error(codes.FailedPrecondition, err.Error())
 		}
 	}
+	if err := s.checkAppSecrets(manifest); err != nil {
+		return types.Release{}, err
+	}
 	// Asked before the registry, to answer quickly; the state machine decides.
 	if r, busy := state.Apps[manifest.Name].InFlight(); busy {
 		return types.Release{}, status.Errorf(codes.FailedPrecondition, "app %q: release %d is still %s", manifest.Name, r.Number, r.Status)
@@ -96,6 +99,41 @@ func releaseToProto(app types.App, r types.Release) *gen.Release {
 	return &gen.Release{
 		Number: r.Number, Status: string(r.Status), Image: r.Image, Commit: r.Commit, Error: r.Error,
 		CreatedAt: r.CreatedAt.Unix(), UpdatedAt: r.UpdatedAt.Unix(), Current: r.Number == app.Live,
-		RollbackOf: r.RollbackOf, WillRollBack: willRollBack(app, r),
+		RollbackOf: r.RollbackOf, WillRollBack: willRollBack(app, r), Secrets: secretNames(r.Manifest),
 	}
+}
+
+func secretNames(m types.AppManifest) []string {
+	var names []string
+	for _, sec := range m.Secrets {
+		names = append(names, sec.Name)
+	}
+	return names
+}
+
+// checkAppSecrets refuses a release whose secrets could not be delivered, so
+// that it fails at once rather than after the deploy timeout.
+func (s *Server) checkAppSecrets(m types.AppManifest) error {
+	if len(m.Secrets) == 0 {
+		return nil
+	}
+	if err := s.checkSubmittedSecrets(appWorkload(m.Name, types.Release{Manifest: m})); err != nil {
+		return err
+	}
+	state := s.peer.State()
+	globals := map[string]bool{}
+	for _, sec := range state.Secrets {
+		globals[sec.Name] = true
+	}
+	for _, sec := range m.Secrets {
+		if sec.EffectiveScope() == types.SecretScopeGlobal {
+			if !globals[sec.GlobalName()] {
+				return status.Errorf(codes.FailedPrecondition, "global secret %q not found; create it first", sec.GlobalName())
+			}
+		} else if state.SecretRecords[m.Name].Services[""][sec.Name] != types.SecretScopeWorkload {
+			return status.Errorf(codes.FailedPrecondition,
+				"secret %q has no value yet; set it first: ctl secret set --workload %s --name %s --value-file -", sec.Name, m.Name, sec.Name)
+		}
+	}
+	return nil
 }

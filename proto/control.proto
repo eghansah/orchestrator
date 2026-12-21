@@ -645,6 +645,7 @@ message Release {
   bool   current    = 8; // the release now serving
   uint32 rollback_of    = 9;  // release this one restores; 0 for a new deploy
   bool   will_roll_back = 10; // it failed and the live release is being restored
+  repeated string secrets = 11; // names of the secret files it mounts
 }
 
 message ListReleasesResponse {
@@ -659,6 +660,14 @@ message AppManifest {
   map<string, string> env = 5;
   string health = 6; // HTTP path the node probes before the release is live
   string domain = 7; // an existing domain to serve the app on
+  repeated AppSecret secrets = 8; // files mounted into each instance
+}
+
+// AppSecret names a secret an app needs. It never carries a value.
+message AppSecret {
+  string name   = 1; // file name under /run/secrets
+  string global = 2; // global secret to copy; empty = the app's own secret
+  string target = 3; // absolute path to mount at instead
 }
 
 message DeployRequest {

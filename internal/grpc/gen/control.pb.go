@@ -4599,6 +4599,7 @@ type Release struct {
 	Current       bool                   `protobuf:"varint,8,opt,name=current,proto3" json:"current,omitempty"`                                  // the release now serving
 	RollbackOf    uint32                 `protobuf:"varint,9,opt,name=rollback_of,json=rollbackOf,proto3" json:"rollback_of,omitempty"`          // release this one restores; 0 for a new deploy
 	WillRollBack  bool                   `protobuf:"varint,10,opt,name=will_roll_back,json=willRollBack,proto3" json:"will_roll_back,omitempty"` // it failed and the live release is being restored
+	Secrets       []string               `protobuf:"bytes,11,rep,name=secrets,proto3" json:"secrets,omitempty"`                                  // names of the secret files it mounts
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4703,6 +4704,13 @@ func (x *Release) GetWillRollBack() bool {
 	return false
 }
 
+func (x *Release) GetSecrets() []string {
+	if x != nil {
+		return x.Secrets
+	}
+	return nil
+}
+
 type ListReleasesResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Releases      []*Release             `protobuf:"bytes,1,rep,name=releases,proto3" json:"releases,omitempty"` // newest first
@@ -4754,8 +4762,9 @@ type AppManifest struct {
 	Port          uint32                 `protobuf:"varint,3,opt,name=port,proto3" json:"port,omitempty"`
 	Replicas      uint32                 `protobuf:"varint,4,opt,name=replicas,proto3" json:"replicas,omitempty"`
 	Env           map[string]string      `protobuf:"bytes,5,rep,name=env,proto3" json:"env,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	Health        string                 `protobuf:"bytes,6,opt,name=health,proto3" json:"health,omitempty"` // HTTP path the node probes before the release is live
-	Domain        string                 `protobuf:"bytes,7,opt,name=domain,proto3" json:"domain,omitempty"` // an existing domain to serve the app on
+	Health        string                 `protobuf:"bytes,6,opt,name=health,proto3" json:"health,omitempty"`   // HTTP path the node probes before the release is live
+	Domain        string                 `protobuf:"bytes,7,opt,name=domain,proto3" json:"domain,omitempty"`   // an existing domain to serve the app on
+	Secrets       []*AppSecret           `protobuf:"bytes,8,rep,name=secrets,proto3" json:"secrets,omitempty"` // files mounted into each instance
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4839,6 +4848,74 @@ func (x *AppManifest) GetDomain() string {
 	return ""
 }
 
+func (x *AppManifest) GetSecrets() []*AppSecret {
+	if x != nil {
+		return x.Secrets
+	}
+	return nil
+}
+
+// AppSecret names a secret an app needs. It never carries a value.
+type AppSecret struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`     // file name under /run/secrets
+	Global        string                 `protobuf:"bytes,2,opt,name=global,proto3" json:"global,omitempty"` // global secret to copy; empty = the app's own secret
+	Target        string                 `protobuf:"bytes,3,opt,name=target,proto3" json:"target,omitempty"` // absolute path to mount at instead
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AppSecret) Reset() {
+	*x = AppSecret{}
+	mi := &file_control_proto_msgTypes[86]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AppSecret) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AppSecret) ProtoMessage() {}
+
+func (x *AppSecret) ProtoReflect() protoreflect.Message {
+	mi := &file_control_proto_msgTypes[86]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AppSecret.ProtoReflect.Descriptor instead.
+func (*AppSecret) Descriptor() ([]byte, []int) {
+	return file_control_proto_rawDescGZIP(), []int{86}
+}
+
+func (x *AppSecret) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *AppSecret) GetGlobal() string {
+	if x != nil {
+		return x.Global
+	}
+	return ""
+}
+
+func (x *AppSecret) GetTarget() string {
+	if x != nil {
+		return x.Target
+	}
+	return ""
+}
+
 type DeployRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Manifest      *AppManifest           `protobuf:"bytes,1,opt,name=manifest,proto3" json:"manifest,omitempty"`
@@ -4849,7 +4926,7 @@ type DeployRequest struct {
 
 func (x *DeployRequest) Reset() {
 	*x = DeployRequest{}
-	mi := &file_control_proto_msgTypes[86]
+	mi := &file_control_proto_msgTypes[87]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4861,7 +4938,7 @@ func (x *DeployRequest) String() string {
 func (*DeployRequest) ProtoMessage() {}
 
 func (x *DeployRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_control_proto_msgTypes[86]
+	mi := &file_control_proto_msgTypes[87]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4874,7 +4951,7 @@ func (x *DeployRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeployRequest.ProtoReflect.Descriptor instead.
 func (*DeployRequest) Descriptor() ([]byte, []int) {
-	return file_control_proto_rawDescGZIP(), []int{86}
+	return file_control_proto_rawDescGZIP(), []int{87}
 }
 
 func (x *DeployRequest) GetManifest() *AppManifest {
@@ -4901,7 +4978,7 @@ type GetReleaseRequest struct {
 
 func (x *GetReleaseRequest) Reset() {
 	*x = GetReleaseRequest{}
-	mi := &file_control_proto_msgTypes[87]
+	mi := &file_control_proto_msgTypes[88]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4913,7 +4990,7 @@ func (x *GetReleaseRequest) String() string {
 func (*GetReleaseRequest) ProtoMessage() {}
 
 func (x *GetReleaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_control_proto_msgTypes[87]
+	mi := &file_control_proto_msgTypes[88]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4926,7 +5003,7 @@ func (x *GetReleaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetReleaseRequest.ProtoReflect.Descriptor instead.
 func (*GetReleaseRequest) Descriptor() ([]byte, []int) {
-	return file_control_proto_rawDescGZIP(), []int{87}
+	return file_control_proto_rawDescGZIP(), []int{88}
 }
 
 func (x *GetReleaseRequest) GetApp() string {
@@ -4952,7 +5029,7 @@ type CancelReleaseRequest struct {
 
 func (x *CancelReleaseRequest) Reset() {
 	*x = CancelReleaseRequest{}
-	mi := &file_control_proto_msgTypes[88]
+	mi := &file_control_proto_msgTypes[89]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4964,7 +5041,7 @@ func (x *CancelReleaseRequest) String() string {
 func (*CancelReleaseRequest) ProtoMessage() {}
 
 func (x *CancelReleaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_control_proto_msgTypes[88]
+	mi := &file_control_proto_msgTypes[89]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4977,7 +5054,7 @@ func (x *CancelReleaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelReleaseRequest.ProtoReflect.Descriptor instead.
 func (*CancelReleaseRequest) Descriptor() ([]byte, []int) {
-	return file_control_proto_rawDescGZIP(), []int{88}
+	return file_control_proto_rawDescGZIP(), []int{89}
 }
 
 func (x *CancelReleaseRequest) GetApp() string {
@@ -4997,7 +5074,7 @@ type RollbackRequest struct {
 
 func (x *RollbackRequest) Reset() {
 	*x = RollbackRequest{}
-	mi := &file_control_proto_msgTypes[89]
+	mi := &file_control_proto_msgTypes[90]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5009,7 +5086,7 @@ func (x *RollbackRequest) String() string {
 func (*RollbackRequest) ProtoMessage() {}
 
 func (x *RollbackRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_control_proto_msgTypes[89]
+	mi := &file_control_proto_msgTypes[90]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5022,7 +5099,7 @@ func (x *RollbackRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RollbackRequest.ProtoReflect.Descriptor instead.
 func (*RollbackRequest) Descriptor() ([]byte, []int) {
-	return file_control_proto_rawDescGZIP(), []int{89}
+	return file_control_proto_rawDescGZIP(), []int{90}
 }
 
 func (x *RollbackRequest) GetApp() string {
@@ -5049,7 +5126,7 @@ type RemoveAppRequest struct {
 
 func (x *RemoveAppRequest) Reset() {
 	*x = RemoveAppRequest{}
-	mi := &file_control_proto_msgTypes[90]
+	mi := &file_control_proto_msgTypes[91]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5061,7 +5138,7 @@ func (x *RemoveAppRequest) String() string {
 func (*RemoveAppRequest) ProtoMessage() {}
 
 func (x *RemoveAppRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_control_proto_msgTypes[90]
+	mi := &file_control_proto_msgTypes[91]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5074,7 +5151,7 @@ func (x *RemoveAppRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveAppRequest.ProtoReflect.Descriptor instead.
 func (*RemoveAppRequest) Descriptor() ([]byte, []int) {
-	return file_control_proto_rawDescGZIP(), []int{90}
+	return file_control_proto_rawDescGZIP(), []int{91}
 }
 
 func (x *RemoveAppRequest) GetApp() string {
@@ -5100,7 +5177,7 @@ type DetachAppRequest struct {
 
 func (x *DetachAppRequest) Reset() {
 	*x = DetachAppRequest{}
-	mi := &file_control_proto_msgTypes[91]
+	mi := &file_control_proto_msgTypes[92]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5112,7 +5189,7 @@ func (x *DetachAppRequest) String() string {
 func (*DetachAppRequest) ProtoMessage() {}
 
 func (x *DetachAppRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_control_proto_msgTypes[91]
+	mi := &file_control_proto_msgTypes[92]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5125,7 +5202,7 @@ func (x *DetachAppRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DetachAppRequest.ProtoReflect.Descriptor instead.
 func (*DetachAppRequest) Descriptor() ([]byte, []int) {
-	return file_control_proto_rawDescGZIP(), []int{91}
+	return file_control_proto_rawDescGZIP(), []int{92}
 }
 
 func (x *DetachAppRequest) GetApp() string {
@@ -5144,7 +5221,7 @@ type AppObjectsResponse struct {
 
 func (x *AppObjectsResponse) Reset() {
 	*x = AppObjectsResponse{}
-	mi := &file_control_proto_msgTypes[92]
+	mi := &file_control_proto_msgTypes[93]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5156,7 +5233,7 @@ func (x *AppObjectsResponse) String() string {
 func (*AppObjectsResponse) ProtoMessage() {}
 
 func (x *AppObjectsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_control_proto_msgTypes[92]
+	mi := &file_control_proto_msgTypes[93]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5169,7 +5246,7 @@ func (x *AppObjectsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AppObjectsResponse.ProtoReflect.Descriptor instead.
 func (*AppObjectsResponse) Descriptor() ([]byte, []int) {
-	return file_control_proto_rawDescGZIP(), []int{92}
+	return file_control_proto_rawDescGZIP(), []int{93}
 }
 
 func (x *AppObjectsResponse) GetObjects() []string {
@@ -5194,7 +5271,7 @@ type Registry struct {
 
 func (x *Registry) Reset() {
 	*x = Registry{}
-	mi := &file_control_proto_msgTypes[93]
+	mi := &file_control_proto_msgTypes[94]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5206,7 +5283,7 @@ func (x *Registry) String() string {
 func (*Registry) ProtoMessage() {}
 
 func (x *Registry) ProtoReflect() protoreflect.Message {
-	mi := &file_control_proto_msgTypes[93]
+	mi := &file_control_proto_msgTypes[94]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5219,7 +5296,7 @@ func (x *Registry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Registry.ProtoReflect.Descriptor instead.
 func (*Registry) Descriptor() ([]byte, []int) {
-	return file_control_proto_rawDescGZIP(), []int{93}
+	return file_control_proto_rawDescGZIP(), []int{94}
 }
 
 func (x *Registry) GetId() string {
@@ -5272,7 +5349,7 @@ type ListRegistriesRequest struct {
 
 func (x *ListRegistriesRequest) Reset() {
 	*x = ListRegistriesRequest{}
-	mi := &file_control_proto_msgTypes[94]
+	mi := &file_control_proto_msgTypes[95]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5284,7 +5361,7 @@ func (x *ListRegistriesRequest) String() string {
 func (*ListRegistriesRequest) ProtoMessage() {}
 
 func (x *ListRegistriesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_control_proto_msgTypes[94]
+	mi := &file_control_proto_msgTypes[95]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5297,7 +5374,7 @@ func (x *ListRegistriesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRegistriesRequest.ProtoReflect.Descriptor instead.
 func (*ListRegistriesRequest) Descriptor() ([]byte, []int) {
-	return file_control_proto_rawDescGZIP(), []int{94}
+	return file_control_proto_rawDescGZIP(), []int{95}
 }
 
 type ListRegistriesResponse struct {
@@ -5309,7 +5386,7 @@ type ListRegistriesResponse struct {
 
 func (x *ListRegistriesResponse) Reset() {
 	*x = ListRegistriesResponse{}
-	mi := &file_control_proto_msgTypes[95]
+	mi := &file_control_proto_msgTypes[96]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5321,7 +5398,7 @@ func (x *ListRegistriesResponse) String() string {
 func (*ListRegistriesResponse) ProtoMessage() {}
 
 func (x *ListRegistriesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_control_proto_msgTypes[95]
+	mi := &file_control_proto_msgTypes[96]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5334,7 +5411,7 @@ func (x *ListRegistriesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRegistriesResponse.ProtoReflect.Descriptor instead.
 func (*ListRegistriesResponse) Descriptor() ([]byte, []int) {
-	return file_control_proto_rawDescGZIP(), []int{95}
+	return file_control_proto_rawDescGZIP(), []int{96}
 }
 
 func (x *ListRegistriesResponse) GetRegistries() []*Registry {
@@ -5356,7 +5433,7 @@ type CreateRegistryRequest struct {
 
 func (x *CreateRegistryRequest) Reset() {
 	*x = CreateRegistryRequest{}
-	mi := &file_control_proto_msgTypes[96]
+	mi := &file_control_proto_msgTypes[97]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5368,7 +5445,7 @@ func (x *CreateRegistryRequest) String() string {
 func (*CreateRegistryRequest) ProtoMessage() {}
 
 func (x *CreateRegistryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_control_proto_msgTypes[96]
+	mi := &file_control_proto_msgTypes[97]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5381,7 +5458,7 @@ func (x *CreateRegistryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRegistryRequest.ProtoReflect.Descriptor instead.
 func (*CreateRegistryRequest) Descriptor() ([]byte, []int) {
-	return file_control_proto_rawDescGZIP(), []int{96}
+	return file_control_proto_rawDescGZIP(), []int{97}
 }
 
 func (x *CreateRegistryRequest) GetName() string {
@@ -5421,7 +5498,7 @@ type CreateRegistryResponse struct {
 
 func (x *CreateRegistryResponse) Reset() {
 	*x = CreateRegistryResponse{}
-	mi := &file_control_proto_msgTypes[97]
+	mi := &file_control_proto_msgTypes[98]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5433,7 +5510,7 @@ func (x *CreateRegistryResponse) String() string {
 func (*CreateRegistryResponse) ProtoMessage() {}
 
 func (x *CreateRegistryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_control_proto_msgTypes[97]
+	mi := &file_control_proto_msgTypes[98]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5446,7 +5523,7 @@ func (x *CreateRegistryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRegistryResponse.ProtoReflect.Descriptor instead.
 func (*CreateRegistryResponse) Descriptor() ([]byte, []int) {
-	return file_control_proto_rawDescGZIP(), []int{97}
+	return file_control_proto_rawDescGZIP(), []int{98}
 }
 
 func (x *CreateRegistryResponse) GetRegistry() *Registry {
@@ -5468,7 +5545,7 @@ type UpdateRegistryRequest struct {
 
 func (x *UpdateRegistryRequest) Reset() {
 	*x = UpdateRegistryRequest{}
-	mi := &file_control_proto_msgTypes[98]
+	mi := &file_control_proto_msgTypes[99]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5480,7 +5557,7 @@ func (x *UpdateRegistryRequest) String() string {
 func (*UpdateRegistryRequest) ProtoMessage() {}
 
 func (x *UpdateRegistryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_control_proto_msgTypes[98]
+	mi := &file_control_proto_msgTypes[99]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5493,7 +5570,7 @@ func (x *UpdateRegistryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateRegistryRequest.ProtoReflect.Descriptor instead.
 func (*UpdateRegistryRequest) Descriptor() ([]byte, []int) {
-	return file_control_proto_rawDescGZIP(), []int{98}
+	return file_control_proto_rawDescGZIP(), []int{99}
 }
 
 func (x *UpdateRegistryRequest) GetRegistry() string {
@@ -5533,7 +5610,7 @@ type UpdateRegistryResponse struct {
 
 func (x *UpdateRegistryResponse) Reset() {
 	*x = UpdateRegistryResponse{}
-	mi := &file_control_proto_msgTypes[99]
+	mi := &file_control_proto_msgTypes[100]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5545,7 +5622,7 @@ func (x *UpdateRegistryResponse) String() string {
 func (*UpdateRegistryResponse) ProtoMessage() {}
 
 func (x *UpdateRegistryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_control_proto_msgTypes[99]
+	mi := &file_control_proto_msgTypes[100]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5558,7 +5635,7 @@ func (x *UpdateRegistryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateRegistryResponse.ProtoReflect.Descriptor instead.
 func (*UpdateRegistryResponse) Descriptor() ([]byte, []int) {
-	return file_control_proto_rawDescGZIP(), []int{99}
+	return file_control_proto_rawDescGZIP(), []int{100}
 }
 
 func (x *UpdateRegistryResponse) GetRegistry() *Registry {
@@ -5577,7 +5654,7 @@ type DeleteRegistryRequest struct {
 
 func (x *DeleteRegistryRequest) Reset() {
 	*x = DeleteRegistryRequest{}
-	mi := &file_control_proto_msgTypes[100]
+	mi := &file_control_proto_msgTypes[101]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5589,7 +5666,7 @@ func (x *DeleteRegistryRequest) String() string {
 func (*DeleteRegistryRequest) ProtoMessage() {}
 
 func (x *DeleteRegistryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_control_proto_msgTypes[100]
+	mi := &file_control_proto_msgTypes[101]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5602,7 +5679,7 @@ func (x *DeleteRegistryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRegistryRequest.ProtoReflect.Descriptor instead.
 func (*DeleteRegistryRequest) Descriptor() ([]byte, []int) {
-	return file_control_proto_rawDescGZIP(), []int{100}
+	return file_control_proto_rawDescGZIP(), []int{101}
 }
 
 func (x *DeleteRegistryRequest) GetRegistry() string {
@@ -5621,7 +5698,7 @@ type DeleteRegistryResponse struct {
 
 func (x *DeleteRegistryResponse) Reset() {
 	*x = DeleteRegistryResponse{}
-	mi := &file_control_proto_msgTypes[101]
+	mi := &file_control_proto_msgTypes[102]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5633,7 +5710,7 @@ func (x *DeleteRegistryResponse) String() string {
 func (*DeleteRegistryResponse) ProtoMessage() {}
 
 func (x *DeleteRegistryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_control_proto_msgTypes[101]
+	mi := &file_control_proto_msgTypes[102]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5646,7 +5723,7 @@ func (x *DeleteRegistryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRegistryResponse.ProtoReflect.Descriptor instead.
 func (*DeleteRegistryResponse) Descriptor() ([]byte, []int) {
-	return file_control_proto_rawDescGZIP(), []int{101}
+	return file_control_proto_rawDescGZIP(), []int{102}
 }
 
 func (x *DeleteRegistryResponse) GetAccepted() bool {
@@ -5668,7 +5745,7 @@ type RunDoctorRequest struct {
 
 func (x *RunDoctorRequest) Reset() {
 	*x = RunDoctorRequest{}
-	mi := &file_control_proto_msgTypes[102]
+	mi := &file_control_proto_msgTypes[103]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5680,7 +5757,7 @@ func (x *RunDoctorRequest) String() string {
 func (*RunDoctorRequest) ProtoMessage() {}
 
 func (x *RunDoctorRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_control_proto_msgTypes[102]
+	mi := &file_control_proto_msgTypes[103]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5693,7 +5770,7 @@ func (x *RunDoctorRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunDoctorRequest.ProtoReflect.Descriptor instead.
 func (*RunDoctorRequest) Descriptor() ([]byte, []int) {
-	return file_control_proto_rawDescGZIP(), []int{102}
+	return file_control_proto_rawDescGZIP(), []int{103}
 }
 
 func (x *RunDoctorRequest) GetImages() []string {
@@ -5739,7 +5816,7 @@ type DoctorCheck struct {
 
 func (x *DoctorCheck) Reset() {
 	*x = DoctorCheck{}
-	mi := &file_control_proto_msgTypes[103]
+	mi := &file_control_proto_msgTypes[104]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5751,7 +5828,7 @@ func (x *DoctorCheck) String() string {
 func (*DoctorCheck) ProtoMessage() {}
 
 func (x *DoctorCheck) ProtoReflect() protoreflect.Message {
-	mi := &file_control_proto_msgTypes[103]
+	mi := &file_control_proto_msgTypes[104]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5764,7 +5841,7 @@ func (x *DoctorCheck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DoctorCheck.ProtoReflect.Descriptor instead.
 func (*DoctorCheck) Descriptor() ([]byte, []int) {
-	return file_control_proto_rawDescGZIP(), []int{103}
+	return file_control_proto_rawDescGZIP(), []int{104}
 }
 
 func (x *DoctorCheck) GetId() string {
@@ -5828,7 +5905,7 @@ type RunDoctorResponse struct {
 
 func (x *RunDoctorResponse) Reset() {
 	*x = RunDoctorResponse{}
-	mi := &file_control_proto_msgTypes[104]
+	mi := &file_control_proto_msgTypes[105]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5840,7 +5917,7 @@ func (x *RunDoctorResponse) String() string {
 func (*RunDoctorResponse) ProtoMessage() {}
 
 func (x *RunDoctorResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_control_proto_msgTypes[104]
+	mi := &file_control_proto_msgTypes[105]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5853,7 +5930,7 @@ func (x *RunDoctorResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunDoctorResponse.ProtoReflect.Descriptor instead.
 func (*RunDoctorResponse) Descriptor() ([]byte, []int) {
-	return file_control_proto_rawDescGZIP(), []int{104}
+	return file_control_proto_rawDescGZIP(), []int{105}
 }
 
 func (x *RunDoctorResponse) GetNodeId() string {
@@ -6189,7 +6266,7 @@ const file_control_proto_rawDesc = "" +
 	"\x10ListAppsResponse\x12%\n" +
 	"\x04apps\x18\x01 \x03(\v2\x11.orchestrator.AppR\x04apps\"'\n" +
 	"\x13ListReleasesRequest\x12\x10\n" +
-	"\x03app\x18\x01 \x01(\tR\x03app\"\x9c\x02\n" +
+	"\x03app\x18\x01 \x01(\tR\x03app\"\xb6\x02\n" +
 	"\aRelease\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\rR\x06number\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x14\n" +
@@ -6204,9 +6281,10 @@ const file_control_proto_rawDesc = "" +
 	"\vrollback_of\x18\t \x01(\rR\n" +
 	"rollbackOf\x12$\n" +
 	"\x0ewill_roll_back\x18\n" +
-	" \x01(\bR\fwillRollBack\"I\n" +
+	" \x01(\bR\fwillRollBack\x12\x18\n" +
+	"\asecrets\x18\v \x03(\tR\asecrets\"I\n" +
 	"\x14ListReleasesResponse\x121\n" +
-	"\breleases\x18\x01 \x03(\v2\x15.orchestrator.ReleaseR\breleases\"\x85\x02\n" +
+	"\breleases\x18\x01 \x03(\v2\x15.orchestrator.ReleaseR\breleases\"\xb8\x02\n" +
 	"\vAppManifest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05image\x18\x02 \x01(\tR\x05image\x12\x12\n" +
@@ -6214,10 +6292,15 @@ const file_control_proto_rawDesc = "" +
 	"\breplicas\x18\x04 \x01(\rR\breplicas\x124\n" +
 	"\x03env\x18\x05 \x03(\v2\".orchestrator.AppManifest.EnvEntryR\x03env\x12\x16\n" +
 	"\x06health\x18\x06 \x01(\tR\x06health\x12\x16\n" +
-	"\x06domain\x18\a \x01(\tR\x06domain\x1a6\n" +
+	"\x06domain\x18\a \x01(\tR\x06domain\x121\n" +
+	"\asecrets\x18\b \x03(\v2\x17.orchestrator.AppSecretR\asecrets\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"^\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"O\n" +
+	"\tAppSecret\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
+	"\x06global\x18\x02 \x01(\tR\x06global\x12\x16\n" +
+	"\x06target\x18\x03 \x01(\tR\x06target\"^\n" +
 	"\rDeployRequest\x125\n" +
 	"\bmanifest\x18\x01 \x01(\v2\x19.orchestrator.AppManifestR\bmanifest\x12\x16\n" +
 	"\x06commit\x18\x02 \x01(\tR\x06commit\"=\n" +
@@ -6354,7 +6437,7 @@ func file_control_proto_rawDescGZIP() []byte {
 	return file_control_proto_rawDescData
 }
 
-var file_control_proto_msgTypes = make([]protoimpl.MessageInfo, 106)
+var file_control_proto_msgTypes = make([]protoimpl.MessageInfo, 107)
 var file_control_proto_goTypes = []any{
 	(*InspectWorkloadRequest)(nil),         // 0: orchestrator.InspectWorkloadRequest
 	(*InspectWorkloadResponse)(nil),        // 1: orchestrator.InspectWorkloadResponse
@@ -6442,179 +6525,181 @@ var file_control_proto_goTypes = []any{
 	(*Release)(nil),                        // 83: orchestrator.Release
 	(*ListReleasesResponse)(nil),           // 84: orchestrator.ListReleasesResponse
 	(*AppManifest)(nil),                    // 85: orchestrator.AppManifest
-	(*DeployRequest)(nil),                  // 86: orchestrator.DeployRequest
-	(*GetReleaseRequest)(nil),              // 87: orchestrator.GetReleaseRequest
-	(*CancelReleaseRequest)(nil),           // 88: orchestrator.CancelReleaseRequest
-	(*RollbackRequest)(nil),                // 89: orchestrator.RollbackRequest
-	(*RemoveAppRequest)(nil),               // 90: orchestrator.RemoveAppRequest
-	(*DetachAppRequest)(nil),               // 91: orchestrator.DetachAppRequest
-	(*AppObjectsResponse)(nil),             // 92: orchestrator.AppObjectsResponse
-	(*Registry)(nil),                       // 93: orchestrator.Registry
-	(*ListRegistriesRequest)(nil),          // 94: orchestrator.ListRegistriesRequest
-	(*ListRegistriesResponse)(nil),         // 95: orchestrator.ListRegistriesResponse
-	(*CreateRegistryRequest)(nil),          // 96: orchestrator.CreateRegistryRequest
-	(*CreateRegistryResponse)(nil),         // 97: orchestrator.CreateRegistryResponse
-	(*UpdateRegistryRequest)(nil),          // 98: orchestrator.UpdateRegistryRequest
-	(*UpdateRegistryResponse)(nil),         // 99: orchestrator.UpdateRegistryResponse
-	(*DeleteRegistryRequest)(nil),          // 100: orchestrator.DeleteRegistryRequest
-	(*DeleteRegistryResponse)(nil),         // 101: orchestrator.DeleteRegistryResponse
-	(*RunDoctorRequest)(nil),               // 102: orchestrator.RunDoctorRequest
-	(*DoctorCheck)(nil),                    // 103: orchestrator.DoctorCheck
-	(*RunDoctorResponse)(nil),              // 104: orchestrator.RunDoctorResponse
-	nil,                                    // 105: orchestrator.AppManifest.EnvEntry
-	(WorkloadPhase)(0),                     // 106: orchestrator.WorkloadPhase
-	(*ContainerSpec)(nil),                  // 107: orchestrator.ContainerSpec
-	(*ComposeStackSpec)(nil),               // 108: orchestrator.ComposeStackSpec
-	(*Workload)(nil),                       // 109: orchestrator.Workload
-	(*Node)(nil),                           // 110: orchestrator.Node
-	(*IngressRule)(nil),                    // 111: orchestrator.IngressRule
-	(*Service)(nil),                        // 112: orchestrator.Service
-	(*Secret)(nil),                         // 113: orchestrator.Secret
-	(*ConfigValue)(nil),                    // 114: orchestrator.ConfigValue
-	(DeliveryTag)(0),                       // 115: orchestrator.DeliveryTag
-	(*CronJobSpec)(nil),                    // 116: orchestrator.CronJobSpec
-	(*CronFiring)(nil),                     // 117: orchestrator.CronFiring
-	(*RemoveWorkloadRequest)(nil),          // 118: orchestrator.RemoveWorkloadRequest
-	(*RemoveWorkloadResponse)(nil),         // 119: orchestrator.RemoveWorkloadResponse
+	(*AppSecret)(nil),                      // 86: orchestrator.AppSecret
+	(*DeployRequest)(nil),                  // 87: orchestrator.DeployRequest
+	(*GetReleaseRequest)(nil),              // 88: orchestrator.GetReleaseRequest
+	(*CancelReleaseRequest)(nil),           // 89: orchestrator.CancelReleaseRequest
+	(*RollbackRequest)(nil),                // 90: orchestrator.RollbackRequest
+	(*RemoveAppRequest)(nil),               // 91: orchestrator.RemoveAppRequest
+	(*DetachAppRequest)(nil),               // 92: orchestrator.DetachAppRequest
+	(*AppObjectsResponse)(nil),             // 93: orchestrator.AppObjectsResponse
+	(*Registry)(nil),                       // 94: orchestrator.Registry
+	(*ListRegistriesRequest)(nil),          // 95: orchestrator.ListRegistriesRequest
+	(*ListRegistriesResponse)(nil),         // 96: orchestrator.ListRegistriesResponse
+	(*CreateRegistryRequest)(nil),          // 97: orchestrator.CreateRegistryRequest
+	(*CreateRegistryResponse)(nil),         // 98: orchestrator.CreateRegistryResponse
+	(*UpdateRegistryRequest)(nil),          // 99: orchestrator.UpdateRegistryRequest
+	(*UpdateRegistryResponse)(nil),         // 100: orchestrator.UpdateRegistryResponse
+	(*DeleteRegistryRequest)(nil),          // 101: orchestrator.DeleteRegistryRequest
+	(*DeleteRegistryResponse)(nil),         // 102: orchestrator.DeleteRegistryResponse
+	(*RunDoctorRequest)(nil),               // 103: orchestrator.RunDoctorRequest
+	(*DoctorCheck)(nil),                    // 104: orchestrator.DoctorCheck
+	(*RunDoctorResponse)(nil),              // 105: orchestrator.RunDoctorResponse
+	nil,                                    // 106: orchestrator.AppManifest.EnvEntry
+	(WorkloadPhase)(0),                     // 107: orchestrator.WorkloadPhase
+	(*ContainerSpec)(nil),                  // 108: orchestrator.ContainerSpec
+	(*ComposeStackSpec)(nil),               // 109: orchestrator.ComposeStackSpec
+	(*Workload)(nil),                       // 110: orchestrator.Workload
+	(*Node)(nil),                           // 111: orchestrator.Node
+	(*IngressRule)(nil),                    // 112: orchestrator.IngressRule
+	(*Service)(nil),                        // 113: orchestrator.Service
+	(*Secret)(nil),                         // 114: orchestrator.Secret
+	(*ConfigValue)(nil),                    // 115: orchestrator.ConfigValue
+	(DeliveryTag)(0),                       // 116: orchestrator.DeliveryTag
+	(*CronJobSpec)(nil),                    // 117: orchestrator.CronJobSpec
+	(*CronFiring)(nil),                     // 118: orchestrator.CronFiring
+	(*RemoveWorkloadRequest)(nil),          // 119: orchestrator.RemoveWorkloadRequest
+	(*RemoveWorkloadResponse)(nil),         // 120: orchestrator.RemoveWorkloadResponse
 }
 var file_control_proto_depIdxs = []int32{
 	2,   // 0: orchestrator.InspectWorkloadResponse.workloads:type_name -> orchestrator.WorkloadInspection
-	106, // 1: orchestrator.WorkloadInspection.phase:type_name -> orchestrator.WorkloadPhase
+	107, // 1: orchestrator.WorkloadInspection.phase:type_name -> orchestrator.WorkloadPhase
 	3,   // 2: orchestrator.WorkloadInspection.services:type_name -> orchestrator.ServiceStatus
 	6,   // 3: orchestrator.GetWorkloadLogsResponse.containers:type_name -> orchestrator.ContainerLogs
-	107, // 4: orchestrator.SubmitContainerRequest.spec:type_name -> orchestrator.ContainerSpec
-	108, // 5: orchestrator.SubmitStackRequest.spec:type_name -> orchestrator.ComposeStackSpec
-	106, // 6: orchestrator.ListWorkloadsRequest.phases:type_name -> orchestrator.WorkloadPhase
-	109, // 7: orchestrator.ListWorkloadsResponse.workloads:type_name -> orchestrator.Workload
-	110, // 8: orchestrator.ListNodesResponse.nodes:type_name -> orchestrator.Node
-	110, // 9: orchestrator.GetClusterStateResponse.nodes:type_name -> orchestrator.Node
-	109, // 10: orchestrator.GetClusterStateResponse.workloads:type_name -> orchestrator.Workload
-	111, // 11: orchestrator.ListIngressResponse.rules:type_name -> orchestrator.IngressRule
-	112, // 12: orchestrator.ListServiceResponse.services:type_name -> orchestrator.Service
+	108, // 4: orchestrator.SubmitContainerRequest.spec:type_name -> orchestrator.ContainerSpec
+	109, // 5: orchestrator.SubmitStackRequest.spec:type_name -> orchestrator.ComposeStackSpec
+	107, // 6: orchestrator.ListWorkloadsRequest.phases:type_name -> orchestrator.WorkloadPhase
+	110, // 7: orchestrator.ListWorkloadsResponse.workloads:type_name -> orchestrator.Workload
+	111, // 8: orchestrator.ListNodesResponse.nodes:type_name -> orchestrator.Node
+	111, // 9: orchestrator.GetClusterStateResponse.nodes:type_name -> orchestrator.Node
+	110, // 10: orchestrator.GetClusterStateResponse.workloads:type_name -> orchestrator.Workload
+	112, // 11: orchestrator.ListIngressResponse.rules:type_name -> orchestrator.IngressRule
+	113, // 12: orchestrator.ListServiceResponse.services:type_name -> orchestrator.Service
 	48,  // 13: orchestrator.ListDeletedItemsResponse.items:type_name -> orchestrator.DeletedItem
-	113, // 14: orchestrator.ListSecretsResponse.secrets:type_name -> orchestrator.Secret
-	114, // 15: orchestrator.ListConfigValuesResponse.config_values:type_name -> orchestrator.ConfigValue
-	115, // 16: orchestrator.CreateCronJobRequest.delivery_tag:type_name -> orchestrator.DeliveryTag
-	116, // 17: orchestrator.ListCronJobsResponse.jobs:type_name -> orchestrator.CronJobSpec
-	117, // 18: orchestrator.ListCronFiringsResponse.firings:type_name -> orchestrator.CronFiring
+	114, // 14: orchestrator.ListSecretsResponse.secrets:type_name -> orchestrator.Secret
+	115, // 15: orchestrator.ListConfigValuesResponse.config_values:type_name -> orchestrator.ConfigValue
+	116, // 16: orchestrator.CreateCronJobRequest.delivery_tag:type_name -> orchestrator.DeliveryTag
+	117, // 17: orchestrator.ListCronJobsResponse.jobs:type_name -> orchestrator.CronJobSpec
+	118, // 18: orchestrator.ListCronFiringsResponse.firings:type_name -> orchestrator.CronFiring
 	83,  // 19: orchestrator.App.latest:type_name -> orchestrator.Release
 	80,  // 20: orchestrator.ListAppsResponse.apps:type_name -> orchestrator.App
 	83,  // 21: orchestrator.ListReleasesResponse.releases:type_name -> orchestrator.Release
-	105, // 22: orchestrator.AppManifest.env:type_name -> orchestrator.AppManifest.EnvEntry
-	85,  // 23: orchestrator.DeployRequest.manifest:type_name -> orchestrator.AppManifest
-	93,  // 24: orchestrator.ListRegistriesResponse.registries:type_name -> orchestrator.Registry
-	93,  // 25: orchestrator.CreateRegistryResponse.registry:type_name -> orchestrator.Registry
-	93,  // 26: orchestrator.UpdateRegistryResponse.registry:type_name -> orchestrator.Registry
-	103, // 27: orchestrator.RunDoctorResponse.checks:type_name -> orchestrator.DoctorCheck
-	7,   // 28: orchestrator.ControlService.SubmitContainer:input_type -> orchestrator.SubmitContainerRequest
-	8,   // 29: orchestrator.ControlService.SubmitStack:input_type -> orchestrator.SubmitStackRequest
-	118, // 30: orchestrator.ControlService.RemoveWorkload:input_type -> orchestrator.RemoveWorkloadRequest
-	10,  // 31: orchestrator.ControlService.ListWorkloads:input_type -> orchestrator.ListWorkloadsRequest
-	12,  // 32: orchestrator.ControlService.ListNodes:input_type -> orchestrator.ListNodesRequest
-	14,  // 33: orchestrator.ControlService.DrainNode:input_type -> orchestrator.DrainNodeRequest
-	16,  // 34: orchestrator.ControlService.RemoveNode:input_type -> orchestrator.RemoveNodeRequest
-	18,  // 35: orchestrator.ControlService.GetClusterState:input_type -> orchestrator.GetClusterStateRequest
-	20,  // 36: orchestrator.ControlService.CreateIngress:input_type -> orchestrator.CreateIngressRequest
-	22,  // 37: orchestrator.ControlService.DeleteIngress:input_type -> orchestrator.DeleteIngressRequest
-	24,  // 38: orchestrator.ControlService.ListIngress:input_type -> orchestrator.ListIngressRequest
-	26,  // 39: orchestrator.ControlService.CreateService:input_type -> orchestrator.CreateServiceRequest
-	28,  // 40: orchestrator.ControlService.DeleteService:input_type -> orchestrator.DeleteServiceRequest
-	30,  // 41: orchestrator.ControlService.ListService:input_type -> orchestrator.ListServiceRequest
-	40,  // 42: orchestrator.ControlService.CreateSecret:input_type -> orchestrator.CreateSecretRequest
-	42,  // 43: orchestrator.ControlService.DeleteSecret:input_type -> orchestrator.DeleteSecretRequest
-	44,  // 44: orchestrator.ControlService.SetWorkloadSecret:input_type -> orchestrator.SetWorkloadSecretRequest
-	46,  // 45: orchestrator.ControlService.DeleteWorkloadSecret:input_type -> orchestrator.DeleteWorkloadSecretRequest
-	49,  // 46: orchestrator.ControlService.ListDeletedItems:input_type -> orchestrator.ListDeletedItemsRequest
-	51,  // 47: orchestrator.ControlService.RestoreDeletedItem:input_type -> orchestrator.RestoreDeletedItemRequest
-	53,  // 48: orchestrator.ControlService.DeleteDeletedItem:input_type -> orchestrator.DeleteDeletedItemRequest
-	55,  // 49: orchestrator.ControlService.ListSecrets:input_type -> orchestrator.ListSecretsRequest
-	94,  // 50: orchestrator.ControlService.ListRegistries:input_type -> orchestrator.ListRegistriesRequest
-	96,  // 51: orchestrator.ControlService.CreateRegistry:input_type -> orchestrator.CreateRegistryRequest
-	98,  // 52: orchestrator.ControlService.UpdateRegistry:input_type -> orchestrator.UpdateRegistryRequest
-	100, // 53: orchestrator.ControlService.DeleteRegistry:input_type -> orchestrator.DeleteRegistryRequest
-	57,  // 54: orchestrator.ControlService.CreateConfigValue:input_type -> orchestrator.CreateConfigValueRequest
-	59,  // 55: orchestrator.ControlService.UpdateConfigValue:input_type -> orchestrator.UpdateConfigValueRequest
-	61,  // 56: orchestrator.ControlService.DeleteConfigValue:input_type -> orchestrator.DeleteConfigValueRequest
-	63,  // 57: orchestrator.ControlService.ListConfigValues:input_type -> orchestrator.ListConfigValuesRequest
-	65,  // 58: orchestrator.ControlService.CreateCronJob:input_type -> orchestrator.CreateCronJobRequest
-	67,  // 59: orchestrator.ControlService.DeleteCronJob:input_type -> orchestrator.DeleteCronJobRequest
-	69,  // 60: orchestrator.ControlService.ListCronJobs:input_type -> orchestrator.ListCronJobsRequest
-	71,  // 61: orchestrator.ControlService.SetCronJobPaused:input_type -> orchestrator.SetCronJobPausedRequest
-	73,  // 62: orchestrator.ControlService.RunCronJobNow:input_type -> orchestrator.RunCronJobNowRequest
-	75,  // 63: orchestrator.ControlService.ListCronFirings:input_type -> orchestrator.ListCronFiringsRequest
-	79,  // 64: orchestrator.ControlService.ListApps:input_type -> orchestrator.ListAppsRequest
-	82,  // 65: orchestrator.ControlService.ListReleases:input_type -> orchestrator.ListReleasesRequest
-	86,  // 66: orchestrator.ControlService.Deploy:input_type -> orchestrator.DeployRequest
-	87,  // 67: orchestrator.ControlService.GetRelease:input_type -> orchestrator.GetReleaseRequest
-	88,  // 68: orchestrator.ControlService.CancelRelease:input_type -> orchestrator.CancelReleaseRequest
-	89,  // 69: orchestrator.ControlService.Rollback:input_type -> orchestrator.RollbackRequest
-	90,  // 70: orchestrator.ControlService.RemoveApp:input_type -> orchestrator.RemoveAppRequest
-	91,  // 71: orchestrator.ControlService.DetachApp:input_type -> orchestrator.DetachAppRequest
-	32,  // 72: orchestrator.ControlService.SetOpenBaoConfig:input_type -> orchestrator.SetOpenBaoConfigRequest
-	34,  // 73: orchestrator.ControlService.GetOpenBaoStatus:input_type -> orchestrator.GetOpenBaoStatusRequest
-	36,  // 74: orchestrator.ControlService.GetBaoSealStatus:input_type -> orchestrator.GetBaoSealStatusRequest
-	38,  // 75: orchestrator.ControlService.UnsealBao:input_type -> orchestrator.UnsealBaoRequest
-	77,  // 76: orchestrator.ControlService.RunNetworkTroubleshoot:input_type -> orchestrator.RunNetworkTroubleshootRequest
-	102, // 77: orchestrator.ControlService.RunDoctor:input_type -> orchestrator.RunDoctorRequest
-	0,   // 78: orchestrator.ControlService.InspectWorkload:input_type -> orchestrator.InspectWorkloadRequest
-	4,   // 79: orchestrator.ControlService.GetWorkloadLogs:input_type -> orchestrator.GetWorkloadLogsRequest
-	9,   // 80: orchestrator.ControlService.SubmitContainer:output_type -> orchestrator.SubmitResponse
-	9,   // 81: orchestrator.ControlService.SubmitStack:output_type -> orchestrator.SubmitResponse
-	119, // 82: orchestrator.ControlService.RemoveWorkload:output_type -> orchestrator.RemoveWorkloadResponse
-	11,  // 83: orchestrator.ControlService.ListWorkloads:output_type -> orchestrator.ListWorkloadsResponse
-	13,  // 84: orchestrator.ControlService.ListNodes:output_type -> orchestrator.ListNodesResponse
-	15,  // 85: orchestrator.ControlService.DrainNode:output_type -> orchestrator.DrainNodeResponse
-	17,  // 86: orchestrator.ControlService.RemoveNode:output_type -> orchestrator.RemoveNodeResponse
-	19,  // 87: orchestrator.ControlService.GetClusterState:output_type -> orchestrator.GetClusterStateResponse
-	21,  // 88: orchestrator.ControlService.CreateIngress:output_type -> orchestrator.CreateIngressResponse
-	23,  // 89: orchestrator.ControlService.DeleteIngress:output_type -> orchestrator.DeleteIngressResponse
-	25,  // 90: orchestrator.ControlService.ListIngress:output_type -> orchestrator.ListIngressResponse
-	27,  // 91: orchestrator.ControlService.CreateService:output_type -> orchestrator.CreateServiceResponse
-	29,  // 92: orchestrator.ControlService.DeleteService:output_type -> orchestrator.DeleteServiceResponse
-	31,  // 93: orchestrator.ControlService.ListService:output_type -> orchestrator.ListServiceResponse
-	41,  // 94: orchestrator.ControlService.CreateSecret:output_type -> orchestrator.CreateSecretResponse
-	43,  // 95: orchestrator.ControlService.DeleteSecret:output_type -> orchestrator.DeleteSecretResponse
-	45,  // 96: orchestrator.ControlService.SetWorkloadSecret:output_type -> orchestrator.SetWorkloadSecretResponse
-	47,  // 97: orchestrator.ControlService.DeleteWorkloadSecret:output_type -> orchestrator.DeleteWorkloadSecretResponse
-	50,  // 98: orchestrator.ControlService.ListDeletedItems:output_type -> orchestrator.ListDeletedItemsResponse
-	52,  // 99: orchestrator.ControlService.RestoreDeletedItem:output_type -> orchestrator.RestoreDeletedItemResponse
-	54,  // 100: orchestrator.ControlService.DeleteDeletedItem:output_type -> orchestrator.DeleteDeletedItemResponse
-	56,  // 101: orchestrator.ControlService.ListSecrets:output_type -> orchestrator.ListSecretsResponse
-	95,  // 102: orchestrator.ControlService.ListRegistries:output_type -> orchestrator.ListRegistriesResponse
-	97,  // 103: orchestrator.ControlService.CreateRegistry:output_type -> orchestrator.CreateRegistryResponse
-	99,  // 104: orchestrator.ControlService.UpdateRegistry:output_type -> orchestrator.UpdateRegistryResponse
-	101, // 105: orchestrator.ControlService.DeleteRegistry:output_type -> orchestrator.DeleteRegistryResponse
-	58,  // 106: orchestrator.ControlService.CreateConfigValue:output_type -> orchestrator.CreateConfigValueResponse
-	60,  // 107: orchestrator.ControlService.UpdateConfigValue:output_type -> orchestrator.UpdateConfigValueResponse
-	62,  // 108: orchestrator.ControlService.DeleteConfigValue:output_type -> orchestrator.DeleteConfigValueResponse
-	64,  // 109: orchestrator.ControlService.ListConfigValues:output_type -> orchestrator.ListConfigValuesResponse
-	66,  // 110: orchestrator.ControlService.CreateCronJob:output_type -> orchestrator.CreateCronJobResponse
-	68,  // 111: orchestrator.ControlService.DeleteCronJob:output_type -> orchestrator.DeleteCronJobResponse
-	70,  // 112: orchestrator.ControlService.ListCronJobs:output_type -> orchestrator.ListCronJobsResponse
-	72,  // 113: orchestrator.ControlService.SetCronJobPaused:output_type -> orchestrator.SetCronJobPausedResponse
-	74,  // 114: orchestrator.ControlService.RunCronJobNow:output_type -> orchestrator.RunCronJobNowResponse
-	76,  // 115: orchestrator.ControlService.ListCronFirings:output_type -> orchestrator.ListCronFiringsResponse
-	81,  // 116: orchestrator.ControlService.ListApps:output_type -> orchestrator.ListAppsResponse
-	84,  // 117: orchestrator.ControlService.ListReleases:output_type -> orchestrator.ListReleasesResponse
-	83,  // 118: orchestrator.ControlService.Deploy:output_type -> orchestrator.Release
-	83,  // 119: orchestrator.ControlService.GetRelease:output_type -> orchestrator.Release
-	83,  // 120: orchestrator.ControlService.CancelRelease:output_type -> orchestrator.Release
-	83,  // 121: orchestrator.ControlService.Rollback:output_type -> orchestrator.Release
-	92,  // 122: orchestrator.ControlService.RemoveApp:output_type -> orchestrator.AppObjectsResponse
-	92,  // 123: orchestrator.ControlService.DetachApp:output_type -> orchestrator.AppObjectsResponse
-	33,  // 124: orchestrator.ControlService.SetOpenBaoConfig:output_type -> orchestrator.SetOpenBaoConfigResponse
-	35,  // 125: orchestrator.ControlService.GetOpenBaoStatus:output_type -> orchestrator.GetOpenBaoStatusResponse
-	37,  // 126: orchestrator.ControlService.GetBaoSealStatus:output_type -> orchestrator.GetBaoSealStatusResponse
-	39,  // 127: orchestrator.ControlService.UnsealBao:output_type -> orchestrator.UnsealBaoResponse
-	78,  // 128: orchestrator.ControlService.RunNetworkTroubleshoot:output_type -> orchestrator.RunNetworkTroubleshootResponse
-	104, // 129: orchestrator.ControlService.RunDoctor:output_type -> orchestrator.RunDoctorResponse
-	1,   // 130: orchestrator.ControlService.InspectWorkload:output_type -> orchestrator.InspectWorkloadResponse
-	5,   // 131: orchestrator.ControlService.GetWorkloadLogs:output_type -> orchestrator.GetWorkloadLogsResponse
-	80,  // [80:132] is the sub-list for method output_type
-	28,  // [28:80] is the sub-list for method input_type
-	28,  // [28:28] is the sub-list for extension type_name
-	28,  // [28:28] is the sub-list for extension extendee
-	0,   // [0:28] is the sub-list for field type_name
+	106, // 22: orchestrator.AppManifest.env:type_name -> orchestrator.AppManifest.EnvEntry
+	86,  // 23: orchestrator.AppManifest.secrets:type_name -> orchestrator.AppSecret
+	85,  // 24: orchestrator.DeployRequest.manifest:type_name -> orchestrator.AppManifest
+	94,  // 25: orchestrator.ListRegistriesResponse.registries:type_name -> orchestrator.Registry
+	94,  // 26: orchestrator.CreateRegistryResponse.registry:type_name -> orchestrator.Registry
+	94,  // 27: orchestrator.UpdateRegistryResponse.registry:type_name -> orchestrator.Registry
+	104, // 28: orchestrator.RunDoctorResponse.checks:type_name -> orchestrator.DoctorCheck
+	7,   // 29: orchestrator.ControlService.SubmitContainer:input_type -> orchestrator.SubmitContainerRequest
+	8,   // 30: orchestrator.ControlService.SubmitStack:input_type -> orchestrator.SubmitStackRequest
+	119, // 31: orchestrator.ControlService.RemoveWorkload:input_type -> orchestrator.RemoveWorkloadRequest
+	10,  // 32: orchestrator.ControlService.ListWorkloads:input_type -> orchestrator.ListWorkloadsRequest
+	12,  // 33: orchestrator.ControlService.ListNodes:input_type -> orchestrator.ListNodesRequest
+	14,  // 34: orchestrator.ControlService.DrainNode:input_type -> orchestrator.DrainNodeRequest
+	16,  // 35: orchestrator.ControlService.RemoveNode:input_type -> orchestrator.RemoveNodeRequest
+	18,  // 36: orchestrator.ControlService.GetClusterState:input_type -> orchestrator.GetClusterStateRequest
+	20,  // 37: orchestrator.ControlService.CreateIngress:input_type -> orchestrator.CreateIngressRequest
+	22,  // 38: orchestrator.ControlService.DeleteIngress:input_type -> orchestrator.DeleteIngressRequest
+	24,  // 39: orchestrator.ControlService.ListIngress:input_type -> orchestrator.ListIngressRequest
+	26,  // 40: orchestrator.ControlService.CreateService:input_type -> orchestrator.CreateServiceRequest
+	28,  // 41: orchestrator.ControlService.DeleteService:input_type -> orchestrator.DeleteServiceRequest
+	30,  // 42: orchestrator.ControlService.ListService:input_type -> orchestrator.ListServiceRequest
+	40,  // 43: orchestrator.ControlService.CreateSecret:input_type -> orchestrator.CreateSecretRequest
+	42,  // 44: orchestrator.ControlService.DeleteSecret:input_type -> orchestrator.DeleteSecretRequest
+	44,  // 45: orchestrator.ControlService.SetWorkloadSecret:input_type -> orchestrator.SetWorkloadSecretRequest
+	46,  // 46: orchestrator.ControlService.DeleteWorkloadSecret:input_type -> orchestrator.DeleteWorkloadSecretRequest
+	49,  // 47: orchestrator.ControlService.ListDeletedItems:input_type -> orchestrator.ListDeletedItemsRequest
+	51,  // 48: orchestrator.ControlService.RestoreDeletedItem:input_type -> orchestrator.RestoreDeletedItemRequest
+	53,  // 49: orchestrator.ControlService.DeleteDeletedItem:input_type -> orchestrator.DeleteDeletedItemRequest
+	55,  // 50: orchestrator.ControlService.ListSecrets:input_type -> orchestrator.ListSecretsRequest
+	95,  // 51: orchestrator.ControlService.ListRegistries:input_type -> orchestrator.ListRegistriesRequest
+	97,  // 52: orchestrator.ControlService.CreateRegistry:input_type -> orchestrator.CreateRegistryRequest
+	99,  // 53: orchestrator.ControlService.UpdateRegistry:input_type -> orchestrator.UpdateRegistryRequest
+	101, // 54: orchestrator.ControlService.DeleteRegistry:input_type -> orchestrator.DeleteRegistryRequest
+	57,  // 55: orchestrator.ControlService.CreateConfigValue:input_type -> orchestrator.CreateConfigValueRequest
+	59,  // 56: orchestrator.ControlService.UpdateConfigValue:input_type -> orchestrator.UpdateConfigValueRequest
+	61,  // 57: orchestrator.ControlService.DeleteConfigValue:input_type -> orchestrator.DeleteConfigValueRequest
+	63,  // 58: orchestrator.ControlService.ListConfigValues:input_type -> orchestrator.ListConfigValuesRequest
+	65,  // 59: orchestrator.ControlService.CreateCronJob:input_type -> orchestrator.CreateCronJobRequest
+	67,  // 60: orchestrator.ControlService.DeleteCronJob:input_type -> orchestrator.DeleteCronJobRequest
+	69,  // 61: orchestrator.ControlService.ListCronJobs:input_type -> orchestrator.ListCronJobsRequest
+	71,  // 62: orchestrator.ControlService.SetCronJobPaused:input_type -> orchestrator.SetCronJobPausedRequest
+	73,  // 63: orchestrator.ControlService.RunCronJobNow:input_type -> orchestrator.RunCronJobNowRequest
+	75,  // 64: orchestrator.ControlService.ListCronFirings:input_type -> orchestrator.ListCronFiringsRequest
+	79,  // 65: orchestrator.ControlService.ListApps:input_type -> orchestrator.ListAppsRequest
+	82,  // 66: orchestrator.ControlService.ListReleases:input_type -> orchestrator.ListReleasesRequest
+	87,  // 67: orchestrator.ControlService.Deploy:input_type -> orchestrator.DeployRequest
+	88,  // 68: orchestrator.ControlService.GetRelease:input_type -> orchestrator.GetReleaseRequest
+	89,  // 69: orchestrator.ControlService.CancelRelease:input_type -> orchestrator.CancelReleaseRequest
+	90,  // 70: orchestrator.ControlService.Rollback:input_type -> orchestrator.RollbackRequest
+	91,  // 71: orchestrator.ControlService.RemoveApp:input_type -> orchestrator.RemoveAppRequest
+	92,  // 72: orchestrator.ControlService.DetachApp:input_type -> orchestrator.DetachAppRequest
+	32,  // 73: orchestrator.ControlService.SetOpenBaoConfig:input_type -> orchestrator.SetOpenBaoConfigRequest
+	34,  // 74: orchestrator.ControlService.GetOpenBaoStatus:input_type -> orchestrator.GetOpenBaoStatusRequest
+	36,  // 75: orchestrator.ControlService.GetBaoSealStatus:input_type -> orchestrator.GetBaoSealStatusRequest
+	38,  // 76: orchestrator.ControlService.UnsealBao:input_type -> orchestrator.UnsealBaoRequest
+	77,  // 77: orchestrator.ControlService.RunNetworkTroubleshoot:input_type -> orchestrator.RunNetworkTroubleshootRequest
+	103, // 78: orchestrator.ControlService.RunDoctor:input_type -> orchestrator.RunDoctorRequest
+	0,   // 79: orchestrator.ControlService.InspectWorkload:input_type -> orchestrator.InspectWorkloadRequest
+	4,   // 80: orchestrator.ControlService.GetWorkloadLogs:input_type -> orchestrator.GetWorkloadLogsRequest
+	9,   // 81: orchestrator.ControlService.SubmitContainer:output_type -> orchestrator.SubmitResponse
+	9,   // 82: orchestrator.ControlService.SubmitStack:output_type -> orchestrator.SubmitResponse
+	120, // 83: orchestrator.ControlService.RemoveWorkload:output_type -> orchestrator.RemoveWorkloadResponse
+	11,  // 84: orchestrator.ControlService.ListWorkloads:output_type -> orchestrator.ListWorkloadsResponse
+	13,  // 85: orchestrator.ControlService.ListNodes:output_type -> orchestrator.ListNodesResponse
+	15,  // 86: orchestrator.ControlService.DrainNode:output_type -> orchestrator.DrainNodeResponse
+	17,  // 87: orchestrator.ControlService.RemoveNode:output_type -> orchestrator.RemoveNodeResponse
+	19,  // 88: orchestrator.ControlService.GetClusterState:output_type -> orchestrator.GetClusterStateResponse
+	21,  // 89: orchestrator.ControlService.CreateIngress:output_type -> orchestrator.CreateIngressResponse
+	23,  // 90: orchestrator.ControlService.DeleteIngress:output_type -> orchestrator.DeleteIngressResponse
+	25,  // 91: orchestrator.ControlService.ListIngress:output_type -> orchestrator.ListIngressResponse
+	27,  // 92: orchestrator.ControlService.CreateService:output_type -> orchestrator.CreateServiceResponse
+	29,  // 93: orchestrator.ControlService.DeleteService:output_type -> orchestrator.DeleteServiceResponse
+	31,  // 94: orchestrator.ControlService.ListService:output_type -> orchestrator.ListServiceResponse
+	41,  // 95: orchestrator.ControlService.CreateSecret:output_type -> orchestrator.CreateSecretResponse
+	43,  // 96: orchestrator.ControlService.DeleteSecret:output_type -> orchestrator.DeleteSecretResponse
+	45,  // 97: orchestrator.ControlService.SetWorkloadSecret:output_type -> orchestrator.SetWorkloadSecretResponse
+	47,  // 98: orchestrator.ControlService.DeleteWorkloadSecret:output_type -> orchestrator.DeleteWorkloadSecretResponse
+	50,  // 99: orchestrator.ControlService.ListDeletedItems:output_type -> orchestrator.ListDeletedItemsResponse
+	52,  // 100: orchestrator.ControlService.RestoreDeletedItem:output_type -> orchestrator.RestoreDeletedItemResponse
+	54,  // 101: orchestrator.ControlService.DeleteDeletedItem:output_type -> orchestrator.DeleteDeletedItemResponse
+	56,  // 102: orchestrator.ControlService.ListSecrets:output_type -> orchestrator.ListSecretsResponse
+	96,  // 103: orchestrator.ControlService.ListRegistries:output_type -> orchestrator.ListRegistriesResponse
+	98,  // 104: orchestrator.ControlService.CreateRegistry:output_type -> orchestrator.CreateRegistryResponse
+	100, // 105: orchestrator.ControlService.UpdateRegistry:output_type -> orchestrator.UpdateRegistryResponse
+	102, // 106: orchestrator.ControlService.DeleteRegistry:output_type -> orchestrator.DeleteRegistryResponse
+	58,  // 107: orchestrator.ControlService.CreateConfigValue:output_type -> orchestrator.CreateConfigValueResponse
+	60,  // 108: orchestrator.ControlService.UpdateConfigValue:output_type -> orchestrator.UpdateConfigValueResponse
+	62,  // 109: orchestrator.ControlService.DeleteConfigValue:output_type -> orchestrator.DeleteConfigValueResponse
+	64,  // 110: orchestrator.ControlService.ListConfigValues:output_type -> orchestrator.ListConfigValuesResponse
+	66,  // 111: orchestrator.ControlService.CreateCronJob:output_type -> orchestrator.CreateCronJobResponse
+	68,  // 112: orchestrator.ControlService.DeleteCronJob:output_type -> orchestrator.DeleteCronJobResponse
+	70,  // 113: orchestrator.ControlService.ListCronJobs:output_type -> orchestrator.ListCronJobsResponse
+	72,  // 114: orchestrator.ControlService.SetCronJobPaused:output_type -> orchestrator.SetCronJobPausedResponse
+	74,  // 115: orchestrator.ControlService.RunCronJobNow:output_type -> orchestrator.RunCronJobNowResponse
+	76,  // 116: orchestrator.ControlService.ListCronFirings:output_type -> orchestrator.ListCronFiringsResponse
+	81,  // 117: orchestrator.ControlService.ListApps:output_type -> orchestrator.ListAppsResponse
+	84,  // 118: orchestrator.ControlService.ListReleases:output_type -> orchestrator.ListReleasesResponse
+	83,  // 119: orchestrator.ControlService.Deploy:output_type -> orchestrator.Release
+	83,  // 120: orchestrator.ControlService.GetRelease:output_type -> orchestrator.Release
+	83,  // 121: orchestrator.ControlService.CancelRelease:output_type -> orchestrator.Release
+	83,  // 122: orchestrator.ControlService.Rollback:output_type -> orchestrator.Release
+	93,  // 123: orchestrator.ControlService.RemoveApp:output_type -> orchestrator.AppObjectsResponse
+	93,  // 124: orchestrator.ControlService.DetachApp:output_type -> orchestrator.AppObjectsResponse
+	33,  // 125: orchestrator.ControlService.SetOpenBaoConfig:output_type -> orchestrator.SetOpenBaoConfigResponse
+	35,  // 126: orchestrator.ControlService.GetOpenBaoStatus:output_type -> orchestrator.GetOpenBaoStatusResponse
+	37,  // 127: orchestrator.ControlService.GetBaoSealStatus:output_type -> orchestrator.GetBaoSealStatusResponse
+	39,  // 128: orchestrator.ControlService.UnsealBao:output_type -> orchestrator.UnsealBaoResponse
+	78,  // 129: orchestrator.ControlService.RunNetworkTroubleshoot:output_type -> orchestrator.RunNetworkTroubleshootResponse
+	105, // 130: orchestrator.ControlService.RunDoctor:output_type -> orchestrator.RunDoctorResponse
+	1,   // 131: orchestrator.ControlService.InspectWorkload:output_type -> orchestrator.InspectWorkloadResponse
+	5,   // 132: orchestrator.ControlService.GetWorkloadLogs:output_type -> orchestrator.GetWorkloadLogsResponse
+	81,  // [81:133] is the sub-list for method output_type
+	29,  // [29:81] is the sub-list for method input_type
+	29,  // [29:29] is the sub-list for extension type_name
+	29,  // [29:29] is the sub-list for extension extendee
+	0,   // [0:29] is the sub-list for field type_name
 }
 
 func init() { file_control_proto_init() }
@@ -6629,7 +6714,7 @@ func file_control_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_control_proto_rawDesc), len(file_control_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   106,
+			NumMessages:   107,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
