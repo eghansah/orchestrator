@@ -11,7 +11,7 @@ import (
 
 func serviceCmd(server string, args []string) {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "Usage: ctl service <list|create|delete> [flags]")
+		fmt.Fprintln(os.Stderr, groupUsage["service"])
 		os.Exit(exitUsage)
 	}
 	sub, rest := args[0], args[1:]

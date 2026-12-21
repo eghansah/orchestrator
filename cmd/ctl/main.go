@@ -85,6 +85,12 @@ doneFlags:
 	cmd, rest := args[0], args[1:]
 	rest = stripJSONFlag(cmd, rest)
 
+	// Answered before a context or token is read, so help works without either.
+	if usage, ok := groupUsage[cmd]; ok && len(rest) > 0 && isHelp(rest[0]) {
+		fmt.Println(usage)
+		return
+	}
+
 	// Which cluster: --server and --web win, then the context (--context,
 	// ORCHESTRATOR_CONTEXT, or the saved current one), then the defaults. These
 	// commands manage contexts themselves or talk to no cluster.
@@ -190,6 +196,30 @@ doneFlags:
 	}
 }
 
+// groupUsage answers --help for commands that have no flag set of their own to
+// do it: those taking a subcommand, and status.
+var groupUsage = map[string]string{
+	"app":      "Usage: ctl app <list|releases NAME|cancel NAME|detach NAME|rm NAME [--yes]>",
+	"deleted":  "Usage: ctl deleted list\n       ctl deleted restore NAME\n       ctl deleted delete NAME   (purged after 30 days)",
+	"status":   "Usage: ctl status",
+	"bao":      "Usage: ctl bao <status|unseal> [flags]",
+	"config":   "Usage: ctl config <list|create|update|delete|get> [flags]",
+	"context":  "Usage: ctl context <list|current|use|add|rm> [flags]",
+	"cron":     "Usage: ctl cron <create|list|delete|pause|resume|run-now|status> [flags]",
+	"domain":   "Usage: ctl domain <list|status|create|cert|renew|csr|import-cert> [flags]",
+	"ingress":  "Usage: ctl ingress <list|create|delete> [flags]",
+	"mesh":     "Usage: ctl mesh <cidr|set-cidr RANGE|status> [flags]",
+	"network":  "Usage: ctl network troubleshoot [flags]",
+	"registry": "Usage: ctl registry <list|add|update|rm> [flags]",
+	"secret":   "Usage: ctl secret <list|create|delete|set|unset> [flags]",
+	"service":  "Usage: ctl service <list|create|delete> [flags]",
+	"token":    "Usage: ctl token <list|create|revoke> [flags]",
+}
+
+func isHelp(arg string) bool {
+	return arg == "help" || arg == "-h" || arg == "-help" || arg == "--help"
+}
+
 func printUsage() {
 	fmt.Print(`ctl — orchestrator CLI
 
@@ -222,13 +252,13 @@ Commands:
   app     List apps and releases, or cancel a deploy
   service Manage named service endpoints (DNS + TCP proxy)
   secret  Manage cluster secrets
+  config  Manage plaintext configuration values
   deleted List, restore or delete items in Deleted items
   cron    Manage scheduled cron jobs
   bao     Check OpenBao seal status and submit unseal key shares
   network Analyze this node's container networking and test connectivity
   export  Download a portable YAML cluster configuration bundle
   import  Apply a YAML cluster configuration bundle
-  login   Show a server's certificate pin, or save it with --pin
   version Print the ctl version
 
 Flags:

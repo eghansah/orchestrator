@@ -11,7 +11,7 @@ import (
 
 func ingressCmd(server string, args []string) {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "Usage: ctl ingress <list|create|delete> [flags]")
+		fmt.Fprintln(os.Stderr, groupUsage["ingress"])
 		os.Exit(exitUsage)
 	}
 	sub, rest := args[0], args[1:]

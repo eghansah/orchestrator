@@ -12,7 +12,7 @@ import (
 
 func secretCmd(server string, args []string) {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "Usage: ctl secret <list|create|delete|set|unset> [flags]")
+		fmt.Fprintln(os.Stderr, groupUsage["secret"])
 		os.Exit(exitUsage)
 	}
 	sub, rest := args[0], args[1:]
