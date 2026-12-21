@@ -133,6 +133,9 @@ service ControlService {
   rpc CancelRelease(CancelReleaseRequest) returns (Release);
   // Rollback records a new release restoring an earlier one.
   rpc Rollback(RollbackRequest) returns (Release);
+  // ExportApp writes a release as a Compose file. It holds environment values,
+  // so it needs the admin token.
+  rpc ExportApp(ExportAppRequest) returns (ExportAppResponse);
   rpc RemoveApp(RemoveAppRequest) returns (AppObjectsResponse);
   rpc DetachApp(DetachAppRequest) returns (AppObjectsResponse);
 
@@ -687,6 +690,17 @@ message CancelReleaseRequest {
 message RollbackRequest {
   string app    = 1;
   uint32 number = 2; // release to restore; 0 = pick the previous good one
+}
+
+message ExportAppRequest {
+  string app      = 1;
+  uint32 number   = 2; // 0 = the live release, or the newest if none is live
+  bool   hide_env = 3; // write ${NAME} in place of each environment value
+}
+
+message ExportAppResponse {
+  string compose = 1;
+  Release release = 2; // the release written
 }
 
 message RemoveAppRequest {

@@ -147,6 +147,36 @@ export interface StoredSecret {
   name: string;
 }
 
+export interface AppSummary {
+  name: string;
+  state?: "detached" | "removing";
+  live?: number;
+  latest?: number;
+  status?: string; // of the latest release
+  domain?: string;
+  replicas?: number;
+}
+
+export interface AppRelease {
+  number: number;
+  status: string;
+  image: string; // pinned by digest
+  error?: string;
+  createdAt: number; // unix seconds
+  rollbackOf?: number;
+}
+
+export interface AppDetail extends AppSummary {
+  shown?: number; // the release the settings come from
+  image?: string;
+  tag?: string; // as written in the app file
+  port?: number;
+  health?: string;
+  env?: Record<string, string>;
+  secrets?: { name: string; global?: string; target?: string }[];
+  releases: AppRelease[]; // newest first
+}
+
 export interface DeletedItem {
   name: string;
   definition: boolean;
@@ -937,6 +967,19 @@ export const api = {
     request<{ accepted: boolean }>("POST", "/api/workload-secrets/set", req),
   deleteWorkloadSecret: (req: StoredSecret & { workload: string }) =>
     request<{ accepted: boolean }>("POST", "/api/workload-secrets/delete", req),
+  listApps: () => request<AppSummary[]>("GET", "/api/apps"),
+  getApp: (name: string) => request<AppDetail>("GET", `/api/apps/${encodeURIComponent(name)}`),
+  exportApp: async (name: string, release?: number): Promise<Blob> => {
+    const query = release ? `?release=${release}` : "";
+    const resp = await fetch(getBasePath() + `/api/apps/${encodeURIComponent(name)}/compose${query}`, {
+      headers: { Authorization: `Bearer ${_token}` },
+    });
+    if (!resp.ok) {
+      const text = await resp.text();
+      throw new Error(`HTTP ${resp.status}: ${text}`);
+    }
+    return resp.blob();
+  },
   listDeleted: () => request<DeletedItem[]>("GET", "/api/deleted"),
   restoreDeleted: (name: string) =>
     request<{ accepted: boolean }>("POST", `/api/deleted/${encodeURIComponent(name)}/restore`),

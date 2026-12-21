@@ -32,6 +32,8 @@ import NodeDetail from "./pages/NodeDetail";
 import Containers from "./pages/Containers";
 import Templates from "./pages/Templates";
 import DeletedItems from "./pages/DeletedItems";
+import Apps from "./pages/Apps";
+import AppDetail from "./pages/AppDetail";
 import ServiceDetail from "./pages/ServiceDetail";
 import Docs from "./pages/Docs";
 import Networks from "./pages/Networks";
@@ -61,6 +63,7 @@ function buildNavItems(version: string): SideNavigationProps.Item[] {
     text: "Workloads",
     defaultExpanded: true,
     items: [
+      { type: "link", text: "Apps", href: "#apps" },
       { type: "link", text: "Definitions", href: "#templates" },
       { type: "link", text: "Deployed", href: "#workloads" },
       { type: "link", text: "Containers", href: "#containers" },
@@ -303,6 +306,8 @@ export default function App() {
 
   const content = activePage.startsWith("workload-") ? (
     <WorkloadDetail workloadId={activePage.slice("workload-".length)} {...navProps} />
+  ) : activePage.startsWith("app-") ? (
+    <AppDetail name={activePage.slice("app-".length)} onNavigate={setActivePage} />
   ) : activePage.startsWith("node-") ? (
     <NodeDetail nodeId={activePage.slice("node-".length)} {...navProps} />
   ) : activePage.startsWith("domain-") ? (
@@ -325,6 +330,7 @@ export default function App() {
     overview: <Overview {...sharedProps} />,
     workloads: <Workloads {...navProps} />,
     containers: <Containers state={state} loading={loading} error={error} refetch={refetch} onNavigate={setActivePage} />,
+    apps: <Apps onNavigate={setActivePage} />,
     templates: <Templates {...navProps} />,
     "deleted-items": <DeletedItems />,
     nodes: <Nodes {...navProps} />,

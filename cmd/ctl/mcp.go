@@ -200,6 +200,15 @@ func mcpTools(allowWrites bool) []mcpTool {
 			return c.ListRegistries(ctx, &gen.ListRegistriesRequest{})
 		}),
 	}
+	tools = append(tools, mcpTool{
+		Name:        "export_app",
+		Description: "An app's live release (or the numbered one) as a Compose file: image, port, replicas, environment names, secret names, health and domain. Environment values are written as ${NAME}; ask the person for them before deploying the file. Needs the admin token.",
+		InputSchema: object([]string{"name"}, map[string]any{"name": prop("string", "app name"), "number": prop("integer", "release, default the live one")}),
+		Annotations: map[string]any{"readOnlyHint": true},
+		call: func(ctx context.Context, c gen.ControlServiceClient, a mcpArgs) (proto.Message, error) {
+			return c.ExportApp(ctx, &gen.ExportAppRequest{App: a.Name, Number: a.Number, HideEnv: true})
+		},
+	})
 	if !allowWrites {
 		return tools
 	}
