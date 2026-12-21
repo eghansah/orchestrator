@@ -8,14 +8,16 @@ Everything a target node needs — including the rootless container runtime itse
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/eghansah/orchestrator/main/scripts/get.sh |
-  sudo bash -s -- --ingressd-http 0.0.0.0:8080 --ingressd-https 0.0.0.0:8443
+  sudo bash -s -- --ingressd-http 0.0.0.0:8080 --ingressd-https 0.0.0.0:8443 --no-ingressd-proxy-protocol
 ```
 
 [`get.sh`](../scripts/get.sh) downloads the latest release, and nerdctl and
 OpenBao from their own projects, checks each against a checksum, and runs the
 installer: with `sudo` it prepares the host and installs for a user named `orch`;
-the orchestrator does not run as root. The two options make apps reachable from
-other machines; leave them out to keep the ingress on `127.0.0.1`. Arguments go to
+the orchestrator does not run as root. The two address options make apps
+reachable from other machines; leave them out to keep the ingress on `127.0.0.1`.
+`--no-ingressd-proxy-protocol` lets browsers connect directly; leave it out only
+if a proxy in front sends the PROXY protocol. Arguments go to
 `install.sh`, so pass `--join …` to add a node, and pass any listen addresses
 again when upgrading. To read the script before running it, download it first.
 `ORCHESTRATOR_VERSION` picks a release.
@@ -147,6 +149,7 @@ cd orchestrator-offline-<version>-linux-<arch>
 | `--node-id`, `--grpc-addr`, `--raft-addr`, `--web-addr`, `--ingress-addr`, `--ingress-tls-addr`, `--dns-addr`, `--data-dir`, `--admin-token`, `--namespace` | Map 1:1 to the orchestrator flags in [production.md's flag reference](production.md#flag-reference) — see there for full semantics |
 | `--data-addr IP` | This node's IP, for traffic between nodes |
 | `--ingressd-http ADDR`, `--ingressd-https ADDR` | Where apps are served (default `127.0.0.1:8080` and `:8443`) |
+| `--no-ingressd-proxy-protocol` | Accept plain HTTP/HTTPS on ingressd. By default it requires the PROXY protocol (HAProxy `send-proxy`) |
 | `--nerdctl PATH` | Use this nerdctl binary instead of the vendored/auto-detected one |
 | `--dry-run` | Print what would happen without doing it |
 | `--skip-runtime-setup` | Don't touch the container runtime; assume nerdctl already works |

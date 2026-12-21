@@ -102,6 +102,9 @@ type config struct {
 	registryAddr  string // local container registry listen address; empty = disabled
 	ingressdHTTP  string // host:port binding for ingressd HTTP  (e.g. 127.0.0.1:8080)
 	ingressdHTTPS string // host:port binding for ingressd HTTPS (e.g. 127.0.0.1:8443)
+	// ingressdProxyProtocol makes ingressd require a PROXY protocol header, as
+	// sent by a host HAProxy server line with send-proxy.
+	ingressdProxyProtocol bool
 
 	mesh           bool   // enable the WireGuard mesh overlay
 	meshListenPort int    // local UDP port for WireGuard (>= 1024)
@@ -158,6 +161,7 @@ func parseFlags() config {
 	flag.StringVar(&cfg.registryAddr, "registry-addr", "127.0.0.1:5000", "built-in local container registry listen address (empty to disable)")
 	flag.StringVar(&cfg.ingressdHTTP, "ingressd-http", "127.0.0.1:8080", "host:port for ingressd HTTP bind (empty to disable ingressd auto-deploy)")
 	flag.StringVar(&cfg.ingressdHTTPS, "ingressd-https", "127.0.0.1:8443", "host:port for ingressd HTTPS bind")
+	flag.BoolVar(&cfg.ingressdProxyProtocol, "ingressd-proxy-protocol", true, "require the PROXY protocol on ingressd, as sent by a host HAProxy with send-proxy; set =false if clients or a proxy without it connect to ingressd directly")
 	flag.BoolVar(&cfg.mesh, "mesh", false, "enable the userland WireGuard mesh overlay (see docs/mesh-network.md)")
 	flag.IntVar(&cfg.meshListenPort, "mesh-listen-port", 51820, "local UDP port for the mesh WireGuard device (must be ≥1024)")
 	flag.StringVar(&cfg.meshEndpoint, "mesh-endpoint", "", "externally reachable WireGuard endpoint host:port (default: data-addr:mesh-listen-port)")
@@ -1444,6 +1448,7 @@ func logConfig(cfg config) {
 		"registry-addr", cfg.registryAddr,
 		"ingressd-http", cfg.ingressdHTTP,
 		"ingressd-https", cfg.ingressdHTTPS,
+		"ingressd-proxy-protocol", cfg.ingressdProxyProtocol,
 		"mesh", cfg.mesh,
 		"mesh-listen-port", cfg.meshListenPort,
 		"mesh-endpoint", cfg.meshEndpoint,
@@ -1561,6 +1566,8 @@ type ingressdState struct {
 	HTTPSBind    string `json:"https_bind"`
 	ImageDigest  string `json:"image_digest"`  // manifest digest of the image this container runs
 	MeshAttached bool   `json:"mesh_attached"` // whether the running container was started with --network mesh0
+	// ProxyProtocol is whether the container was started with --proxy-protocol.
+	ProxyProtocol bool `json:"proxy_protocol"`
 }
 
 func ingressdStatePath(dataDir string) string {
@@ -1673,6 +1680,7 @@ func reconcileIngressd(ctx context.Context, cfg config, meshReady bool) error {
 		prev.HTTPBind != cfg.ingressdHTTP ||
 		prev.HTTPSBind != cfg.ingressdHTTPS ||
 		prev.ImageDigest != cfg.ingressdImageDigest ||
+		prev.ProxyProtocol != cfg.ingressdProxyProtocol ||
 		(meshReady && !prev.MeshAttached)
 
 	// Check whether the container is currently running.
@@ -1750,6 +1758,15 @@ func reconcileIngressd(ctx context.Context, cfg config, meshReady bool) error {
 		args = append(args, "-p", cfg.ingressdHTTPS+":443")
 	}
 	args = append(args, image)
+	if cfg.ingressdProxyProtocol {
+		// Arguments after the image replace its CMD, so repeat what
+		// cmd/ingressd/Dockerfile passes there.
+		args = append(args,
+			"--config", "/data/ingress/config.json",
+			"--haproxy-cfg", "/data/ingress/haproxy.cfg",
+			"--certs-dir", "/data/ingress/certs",
+			"--proxy-protocol")
+	}
 
 	out, err := startSystemContainer(ctx, cfg, name, args...)
 	if err != nil {
@@ -1761,12 +1778,13 @@ func reconcileIngressd(ctx context.Context, cfg config, meshReady bool) error {
 		"http", cfg.ingressdHTTP, "https", cfg.ingressdHTTPS, "mesh_attached", meshReady)
 
 	return writeIngressdState(cfg.dataDir, ingressdState{
-		ContainerID:  containerID,
-		RegistryAddr: cfg.registryAddr,
-		HTTPBind:     cfg.ingressdHTTP,
-		HTTPSBind:    cfg.ingressdHTTPS,
-		ImageDigest:  cfg.ingressdImageDigest,
-		MeshAttached: meshReady,
+		ContainerID:   containerID,
+		RegistryAddr:  cfg.registryAddr,
+		HTTPBind:      cfg.ingressdHTTP,
+		HTTPSBind:     cfg.ingressdHTTPS,
+		ImageDigest:   cfg.ingressdImageDigest,
+		MeshAttached:  meshReady,
+		ProxyProtocol: cfg.ingressdProxyProtocol,
 	})
 }
 

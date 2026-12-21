@@ -374,7 +374,9 @@ The host HAProxy binds the privileged ports 80 and 443 and forwards raw TCP to t
 
 #### Run the ingressd container
 
-On **each node** that should receive public ingress traffic:
+The orchestrator starts and maintains `ingressd` itself (see `--ingressd-http` / `--ingressd-https`). It requires the PROXY protocol by default, which the configuration below sends with `send-proxy`.
+
+To run it by hand instead, start the orchestrator with `--ingressd-http ""` and then, on **each node** that should receive public ingress traffic:
 
 ```bash
 nerdctl run -d \
@@ -434,7 +436,7 @@ backend be_ingressd_https
 
 The host proxy forwards TCP without knowing which ingress rule will handle a request. Its idle timeouts must exceed the maximum per-rule response timeout (86400 seconds); ingressd enforces each rule's actual timeout. Update an existing host HAProxy configuration and reload it if you use response timeouts above its current limit.
 
-> Remove `send-proxy` from both backend lines if you start `ingressd` **without** `--proxy-protocol`. The `send-proxy` / `accept-proxy` pair is optional but recommended — it preserves the real client IP for logging and X-Forwarded-For.
+> Remove `send-proxy` from both backend lines if `ingressd` runs **without** the PROXY protocol (`--ingressd-proxy-protocol=false` on the orchestrator, or no `--proxy-protocol` on a hand-run container). The `send-proxy` / `accept-proxy` pair preserves the real client IP for logging and X-Forwarded-For.
 
 Enable and start:
 

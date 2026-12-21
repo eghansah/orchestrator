@@ -45,6 +45,7 @@ REGISTRY_ADDR="127.0.0.1:5000"
 INGRESSD_HTTP="127.0.0.1:8080"
 INGRESSD_HTTPS="127.0.0.1:8443"
 INGRESSD_GIVEN=false
+INGRESSD_PROXY_PROTOCOL=""  # true, false, or "" to keep what is installed
 LDAP_ADDR=""
 LDAP_TLS=false
 LDAP_INSECURE=false
@@ -109,6 +110,10 @@ Cluster topology (passed through to the orchestrator systemd unit):
   --registry-addr ADDR     Local image registry address (empty disables it)
   --ingressd-http ADDR     ingressd host HTTP binding (default: 127.0.0.1:8080)
   --ingressd-https ADDR    ingressd host HTTPS binding (default: 127.0.0.1:8443)
+  --ingressd-proxy-protocol  Require the PROXY protocol on ingressd (default), as sent
+                           by a host HAProxy with send-proxy
+  --no-ingressd-proxy-protocol  accept plain HTTP/HTTPS instead, for clients or a
+                           proxy that connect directly (kept on a re-run)
   --mesh                   Enable the WireGuard mesh overlay
   --mesh-listen-port PORT  Mesh UDP listen port (default: 51820)
   --mesh-endpoint ADDR     Public mesh endpoint (default: data address:port)
@@ -168,6 +173,8 @@ while [ $# -gt 0 ]; do
 	--registry-addr) REGISTRY_ADDR="$2"; shift 2 ;;
 	--ingressd-http) INGRESSD_HTTP="$2"; INGRESSD_GIVEN=true; shift 2 ;;
 	--ingressd-https) INGRESSD_HTTPS="$2"; INGRESSD_GIVEN=true; shift 2 ;;
+	--ingressd-proxy-protocol) INGRESSD_PROXY_PROTOCOL=true; shift ;;
+	--no-ingressd-proxy-protocol) INGRESSD_PROXY_PROTOCOL=false; shift ;;
 	--mesh) MESH=true; shift ;;
 	--mesh-listen-port) MESH_LISTEN_PORT="$2"; shift 2 ;;
 	--mesh-endpoint) MESH_ENDPOINT="$2"; shift 2 ;;
@@ -227,6 +234,11 @@ if ! $INGRESSD_GIVEN; then
 	INGRESSD_HTTP="${INGRESSD_HTTP:-127.0.0.1:8080}"
 	INGRESSD_HTTPS="$(previous --ingressd-https)"
 	INGRESSD_HTTPS="${INGRESSD_HTTPS:-127.0.0.1:8443}"
+fi
+
+if [ -z "$INGRESSD_PROXY_PROTOCOL" ]; then
+	INGRESSD_PROXY_PROTOCOL=true
+	had --ingressd-proxy-protocol=false && INGRESSD_PROXY_PROTOCOL=false
 fi
 
 # LDAP values hold spaces and '%', so they are kept in a file of their own
@@ -863,6 +875,7 @@ RUNTIME_FLAGS=""
 [ -n "$DATA_ADDR" ] && RUNTIME_FLAGS="$RUNTIME_FLAGS --data-addr $(unit_value "$DATA_ADDR")"
 RUNTIME_FLAGS="$RUNTIME_FLAGS --registry-addr $(unit_value "$REGISTRY_ADDR")"
 RUNTIME_FLAGS="$RUNTIME_FLAGS --ingressd-http $(unit_value "$INGRESSD_HTTP") --ingressd-https $(unit_value "$INGRESSD_HTTPS")"
+$INGRESSD_PROXY_PROTOCOL || RUNTIME_FLAGS="$RUNTIME_FLAGS --ingressd-proxy-protocol=false"
 RUNTIME_FLAGS="$RUNTIME_FLAGS$(ldap_flags)"
 $MESH && RUNTIME_FLAGS="$RUNTIME_FLAGS --mesh --mesh-listen-port $MESH_LISTEN_PORT"
 $MESH && [ -n "$MESH_CIDR" ] && RUNTIME_FLAGS="$RUNTIME_FLAGS --mesh-cidr $MESH_CIDR"
