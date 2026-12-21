@@ -229,3 +229,30 @@ func TestReconcileDoesNotCreateAfterInspectionOrCleanupFailure(t *testing.T) {
 		})
 	}
 }
+
+func TestReconcileIngressdProxyProtocol(t *testing.T) {
+	cfg, state, calls, _ := fakeSystemRuntime(t)
+	if err := os.WriteFile(state, []byte("running\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// A container started without the flag must be replaced when it is turned on.
+	if err := writeIngressdState(cfg.dataDir, ingressdState{RegistryAddr: cfg.registryAddr, HTTPBind: cfg.ingressdHTTP, HTTPSBind: cfg.ingressdHTTPS, ImageDigest: cfg.ingressdImageDigest, MeshAttached: true}); err != nil {
+		t.Fatal(err)
+	}
+	cfg.ingressdProxyProtocol = true
+	if err := reconcileIngressd(context.Background(), cfg, true); err != nil {
+		t.Fatal(err)
+	}
+	log, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, call := range []string{"run -d --name ingressd", "--certs-dir /data/ingress/certs --proxy-protocol"} {
+		if !strings.Contains(string(log), call) {
+			t.Errorf("missing %q in calls: %s", call, log)
+		}
+	}
+	if st, ok := readIngressdState(cfg.dataDir); !ok || !st.ProxyProtocol {
+		t.Fatalf("state does not record the PROXY protocol: %+v", st)
+	}
+}

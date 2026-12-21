@@ -120,7 +120,7 @@ func CheckProxyProtocol(addr string, probe ProxyProbe, hostCfg string, cfgPath s
 			c.Status = Fail
 			c.Message += fmt.Sprintf(", but %s sends it: %s. Every request through the host proxy gets HTTP 400, including Let's Encrypt's", cfgPath, sending[0])
 			c.Next = []string{"remove send-proxy from the ingressd server lines in " + cfgPath + " and reload: sudo systemctl reload haproxy",
-				"or run ingressd with --proxy-protocol (a managed ingressd does not take it) and keep send-proxy"}
+				"or keep send-proxy and restart the orchestrator on this node with --ingressd-proxy-protocol (install.sh takes the same option)"}
 			return c
 		}
 		c.Status = Pass
