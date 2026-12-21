@@ -133,6 +133,11 @@ export default function Docs({ initialTab }: { initialTab?: string }) {
             content: <DocContent name="deploy" />,
           },
           {
+            id: "apps",
+            label: "Apps",
+            content: <DocContent name="apps" />,
+          },
+          {
             id: "production",
             label: "Production Reference",
             content: <DocContent name="production" />,

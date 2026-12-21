@@ -1273,6 +1273,7 @@ func (s *Server) handleDeleteService(w http.ResponseWriter, r *http.Request) {
 
 var allowedDocs = map[string]string{
 	"deploy":                   "deploy.md",
+	"apps":                     "apps.md",
 	"production":               "production.md",
 	"changelog":                "CHANGELOG.md",
 	"openbao-setup":            "openbao-setup.md",
