@@ -80,6 +80,9 @@ func (s *Server) appObjects(name string, app types.App) []string {
 			out = append(out, fmt.Sprintf("workload %s (%s, %d instance(s))", id, wl.Name(), replicas(wl)))
 		}
 	}
+	if state.SecretRecords[name].HasOwnSecrets() {
+		out = append(out, "its secrets (moved to Deleted items, where they can be restored)")
+	}
 	return out
 }
 

@@ -79,6 +79,11 @@ func (s *Server) keepRemovedSecrets(ctx context.Context, wl types.Workload) erro
 	if !ok {
 		return nil
 	}
+	// An app keeps its secrets, as a definition does: it replaces its own
+	// workload when going between one instance and several.
+	if app, ok := state.Apps[name]; ok && !app.Removing && !app.Detached && wl.ID == types.AppObjectID(name) {
+		return nil
+	}
 	for _, t := range state.Templates {
 		if t.Name == name {
 			return nil

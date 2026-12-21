@@ -1,8 +1,11 @@
 package appfile
 
 import (
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/eghansah/orchestrator/pkg/types"
 )
 
 func TestParse(t *testing.T) {
@@ -41,7 +44,6 @@ func TestParseRefuses(t *testing.T) {
 		service("volumes: [/:/host]"):                        "volumes",
 		service("build: ."):                                  "build",
 		service("command: sh"):                               "command",
-		service("secrets: [s]"):                              "secrets",
 		service("x-orchestrator: {domain: d}"):               "needs a port",
 		service("x-orchestrator: {databases: []}"):           "databases",
 		service("deploy: {resources: {}}"):                   "resources",
@@ -60,6 +62,47 @@ func TestParseRefuses(t *testing.T) {
 	} {
 		if _, _, err := Parse([]byte(file)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: error %v, want mention of %q", file, err, want)
+		}
+	}
+}
+
+func TestParseSecrets(t *testing.T) {
+	m, _, err := Parse([]byte(`
+name: shop
+services:
+  web:
+    image: nginx
+    secrets:
+      - SESSION_KEY
+      - DB_PASSWORD
+      - {source: tls.key, target: /etc/app/tls.key}
+secrets:
+  SESSION_KEY: {external: true}
+  DB_PASSWORD: {external: true, x-orchestrator: {global: shared-db}}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []types.ServiceSecret{
+		{Name: "SESSION_KEY"},
+		{Name: "DB_PASSWORD", Scope: types.SecretScopeGlobal, Global: "shared-db"},
+		{Name: "tls.key", Target: "/etc/app/tls.key"},
+	}
+	if !slices.Equal(m.Secrets, want) {
+		t.Fatalf("secrets = %+v", m.Secrets)
+	}
+}
+
+func TestParseRefusesSecrets(t *testing.T) {
+	for name, extra := range map[string]string{
+		"value from a file":  "    secrets: [A]\nsecrets:\n  A: {file: ./a.txt}\n",
+		"declared, not used": "    secrets: [A]\nsecrets:\n  B: {external: true}\n",
+		"env delivery":       "    secrets:\n      - {source: A, as: env}\n",
+		"relative target":    "    secrets:\n      - {source: A, target: a}\n",
+		"listed twice":       "    secrets: [A, A]\n",
+	} {
+		if _, _, err := Parse([]byte("name: shop\nservices:\n  web:\n    image: nginx\n" + extra)); err == nil {
+			t.Errorf("%s: accepted", name)
 		}
 	}
 }

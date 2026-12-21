@@ -43,12 +43,10 @@ as it does locally. Placing services separately across nodes can follow.
 An app file (`ctl deploy`) holds one service. Several things a real app needs are
 not there yet. The workarounds use `ctl stack`, which has no releases or rollback.
 
-- **Secrets.** Environment values are stored in plain text, and `secrets`,
-  `volumes` and `${VARIABLES}` are refused ([`apps.md`](apps.md)). Want: secret
-  references in the app file, delivered the way `ctl stack` does into
-  `/run/secrets`. Until then, run the workload as a `ctl stack`. Rotating a
-  secret that signs sessions (such as a JWT key) logs everyone out; see the
-  rotation policies below.
+- **Secrets.** App files mount secrets as files ([`apps.md`](apps.md)). Want:
+  delivery as environment variables, generated values, and a console view. See
+  [`app-secrets-design.md`](app-secrets-design.md). Rotating a secret that signs
+  sessions (such as a JWT key) logs everyone out; see the rotation policies below.
 - **Volumes and databases.** Apps cannot have volumes, so there is no Postgres as
   an app. Use an external database, or a `ctl stack` workload with a volume
   pinned to one node. The Postgres add-on under PaaS-style app deployment is the
@@ -188,7 +186,7 @@ directory has no way to give people their own accounts.
 - **Open decision, where the hash lives:**
   - *In the cluster state* (argon2id, salted): simple, but the hash is on every
     node, in the Raft log and in snapshots and backups, and an old hash stays in
-    the log until compaction. Needs a new Raft command (protocol 9), so every
+    the log until compaction. Needs a new Raft command (and a protocol bump), so every
     node is upgraded first; check how an older binary handles an unknown command
     before shipping.
   - *In OpenBao userpass*: no hash ever enters the cluster state, but nobody can

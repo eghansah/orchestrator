@@ -206,12 +206,22 @@ func mcpTools(allowWrites bool) []mcpTool {
 	return append(tools,
 		mcpTool{
 			Name: "deploy_app", writes: true,
-			Description: "Deploy or update an app from the text of a Compose file: one service with image, environment, expose, deploy.replicas, x-orchestrator.health (an HTTP path) and x-orchestrator.domain (which must already exist). Anything else is refused. Returns the release; follow it with wait_for_release.",
+			Description: "Deploy or update an app from the text of a Compose file: one service with image, environment, expose, deploy.replicas, x-orchestrator.health (an HTTP path) and x-orchestrator.domain (which must already exist), and secrets (names only, of the app's own secrets, which a person sets with ctl secret set; global secrets are refused here). Anything else is refused. Returns the release; follow it with wait_for_release.",
 			InputSchema: object([]string{"compose"}, map[string]any{"compose": prop("string", "Compose file contents, including the top-level name. Do not put secrets in it.")}),
 			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": true},
 			call: func(ctx context.Context, c gen.ControlServiceClient, a mcpArgs) (proto.Message, error) {
 				req, _, err := deployRequest([]byte(a.Compose))
 				if err != nil {
+					return nil, err
+				}
+				// An agent chooses the image, so a shared secret must not be
+				// its for the asking.
+				for _, sec := range req.Manifest.Secrets {
+					if sec.Global != "" {
+						return nil, fmt.Errorf("secret %q is global; deploy an app that uses one with ctl deploy", sec.Name)
+					}
+				}
+				if err := requireAppSecretSupport(ctx, c, req.Manifest); err != nil {
 					return nil, err
 				}
 				return c.Deploy(ctx, req)

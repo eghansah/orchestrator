@@ -99,6 +99,7 @@ func appWorkload(app string, r types.Release) types.Workload {
 	for _, name := range slices.Sorted(maps.Keys(r.Manifest.Env)) {
 		spec.Env = append(spec.Env, name+"="+r.Manifest.Env[name])
 	}
+	spec.Secrets = r.Manifest.Secrets
 	if r.Manifest.Port != 0 {
 		spec.Ports = []types.PortMapping{{ContainerPort: r.Manifest.Port, Protocol: "tcp"}}
 	}
@@ -346,9 +347,20 @@ func (s *Server) Deploy(ctx context.Context, req *gen.DeployRequest) (*gen.Relea
 	if m == nil {
 		return nil, status.Error(codes.InvalidArgument, "manifest is required")
 	}
-	r, err := s.CreateRelease(ctx, types.AppManifest{
+	manifest := types.AppManifest{
 		Name: m.Name, Image: m.Image, Port: m.Port, Replicas: int(m.Replicas), Env: m.Env, Health: m.Health, Domain: m.Domain,
-	}, req.Commit)
+	}
+	for _, sec := range m.Secrets {
+		secret := types.ServiceSecret{Name: sec.Name, Target: sec.Target}
+		if sec.Global != "" {
+			secret.Scope = types.SecretScopeGlobal
+			if sec.Global != sec.Name {
+				secret.Global = sec.Global
+			}
+		}
+		manifest.Secrets = append(manifest.Secrets, secret)
+	}
+	r, err := s.CreateRelease(ctx, manifest, req.Commit)
 	if err != nil {
 		return nil, err
 	}

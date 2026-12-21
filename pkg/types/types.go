@@ -302,7 +302,7 @@ type NodeResources struct {
 // ProtocolVersion is what this build understands of cluster state. Raise it
 // when adding a Raft command or a persisted field that an older node would
 // silently drop, and check Peer.RequireProtocol before writing it.
-const ProtocolVersion uint32 = 8
+const ProtocolVersion uint32 = 9
 
 // RevokedNode records a node removed from the cluster.
 type RevokedNode struct {
@@ -453,11 +453,11 @@ type APIToken struct {
 
 // Registry is a configured Docker Registry v2 endpoint.
 type Registry struct {
-	ID        string
-	Name      string // display name, e.g. "internal-harbor"
-	URL       string // "https://registry.example.com" (no trailing slash)
-	Username  string // empty for unauthenticated registries
-	Password  string // legacy and fallback: stored in Raft when OpenBao is not configured
+	ID       string
+	Name     string // display name, e.g. "internal-harbor"
+	URL      string // "https://registry.example.com" (no trailing slash)
+	Username string // empty for unauthenticated registries
+	Password string // legacy and fallback: stored in Raft when OpenBao is not configured
 	// PasswordPath is where the password is kept in OpenBao. When set, Password is empty.
 	PasswordPath string `json:",omitempty"`
 	CreatedAt    time.Time

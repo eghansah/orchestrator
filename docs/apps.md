@@ -79,12 +79,56 @@ Changing the app's port interrupts the domain until the new release is live,
 because the rule keeps the old port until then. Removing the `domain` line
 removes the rule on the next release.
 
+## Secrets
+
+An app file names the secrets its service needs; each instance gets them as
+files in `/run/secrets`. Values never go in the file. This needs OpenBao (see
+"Per-service workload secrets" in `production.md`) and every node upgraded.
+
+```yaml
+name: myshop
+services:
+  web:
+    image: ghcr.io/me/myshop:1.2
+    secrets:
+      - SESSION_KEY                  # /run/secrets/SESSION_KEY
+      - DB_PASSWORD                  # a global secret, see below
+    environment:
+      DB_PASSWORD_FILE: /run/secrets/DB_PASSWORD
+secrets:
+  SESSION_KEY:
+    external: true                   # optional; docker compose wants it
+  DB_PASSWORD:
+    external: true
+    x-orchestrator:
+      global: shop-db-password       # copy this global secret
+```
+
+Set the app's own secrets before the first deploy, under the app's name:
+
+```bash
+ctl secret set --workload myshop --name SESSION_KEY --value-file -
+ctl deploy
+```
+
+- A deploy or rollback is refused at once if a secret has no value.
+- To change a value, set it and run `ctl deploy` again; setting it alone does not
+  restart the app.
+- A rollback restores which secrets a release used, not their old values.
+- To mount a secret elsewhere, use
+  `{source: tls.key, target: /etc/app/tls.key}`.
+- Removing a name from the file does not delete its value, and while the app
+  still declares other secrets it is still delivered. Delete it with
+  `ctl secret unset --workload myshop --name NAME`.
+- `ctl app rm` moves the app's own secrets to Deleted items.
+- Secrets as environment variables are not supported. The app must read a file.
+
 ## What an app owns
 
 Its workload and its ingress rule. The console, `ctl rm` and import refuse to
 change or remove them, or to delete, rename or disable a domain the app is
-served on. Domains, certificates and secrets are never owned or removed by an
-app.
+served on. Domains, certificates and global secrets are never owned or removed by
+an app.
 
 - `ctl app rm` removes the rule, then the workload, then the release history.
   It continues on its own if a node is unreachable.
@@ -97,8 +141,8 @@ app again. Release history is not exported.
 ## What is supported
 
 Exactly one service, with `image`, `environment`, one TCP port (`ports` or
-`expose`), `deploy.replicas` and `restart: always`. Anything else is refused by
-name, including `build`, `volumes`, `secrets`, `command` and `${VARIABLES}`.
+`expose`), `deploy.replicas`, `secrets` and `restart: always`. Anything else is
+refused by name, including `build`, `volumes`, `command` and `${VARIABLES}`.
 Keys starting `x-` are ignored, except `x-orchestrator`, which holds this
 cluster's own settings. It accepts `health` and `domain`, which both need a port.
 
@@ -107,7 +151,7 @@ the same file still works with `docker compose` on your machine.
 
 ## Things to know
 
-- Environment variables are stored in plain text. Don't put credentials there.
+- Environment variables are stored in plain text. Don't put credentials there; use `secrets`.
 - For a private registry, add its login once with `ctl registry add`; every node
   then uses it to pull. See "Private registries" in `production.md`.
 - The app's workload is named after the app. A deploy fails if another workload

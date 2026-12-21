@@ -142,6 +142,11 @@ shows where each password is kept but never the password.
 refused with a read-only token, because they open connections or return what the
 application printed.
 
+`deploy_app` accepts `secrets` in the file, naming only the app's own secrets. A
+person sets their values first with `ctl secret set --workload APP --name NAME
+--value-file -`; the deploy error says which is missing. It refuses global
+secrets, so that an agent choosing an image cannot read a shared credential.
+
 The write tools cannot mount host paths, set a container command or create a
 compose stack (`update_stack` only replaces the compose file of one that exists,
 and cannot attach secrets). That limits the tools, not the token: an agent that can also run
