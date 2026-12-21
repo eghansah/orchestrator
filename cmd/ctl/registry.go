@@ -23,7 +23,7 @@ type registryInfo struct {
 
 func registryCmd(webBase string, args []string) {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "Usage: ctl registry <list|add|update|rm> [flags]")
+		fmt.Fprintln(os.Stderr, groupUsage["registry"])
 		os.Exit(exitUsage)
 	}
 	sub, rest := args[0], args[1:]

@@ -32,7 +32,7 @@ type domainInfo struct {
 
 func domainCmd(webBase string, args []string) {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "Usage: ctl domain <list|status|create|cert|renew|csr|import-cert> [flags]")
+		fmt.Fprintln(os.Stderr, groupUsage["domain"])
 		os.Exit(exitUsage)
 	}
 	sub, rest := args[0], args[1:]

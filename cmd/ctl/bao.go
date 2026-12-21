@@ -12,7 +12,7 @@ import (
 
 func baoCmd(server string, args []string) {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "Usage: ctl bao <status|unseal> [flags]")
+		fmt.Fprintln(os.Stderr, groupUsage["bao"])
 		os.Exit(exitUsage)
 	}
 	sub, rest := args[0], args[1:]

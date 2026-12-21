@@ -24,7 +24,7 @@ type tokenInfo struct {
 
 func tokenCmd(webBase string, args []string) {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "Usage: ctl token <list|create|revoke> [flags]")
+		fmt.Fprintln(os.Stderr, groupUsage["token"])
 		os.Exit(exitUsage)
 	}
 	sub, rest := args[0], args[1:]

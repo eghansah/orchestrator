@@ -118,7 +118,7 @@ var mutating = map[string]bool{
 
 func contextCmd(args []string) {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "Usage: ctl context <list|current|use|add|rm> [flags]")
+		fmt.Fprintln(os.Stderr, groupUsage["context"])
 		os.Exit(exitUsage)
 	}
 	sub, rest := args[0], args[1:]

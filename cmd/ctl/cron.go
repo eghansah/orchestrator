@@ -15,7 +15,7 @@ import (
 
 func cronCmd(server string, args []string) {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "Usage: ctl cron <create|list|delete|pause|resume|run-now|status> [flags]")
+		fmt.Fprintln(os.Stderr, groupUsage["cron"])
 		os.Exit(exitUsage)
 	}
 	sub, rest := args[0], args[1:]

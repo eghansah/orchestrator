@@ -11,7 +11,7 @@ import (
 
 func configCmd(server string, args []string) {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "Usage: ctl config <list|create|update|delete|get> [flags]")
+		fmt.Fprintln(os.Stderr, groupUsage["config"])
 		os.Exit(exitUsage)
 	}
 	sub, rest := args[0], args[1:]

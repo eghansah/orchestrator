@@ -49,7 +49,7 @@ type meshStatusInfo struct {
 
 func meshCmd(webBase string, args []string) {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "Usage: ctl mesh <cidr|set-cidr RANGE|status> [flags]")
+		fmt.Fprintln(os.Stderr, groupUsage["mesh"])
 		os.Exit(exitUsage)
 	}
 	sub, rest := args[0], args[1:]

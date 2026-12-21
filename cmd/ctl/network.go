@@ -12,7 +12,7 @@ import (
 
 func networkCmd(server string, args []string) {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "Usage: ctl network troubleshoot [flags]")
+		fmt.Fprintln(os.Stderr, groupUsage["network"])
 		os.Exit(exitUsage)
 	}
 	sub, rest := args[0], args[1:]
