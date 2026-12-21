@@ -4,6 +4,43 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## v0.5.0 — Secrets for apps, an Apps page, and PROXY protocol on by default (2026-12-21)
+
+**Read before upgrading: ingress can stop working.** `ingressd` now requires a
+PROXY protocol header. A node refuses requests once upgraded if browsers reach
+`ingressd` directly, if `cloudflared` does, or if a host HAProxy has no
+`send-proxy` on its `ingressd` server lines.
+
+- Browsers or `cloudflared` connecting directly: upgrade with
+  `install.sh --no-ingressd-proxy-protocol` (or run the orchestrator with
+  `--ingressd-proxy-protocol=false`).
+- Host HAProxy without `send-proxy`: add it to those server lines and reload,
+  right after upgrading the node. Before the upgrade it would break ingress the
+  other way round. Or keep plain traffic with the option above.
+- Host HAProxy already using `send-proxy`: nothing to do. This release is what
+  makes it work with a managed `ingressd`.
+
+Then run `ctl doctor`, which reports a mismatch.
+
+- Added: app files accept `secrets`. Each instance gets them as files in
+  `/run/secrets`; set values with `ctl secret set --workload APP`, or copy a
+  global secret with `x-orchestrator.global`. A deploy or rollback is refused at
+  once if a value is missing. Needs OpenBao. Environment variable delivery is
+  not supported. MCP `deploy_app` accepts an app's own secrets, not global ones.
+- Added: an **Apps** page in the web console (Workloads → Apps), read-only, with
+  each app's live settings and release history.
+- Added: export a release as a Compose file, from that page, with
+  `ctl app export NAME`, or MCP `export_app`. The file holds environment values,
+  so treat it as sensitive; MCP writes `${NAME}` in their place.
+- Added: `--ingressd-proxy-protocol` on the orchestrator and `install.sh`, on by
+  default.
+- Added: an **Apps** tab in the console's Documentation page.
+- Fixed: `ctl help` lists `config`, and `--help` works on every command.
+- Upgrading: upgrade every node before using app secrets (cluster protocol 9).
+  `ctl app export` and the Apps page need the node you connect to upgraded.
+
+---
+
 ## v0.4.8 — Failed stack updates say whether they were rolled back in --json (2026-12-19)
 
 - Fixed: with `--json`, a failed `ctl stack --update` printed only an error code
