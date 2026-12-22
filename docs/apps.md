@@ -151,6 +151,14 @@ an app.
 An exported bundle holds each app's live release, and importing it deploys the
 app again. Release history is not exported.
 
+## Unhealthy instances
+
+After a release is live, an instance whose health check fails three times in a
+row is restarted in place. It has two minutes after each start before this
+happens again, and repeated restarts are spaced further apart, up to 30 minutes.
+`ctl inspect` shows why it was restarted. While a deploy is in progress, the
+release's own health rules apply instead.
+
 ## What is supported
 
 Exactly one service, with `image`, `environment`, one TCP port (`ports` or

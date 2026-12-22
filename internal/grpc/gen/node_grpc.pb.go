@@ -29,6 +29,7 @@ const (
 	NodeService_ForwardHTTP_FullMethodName       = "/orchestrator.NodeService/ForwardHTTP"
 	NodeService_ForwardTCP_FullMethodName        = "/orchestrator.NodeService/ForwardTCP"
 	NodeService_GetContainerLogs_FullMethodName  = "/orchestrator.NodeService/GetContainerLogs"
+	NodeService_RestartWorkload_FullMethodName   = "/orchestrator.NodeService/RestartWorkload"
 )
 
 // NodeServiceClient is the client API for NodeService service.
@@ -72,6 +73,8 @@ type NodeServiceClient interface {
 	// for one workload. The node picks the containers itself, by the workload ID
 	// label, so a caller cannot read an arbitrary container.
 	GetContainerLogs(ctx context.Context, in *GetContainerLogsRequest, opts ...grpc.CallOption) (*GetContainerLogsResponse, error)
+	// RestartWorkload restarts a container workload in place.
+	RestartWorkload(ctx context.Context, in *RestartWorkloadRequest, opts ...grpc.CallOption) (*RestartWorkloadResponse, error)
 }
 
 type nodeServiceClient struct {
@@ -185,6 +188,16 @@ func (c *nodeServiceClient) GetContainerLogs(ctx context.Context, in *GetContain
 	return out, nil
 }
 
+func (c *nodeServiceClient) RestartWorkload(ctx context.Context, in *RestartWorkloadRequest, opts ...grpc.CallOption) (*RestartWorkloadResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RestartWorkloadResponse)
+	err := c.cc.Invoke(ctx, NodeService_RestartWorkload_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // NodeServiceServer is the server API for NodeService service.
 // All implementations must embed UnimplementedNodeServiceServer
 // for forward compatibility.
@@ -226,6 +239,8 @@ type NodeServiceServer interface {
 	// for one workload. The node picks the containers itself, by the workload ID
 	// label, so a caller cannot read an arbitrary container.
 	GetContainerLogs(context.Context, *GetContainerLogsRequest) (*GetContainerLogsResponse, error)
+	// RestartWorkload restarts a container workload in place.
+	RestartWorkload(context.Context, *RestartWorkloadRequest) (*RestartWorkloadResponse, error)
 	mustEmbedUnimplementedNodeServiceServer()
 }
 
@@ -265,6 +280,9 @@ func (UnimplementedNodeServiceServer) ForwardTCP(grpc.BidiStreamingServer[Forwar
 }
 func (UnimplementedNodeServiceServer) GetContainerLogs(context.Context, *GetContainerLogsRequest) (*GetContainerLogsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetContainerLogs not implemented")
+}
+func (UnimplementedNodeServiceServer) RestartWorkload(context.Context, *RestartWorkloadRequest) (*RestartWorkloadResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RestartWorkload not implemented")
 }
 func (UnimplementedNodeServiceServer) mustEmbedUnimplementedNodeServiceServer() {}
 func (UnimplementedNodeServiceServer) testEmbeddedByValue()                     {}
@@ -456,6 +474,24 @@ func _NodeService_GetContainerLogs_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _NodeService_RestartWorkload_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RestartWorkloadRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeServiceServer).RestartWorkload(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeService_RestartWorkload_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeServiceServer).RestartWorkload(ctx, req.(*RestartWorkloadRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // NodeService_ServiceDesc is the grpc.ServiceDesc for NodeService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -498,6 +534,10 @@ var NodeService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetContainerLogs",
 			Handler:    _NodeService_GetContainerLogs_Handler,
+		},
+		{
+			MethodName: "RestartWorkload",
+			Handler:    _NodeService_RestartWorkload_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{
