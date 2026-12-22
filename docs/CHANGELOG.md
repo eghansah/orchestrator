@@ -4,28 +4,34 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
-## Unreleased
+## v0.6.0 — Resource limits, a drain that moves workloads, and self-healing (2026-12-22)
 
-- Changed: several replicas can now run on one node, after spreading across the
-  nodes there are. Replicas with volumes, and stacks with `container_name` or
-  host networking, still need a node each. On upgrade, replicas that were waiting
-  for a node are started. Upgrade `proxyd` too, or only one replica per node
-  receives service traffic.
-- Added: a container that keeps failing its health check is now restarted, with
-  growing delays. Upgrade every node: an older one cannot restart on request.
-- Changed: **`ctl drain` now moves a node's workloads** to other nodes, one at a
-  time, instead of only stopping new placements. This applies on upgrade to
-  nodes already draining; `ctl undrain` them first if their workloads must stay.
-- Added: `ctl undrain`, `ctl drain --wait`, an Undrain button, and the MCP tools
-  `drain_node` and `undrain_node`.
+**Read before upgrading: `ctl drain` now moves workloads.** It used to only stop
+new placements. A node that is already draining starts moving its workloads as
+soon as the upgraded node leads. Run `ctl undrain` on it (from the new `ctl`,
+once upgraded) before then, or make sure they may move.
+
 - Added: CPU and memory limits. `ctl run --cpus` and `--memory`, the Submit
   Container form, MCP `run_container`, and `deploy.resources.limits`, `cpus` or
   `mem_limit` in app files.
 - Changed: placement reserves what a workload is limited to and no longer
   overfills a node. This includes stacks that already set limits in their
   compose file: one that fits no node is now refused.
+- Changed: `ctl drain` moves a node's workloads to other nodes, one at a time.
+  Workloads with volumes stay unless `--relocatable`.
+- Added: `ctl undrain`, `ctl drain --wait`, an Undrain button, and the MCP tools
+  `drain_node` and `undrain_node`.
+- Added: a container that keeps failing its health check is restarted, with
+  growing delays. This covers apps with `health` and containers labelled
+  `orchestrator.health`, not stacks.
+- Changed: several replicas can run on one node, after spreading across the
+  nodes there are. Replicas with volumes, and stacks with `container_name` or
+  host networking, still need a node each. Replicas that were waiting for a node
+  are started on upgrade.
 - Added: `ctl nodes` and the node pages show memory and what is reserved.
-- Upgrading: upgrade every node before using limits (cluster protocol 10).
+- Upgrading: upgrade every node, and `proxyd` on each (`install.sh` does both).
+  An older `proxyd` sends a node's service traffic to only one replica. Limits
+  need every node upgraded (cluster protocol 10).
 
 ---
 
