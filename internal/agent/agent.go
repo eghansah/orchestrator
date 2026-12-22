@@ -16,7 +16,6 @@ import (
 	"github.com/eghansah/orchestrator/internal/meshd"
 	"github.com/eghansah/orchestrator/internal/nerdctl"
 	"github.com/eghansah/orchestrator/internal/nettroubleshoot"
-	internraft "github.com/eghansah/orchestrator/internal/raft"
 	"github.com/eghansah/orchestrator/pkg/types"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -28,9 +27,8 @@ const defaultPollInterval = 15 * time.Second
 type Config struct {
 	NodeID       string
 	PollInterval time.Duration
-	// Peer gives the agent read access to local Raft state (e.g. trusted CA
-	// certificates), which is already replicated to every node.
-	Peer *internraft.Peer
+	// Cluster is the agent's only view of cluster state; nil means none.
+	Cluster Cluster
 	// StateUpdates receives a fresh ActualWorkloadState after every poll cycle.
 	// Send is non-blocking; slow consumers lose updates.
 	StateUpdates chan<- types.ActualWorkloadState
@@ -43,7 +41,7 @@ type Agent struct {
 
 	id           string
 	nc           *nerdctl.Client
-	peer         *internraft.Peer
+	cluster      Cluster
 	pollInterval time.Duration
 
 	mu        sync.RWMutex
@@ -101,7 +99,7 @@ func New(nc *nerdctl.Client, cfg Config) *Agent {
 	a := &Agent{
 		id:           cfg.NodeID,
 		nc:           nc,
-		peer:         cfg.Peer,
+		cluster:      cfg.Cluster,
 		pollInterval: interval,
 		states:       make(map[string]types.ActualWorkloadState),
 		workloads:    make(map[string]types.Workload),
@@ -197,11 +195,10 @@ func (a *Agent) poll(ctx context.Context) error {
 
 // ownedStacks returns the stacks this node reports, as workload ID → stack
 // name. Ownership is the union of placements cached in memory, stacks
-// assigned to this node in the local Raft state, and compose projects found
+// assigned to this node in cluster state, and compose projects found
 // on runtime containers carrying the orchestrator workload label. The latter
 // two survive an agent restart, so a surviving stack keeps being reported
-// without waiting for the leader. This is the only ownership lookup, so a
-// worker-side assignment cache can replace the Raft read here.
+// without waiting for the leader.
 func (a *Agent) ownedStacks(containers []types.ActualContainer) map[string]string {
 	owned := make(map[string]string)
 	for _, c := range containers {
@@ -209,12 +206,8 @@ func (a *Agent) ownedStacks(containers []types.ActualContainer) map[string]strin
 			owned[c.WorkloadID] = c.ComposeProject
 		}
 	}
-	if a.peer != nil {
-		for id, wl := range a.peer.State().Workloads {
-			if wl.NodeID == a.id && wl.Kind == types.KindStack && wl.Stack != nil {
-				owned[id] = wl.Stack.Name
-			}
-		}
+	if a.cluster != nil {
+		maps.Copy(owned, a.cluster.AssignedStacks(a.id))
 	}
 	a.mu.RLock()
 	for id, wl := range a.workloads {
@@ -379,8 +372,8 @@ func (a *Agent) PrepareWorkload(ctx context.Context, req *gen.PrepareWorkloadReq
 	}
 	ctx = nerdctl.WithRegistryLogins(ctx, wl.RegistryLogins)
 	var registryCABundle string
-	if a.peer != nil {
-		registryCABundle = types.RegistryTrustBundle(a.peer.State().TrustedCAs)
+	if a.cluster != nil {
+		registryCABundle = a.cluster.RegistryCABundle()
 	}
 	var err error
 	if wl.Container != nil {
@@ -408,8 +401,8 @@ func (a *Agent) PlaceWorkload(ctx context.Context, req *gen.PlaceWorkloadRequest
 	}
 
 	var registryCABundle string
-	if a.peer != nil {
-		registryCABundle = types.RegistryTrustBundle(a.peer.State().TrustedCAs)
+	if a.cluster != nil {
+		registryCABundle = a.cluster.RegistryCABundle()
 	}
 
 	var runErr error
@@ -494,8 +487,9 @@ func (a *Agent) admitRevision(id string, revision uint64) string {
 		return ""
 	}
 	var stored uint64
-	if a.peer != nil {
-		stored = a.peer.State().Workloads[id].Revision
+	if a.cluster != nil {
+		wl, _ := a.cluster.Workload(id)
+		stored = wl.Revision
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()

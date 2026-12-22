@@ -26,7 +26,7 @@ func TestOwnedStacksSurviveAgentRestart(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	a := New(nil, Config{NodeID: "n1", Peer: peer})
+	a := New(nil, Config{NodeID: "n1", Cluster: peer})
 	containers := []types.ActualContainer{
 		{WorkloadID: "orphan", ComposeProject: "legacy", ComposeService: "api"}, // known only from labels
 		{WorkloadID: "box", Name: "box"},                                       // standalone: not a stack
