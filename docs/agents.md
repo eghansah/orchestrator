@@ -84,6 +84,13 @@ remove something or add a node; the message gives what each node has free.
 `ctl nodes --json` has `memory_bytes`, `cpu_millis_reserved` and
 `memory_bytes_reserved` per node, and `inspect_workload` shows a workload's limits.
 
+## Node maintenance
+
+`ctl drain --wait NODE` moves the node's workloads elsewhere and returns when
+they run there; exit 8 names what has not moved, and `ctl inspect ID` says why.
+Do the maintenance, then `ctl undrain NODE`. Over MCP: `drain_node` and
+`undrain_node` (need `--allow-writes`).
+
 ## Changing a stack
 
 `ctl stack --update --name NAME -f FILE` replaces the compose file of an existing
@@ -132,7 +139,7 @@ Run `ctl --server node1:7946 login` first so that `ctl` can verify the server.
 | Tool | Available |
 |---|---|
 | `cluster_status`, `inspect_workload`, `workload_logs`, `run_doctor`, `export_app`, `list_apps`, `list_releases`, `wait_for_release`, `list_services`, `list_ingress`, `list_config`, `list_cron_jobs`, `list_registries`, `wait_for_workload` | always |
-| `deploy_app`, `update_stack`, `remove_app`, `detach_app`, `rollback_app`, `cancel_deploy`, `run_container`, `remove_workload`, `add_registry`, `update_registry`, `remove_registry` | with `ctl mcp --allow-writes` and the admin token |
+| `deploy_app`, `update_stack`, `remove_app`, `detach_app`, `rollback_app`, `cancel_deploy`, `run_container`, `remove_workload`, `drain_node`, `undrain_node`, `add_registry`, `update_registry`, `remove_registry` | with `ctl mcp --allow-writes` and the admin token |
 
 `workload_logs` returns whatever the application printed, so it needs the admin
 token: with a read-only token it is refused, and `inspect_workload` (which holds

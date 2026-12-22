@@ -79,6 +79,8 @@ func (r *Reconciler) reconcile(ctx context.Context) {
 	actual := r.actual.AllStates()
 	r.ctrl.pruneNotes(func(id string) bool { _, ok := state.Workloads[id]; return ok })
 
+	// One workload leaves a drained node per cycle.
+	moved := false
 	for _, wl := range state.Workloads {
 		// Another workload in this cycle may have removed this replica while
 		// rolling its parent. Do not act on the stale snapshot entry.
@@ -107,6 +109,20 @@ func (r *Reconciler) reconcile(ctx context.Context) {
 				}
 				continue
 			}
+		}
+		if onDrainingNode(state, actual, wl) {
+			if !moved && r.drain(ctx, wl, state, actual) {
+				moved = true
+				r.ctrl.kickReconciler() // for the next one
+				continue
+			}
+			// It stays for now, and is looked after like any other. A failed
+			// one is not restarted elsewhere without being stopped here first.
+			if wl.Phase == types.PhaseFailed && !hasVolumes(wl) {
+				continue
+			}
+		} else {
+			r.ctrl.setDrainBlock(wl.ID, "")
 		}
 		switch wl.Phase {
 		case types.PhasePending, types.PhaseFailed:

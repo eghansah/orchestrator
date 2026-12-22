@@ -70,6 +70,24 @@ export default function NodeDetail({ nodeId, state, loading, onNavigate, refetch
     ]);
   }
 
+  async function handleUndrain() {
+    if (!node) return;
+    setDraining(true);
+    try {
+      const res = await api.undrainNode(node.id);
+      if (!res.accepted) {
+        notify("error", `Undrain rejected: ${res.reason}`);
+      } else {
+        notify("success", `Node ${node.id} takes workloads again`);
+        refetch();
+      }
+    } catch (e) {
+      notify("error", String(e));
+    } finally {
+      setDraining(false);
+    }
+  }
+
   async function handleDrain() {
     if (!node) return;
     setDraining(true);
@@ -220,11 +238,10 @@ export default function NodeDetail({ nodeId, state, loading, onNavigate, refetch
           {/* ── Actions ───────────────────────────────────────────────── */}
           <Button
             variant="normal"
-            disabled={node.status === "draining"}
             loading={draining}
-            onClick={handleDrain}
+            onClick={node.status === "draining" ? handleUndrain : handleDrain}
           >
-            Drain node
+            {node.status === "draining" ? "Undrain node" : "Drain node"}
           </Button>
         </SpaceBetween>
       )}

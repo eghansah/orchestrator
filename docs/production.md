@@ -772,8 +772,11 @@ What they never show: environment values, mounted secret files, config values or
 # List nodes
 ctl nodes
 
-# Mark a node as draining (stops new placements)
-ctl drain NODE_ID
+# Move a node's workloads elsewhere and place nothing new on it
+ctl drain --wait NODE_ID
+
+# Let it take workloads again (moved ones stay where they are)
+ctl undrain NODE_ID
 ```
 
 ### Ingress (HTTP routing)
@@ -929,17 +932,17 @@ Start the new node with `--join` pointing at any existing node (not just the lea
 
 ### Removing a node
 
-1. Drain the node to stop new placements: `ctl drain NODE_ID`
-2. Stop the orchestrator process on the node. Two minutes after its last state report, the leader moves its workloads to other nodes. Workloads that declare volumes stay unless they were submitted with `--relocatable`; `ctl rm` and resubmit those yourself once their data is safe.
+1. Move its workloads off: `ctl drain --wait NODE_ID`. It names any that stay and why. Workloads that declare volumes stay unless they were submitted with `--relocatable`; `ctl rm` and resubmit those yourself once their data is safe.
+2. Stop the orchestrator process on the node.
 3. The node will eventually appear as `unreachable` in `ctl nodes`
 
-Draining a node that keeps running does not evict its running workloads; it only stops new placements and lets failed ones move elsewhere.
+**What drain moves.** While a drained node is reporting, the leader moves its workloads one at a time: it stops the old containers, keeping their anonymous volumes, and starts the workload on another node. So a single instance has a short outage, and a replicated one moves one replica at a time while the others serve. A workload stays where it is, still running and looked after, when it declares volumes and is not `--relocatable`, when no other node has room for it (a replica also needs a node without a sibling), or when its other replicas are not all running; `ctl inspect` shows which. A relocatable workload starts with empty volumes on its new node; the data stays on the old one. System containers such as ingressd are not moved. `ctl drain --wait` exits 8 if something has not moved by `--timeout`.
 
 ### Node failure and fencing
 
 A workload on a node that has stopped answering is ambiguous: the node may be partitioned rather than dead, and the workload may still be running there. Moving it could leave two copies running, or two writers on the same data. So by default the leader never moves a workload off its node on its own. A workload moves only when:
 
-- its node was drained (`ctl drain`). Failed workloads move straight away; running ones move once the node has sent no report for two minutes.
+- its node was drained (`ctl drain`). Workloads are moved while the node reports (see Removing a node), and those still there once it has been silent for two minutes move then.
 - `--node-dead-after` is set and the node has sent no state report for that long. A newly elected leader first waits that long itself, because it starts with no reports.
 - it is a replica without volumes. Losing one replica is what replicas are for, so a failed replica is re-placed on another node.
 

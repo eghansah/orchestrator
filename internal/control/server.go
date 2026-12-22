@@ -61,6 +61,7 @@ type Server struct {
 	reconcileKick chan struct{}   // the desired state changed
 	placeErrors   map[string]note // why workloads last failed to start; guarded by placingMu
 	retries       map[string]note // why the reconciler last re-placed a running workload; guarded by placingMu
+	drainBlocks   map[string]string
 
 	// actualStates replaces the agent's view of every node's report; tests set it.
 	actualStates func() map[string]types.ActualWorkloadState
@@ -690,7 +691,28 @@ func (s *Server) DrainNode(_ context.Context, req *gen.DrainNodeRequest) (*gen.D
 	if err := s.peer.RegisterNode(n); err != nil {
 		return nil, raftStatus(err, "update node: %v", err)
 	}
+	s.kickReconciler()
 	return &gen.DrainNodeResponse{Accepted: true}, nil
+}
+
+// UndrainNode lets a drained node take workloads again. Those already moved
+// stay where they are.
+func (s *Server) UndrainNode(_ context.Context, req *gen.UndrainNodeRequest) (*gen.UndrainNodeResponse, error) {
+	if err := s.requireLeader(); err != nil {
+		return nil, err
+	}
+	n, ok := s.peer.State().Nodes[req.NodeId]
+	if !ok {
+		return &gen.UndrainNodeResponse{Reason: "node not found"}, nil
+	}
+	if n.Status == types.NodeDraining {
+		n.Status = types.NodeHealthy
+		if err := s.peer.RegisterNode(n); err != nil {
+			return nil, raftStatus(err, "update node: %v", err)
+		}
+		s.kickReconciler()
+	}
+	return &gen.UndrainNodeResponse{Accepted: true}, nil
 }
 
 func (s *Server) GetClusterState(_ context.Context, _ *gen.GetClusterStateRequest) (*gen.GetClusterStateResponse, error) {

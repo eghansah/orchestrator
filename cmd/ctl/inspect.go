@@ -54,6 +54,9 @@ func printInspection(out io.Writer, in *gen.WorkloadInspection) {
 	if need := (types.Resources{CPUMillis: uint64(in.CpuMillis), MemoryBytes: in.MemoryBytes}); !need.IsZero() {
 		fmt.Fprintf(out, "  limits:  %s per instance\n", need)
 	}
+	if in.DrainBlocked != "" {
+		fmt.Fprintf(out, "  drain:   not moved off %s: %s\n", in.NodeId, in.DrainBlocked)
+	}
 	if in.Summary != "" {
 		fmt.Fprintf(out, "  problem: %s\n", in.Summary)
 	}

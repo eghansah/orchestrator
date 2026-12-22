@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	gen "github.com/eghansah/orchestrator/internal/grpc/gen"
 	"github.com/eghansah/orchestrator/pkg/types"
@@ -93,29 +96,122 @@ compromised, also change:
 
 func drainCmd(server string, args []string) {
 	fs := flag.NewFlagSet("drain", flag.ExitOnError)
+	wait := fs.Bool("wait", false, "return only once the node's workloads are running elsewhere")
+	timeout := fs.Duration("timeout", defaultWaitTimeout, "how long --wait allows")
 	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: ctl drain NODE_ID")
+		fmt.Fprintln(os.Stderr, "Usage: ctl drain [--wait] NODE_ID")
 		fs.PrintDefaults()
 	}
 	_ = fs.Parse(args)
 
-	if fs.NArg() < 1 {
-		fmt.Fprintln(os.Stderr, "error: NODE_ID is required")
+	if fs.NArg() != 1 {
 		fs.Usage()
 		os.Exit(exitUsage)
 	}
+	node := fs.Arg(0)
 
 	conn, client := dial(server)
 	defer conn.Close()
-	c, cancel := reqCtx()
+	c, cancel := submitCtx(*wait, *timeout)
 	defer cancel()
 
-	resp, err := client.DrainNode(c, &gen.DrainNodeRequest{NodeId: fs.Arg(0)})
+	// Taken before the drain, so that --wait follows everything that was there.
+	var was []string
+	if *wait {
+		var err error
+		if was, err = onNode(c, client, node); err != nil {
+			die("list workloads: %v", err)
+		}
+	}
+	resp, err := client.DrainNode(c, &gen.DrainNodeRequest{NodeId: node})
 	if err != nil {
 		die("drain node: %v", err)
 	}
 	if !resp.Accepted {
 		fail(exitRejected, "rejected: %s", resp.Reason)
 	}
-	report(resp, "draining %s\n", fs.Arg(0))
+	if !*wait {
+		report(resp, "draining %s\n", node)
+		return
+	}
+	if left := waitForDrain(c, client, node, was, waitPoll); len(left) > 0 {
+		failDetails = map[string]any{"remaining": left}
+		fail(exitWaiting, "node %s is draining, but these have not moved or are not running yet: %s. See: ctl inspect ID",
+			node, strings.Join(left, ", "))
+	}
+	report(resp, "drained %s\n", node)
+}
+
+// onNode lists the workloads assigned to node that are meant to be running.
+func onNode(ctx context.Context, client gen.ControlServiceClient, node string) ([]string, error) {
+	resp, err := client.ListWorkloads(ctx, &gen.ListWorkloadsRequest{})
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, wl := range resp.Workloads {
+		if wl.NodeId == node && wl.Phase != gen.WorkloadPhase_STOPPED {
+			ids = append(ids, wl.Id)
+		}
+	}
+	return ids, nil
+}
+
+// waitForDrain polls until nothing is left on node and all of was is running
+// again, or ctx ends, and returns what is still outstanding. Why something
+// stays is printed as soon as the leader says.
+func waitForDrain(ctx context.Context, client gen.ControlServiceClient, node string, was []string, poll time.Duration) []string {
+	left := was
+	told := map[string]string{}
+	for {
+		resp, err := client.ListWorkloads(ctx, &gen.ListWorkloadsRequest{})
+		if err == nil {
+			var now []string
+			for _, wl := range resp.Workloads {
+				switch {
+				case wl.Phase == gen.WorkloadPhase_STOPPED:
+				case wl.NodeId == node:
+					now = append(now, wl.Id)
+					if in, err := client.InspectWorkload(ctx, &gen.InspectWorkloadRequest{Workload: wl.Id}); err == nil && len(in.Workloads) > 0 {
+						if why := in.Workloads[0].DrainBlocked; why != "" && why != told[wl.Id] {
+							told[wl.Id] = why
+							fmt.Fprintf(os.Stderr, "%s stays for now: %s\n", wl.Id, why)
+						}
+					}
+				case slices.Contains(was, wl.Id) && wl.Phase != gen.WorkloadPhase_RUNNING:
+					now = append(now, wl.Id)
+				}
+			}
+			if left = now; len(left) == 0 {
+				return nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return left
+		case <-time.After(poll):
+		}
+	}
+}
+
+func undrainCmd(server string, args []string) {
+	fs := flag.NewFlagSet("undrain", flag.ExitOnError)
+	fs.Usage = func() { fmt.Fprintln(os.Stderr, "Usage: ctl undrain NODE_ID") }
+	_ = fs.Parse(args)
+	if fs.NArg() != 1 {
+		fs.Usage()
+		os.Exit(exitUsage)
+	}
+	conn, client := dial(server)
+	defer conn.Close()
+	c, cancel := reqCtx()
+	defer cancel()
+	resp, err := client.UndrainNode(c, &gen.UndrainNodeRequest{NodeId: fs.Arg(0)})
+	if err != nil {
+		die("undrain node: %v", err)
+	}
+	if !resp.Accepted {
+		fail(exitRejected, "rejected: %s", resp.Reason)
+	}
+	report(resp, "%s takes workloads again\n", fs.Arg(0))
 }

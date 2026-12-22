@@ -885,6 +885,8 @@ export const api = {
     request<MutationResult>("POST", `/api/workloads/${id}/remove`),
   drainNode: (id: string) =>
     request<MutationResult>("POST", `/api/nodes/${id}/drain`),
+  undrainNode: (id: string) =>
+    request<MutationResult>("POST", `/api/nodes/${id}/undrain`),
   listIngress: () => request<IngressRule[]>("GET", "/api/ingress"),
   createIngress: (req: CreateIngressRequest) =>
     request<{ rule_id: string; system_port: number; accepted: boolean }>(

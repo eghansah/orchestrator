@@ -6,6 +6,11 @@ All notable changes to the Orchestrator are documented here.
 
 ## Unreleased
 
+- Changed: **`ctl drain` now moves a node's workloads** to other nodes, one at a
+  time, instead of only stopping new placements. This applies on upgrade to
+  nodes already draining; `ctl undrain` them first if their workloads must stay.
+- Added: `ctl undrain`, `ctl drain --wait`, an Undrain button, and the MCP tools
+  `drain_node` and `undrain_node`.
 - Added: CPU and memory limits. `ctl run --cpus` and `--memory`, the Submit
   Container form, MCP `run_container`, and `deploy.resources.limits`, `cpus` or
   `mem_limit` in app files.
