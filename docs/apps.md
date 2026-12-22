@@ -42,8 +42,8 @@ one exact image.
 - **Without it:** every instance has stayed running for 30 seconds. That catches
   an app that exits at once, not one that runs but answers nothing.
 
-The health check decides only whether a release goes live. It does not restart or
-replace a container that turns unhealthy later.
+The health check decides whether a release goes live. Afterwards, an instance
+that keeps failing it is restarted (see Unhealthy instances).
 
 ## When a release fails
 
