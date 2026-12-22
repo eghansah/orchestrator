@@ -314,6 +314,23 @@ func (p *Peer) UpdateNodeMesh(nodeID, pubKey, endpoint string) (changed bool, er
 	return true, nil
 }
 
+// UpdateNodeResources records the size a registered node reports. An unreported
+// or unchanged size causes no Raft write.
+func (p *Peer) UpdateNodeResources(nodeID string, res types.NodeResources) (changed bool, err error) {
+	n, ok := p.State().Nodes[nodeID]
+	if !ok {
+		return false, fmt.Errorf("node %s is not registered", nodeID)
+	}
+	if res.CPUCores == 0 || res.MemoryBytes == 0 || n.Resources == res {
+		return false, nil
+	}
+	n.Resources = res
+	if err := p.apply(cmdRegisterNode, nodeRegistration{Node: n, ResourcesUpdateOnly: true}); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // UpdateNodeProtocol records the protocol version a registered node reports,
 // which may be lower than before. An unchanged version causes no Raft write.
 func (p *Peer) UpdateNodeProtocol(nodeID string, version uint32) (changed bool, err error) {

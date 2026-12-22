@@ -8,6 +8,8 @@ export interface NodeInfo {
   status: "healthy" | "draining" | "unreachable";
   cpu_cores: number;
   memory_bytes: number;
+  cpu_millis_reserved: number;
+  memory_bytes_reserved: number;
   disk_bytes: number;
   data_ip: string;
   last_seen_at: number; // unix seconds
@@ -200,6 +202,8 @@ export interface WorkloadSpec {
 }
 
 export interface RunRequest extends SecretDeclarations {
+  cpus?: string;
+  memory?: string;
   name: string;
   image: string;
   command: string[];

@@ -116,6 +116,8 @@ func ContainerSpecToProto(s ContainerSpec) *gen.ContainerSpec {
 		Relocatable:      s.Relocatable,
 		Secrets:          serviceSecretsToProto(s.Secrets),
 		SecretOwners:     s.SecretOwners,
+		CpuMillis:        s.CPUMillis,
+		MemoryBytes:      s.MemoryBytes,
 	}
 }
 
@@ -162,6 +164,8 @@ func ContainerSpecFromProto(ps *gen.ContainerSpec) ContainerSpec {
 		Relocatable:      ps.Relocatable,
 		Secrets:          serviceSecretsFromProto(ps.Secrets),
 		SecretOwners:     ps.SecretOwners,
+		CPUMillis:        ps.CpuMillis,
+		MemoryBytes:      ps.MemoryBytes,
 	}
 }
 

@@ -259,6 +259,8 @@ type ContainerSpec struct {
 	Relocatable      bool                   `protobuf:"varint,14,opt,name=relocatable,proto3" json:"relocatable,omitempty"`                                                                                                // may move to another node despite declaring volumes
 	Secrets          []*ServiceSecret       `protobuf:"bytes,15,rep,name=secrets,proto3" json:"secrets,omitempty"`                                                                                                         // per-service secret files
 	SecretOwners     map[string]string      `protobuf:"bytes,16,rep,name=secret_owners,json=secretOwners,proto3" json:"secret_owners,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // service ("" for a container) → "uid[:gid]"
+	CpuMillis        uint32                 `protobuf:"varint,17,opt,name=cpu_millis,json=cpuMillis,proto3" json:"cpu_millis,omitempty"`                                                                                   // CPU limit and reservation per instance, thousandths of a CPU; 0 = none
+	MemoryBytes      uint64                 `protobuf:"varint,18,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"`                                                                             // memory limit and reservation per instance; 0 = none
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -403,6 +405,20 @@ func (x *ContainerSpec) GetSecretOwners() map[string]string {
 		return x.SecretOwners
 	}
 	return nil
+}
+
+func (x *ContainerSpec) GetCpuMillis() uint32 {
+	if x != nil {
+		return x.CpuMillis
+	}
+	return 0
+}
+
+func (x *ContainerSpec) GetMemoryBytes() uint64 {
+	if x != nil {
+		return x.MemoryBytes
+	}
+	return 0
 }
 
 type ComposeStackSpec struct {
@@ -2279,12 +2295,14 @@ func (x *Service) GetCreatedAt() int64 {
 }
 
 type NodeResources struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	CpuCores      uint32                 `protobuf:"varint,1,opt,name=cpu_cores,json=cpuCores,proto3" json:"cpu_cores,omitempty"`
-	MemoryBytes   uint64                 `protobuf:"varint,2,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"`
-	DiskBytes     uint64                 `protobuf:"varint,3,opt,name=disk_bytes,json=diskBytes,proto3" json:"disk_bytes,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	CpuCores            uint32                 `protobuf:"varint,1,opt,name=cpu_cores,json=cpuCores,proto3" json:"cpu_cores,omitempty"`
+	MemoryBytes         uint64                 `protobuf:"varint,2,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"`
+	DiskBytes           uint64                 `protobuf:"varint,3,opt,name=disk_bytes,json=diskBytes,proto3" json:"disk_bytes,omitempty"`
+	CpuMillisReserved   uint64                 `protobuf:"varint,4,opt,name=cpu_millis_reserved,json=cpuMillisReserved,proto3" json:"cpu_millis_reserved,omitempty"` // by the workloads placed here; filled in when listing
+	MemoryBytesReserved uint64                 `protobuf:"varint,5,opt,name=memory_bytes_reserved,json=memoryBytesReserved,proto3" json:"memory_bytes_reserved,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *NodeResources) Reset() {
@@ -2334,6 +2352,20 @@ func (x *NodeResources) GetMemoryBytes() uint64 {
 func (x *NodeResources) GetDiskBytes() uint64 {
 	if x != nil {
 		return x.DiskBytes
+	}
+	return 0
+}
+
+func (x *NodeResources) GetCpuMillisReserved() uint64 {
+	if x != nil {
+		return x.CpuMillisReserved
+	}
+	return 0
+}
+
+func (x *NodeResources) GetMemoryBytesReserved() uint64 {
+	if x != nil {
+		return x.MemoryBytesReserved
 	}
 	return 0
 }
@@ -2755,7 +2787,7 @@ var File_types_proto protoreflect.FileDescriptor
 
 const file_types_proto_rawDesc = "" +
 	"\n" +
-	"\vtypes.proto\x12\forchestrator\"\xdd\a\n" +
+	"\vtypes.proto\x12\forchestrator\"\x9f\b\n" +
 	"\rContainerSpec\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05image\x18\x02 \x01(\tR\x05image\x12\x18\n" +
@@ -2775,7 +2807,10 @@ const file_types_proto_rawDesc = "" +
 	"\x0erestart_policy\x18\r \x01(\tR\rrestartPolicy\x12 \n" +
 	"\vrelocatable\x18\x0e \x01(\bR\vrelocatable\x125\n" +
 	"\asecrets\x18\x0f \x03(\v2\x1b.orchestrator.ServiceSecretR\asecrets\x12R\n" +
-	"\rsecret_owners\x18\x10 \x03(\v2-.orchestrator.ContainerSpec.SecretOwnersEntryR\fsecretOwners\x1a9\n" +
+	"\rsecret_owners\x18\x10 \x03(\v2-.orchestrator.ContainerSpec.SecretOwnersEntryR\fsecretOwners\x12\x1d\n" +
+	"\n" +
+	"cpu_millis\x18\x11 \x01(\rR\tcpuMillis\x12!\n" +
+	"\fmemory_bytes\x18\x12 \x01(\x04R\vmemoryBytes\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a=\n" +
@@ -2987,12 +3022,14 @@ const file_types_proto_rawDesc = "" +
 	"\vsystem_port\x18\x05 \x01(\rR\n" +
 	"systemPort\x12\x1d\n" +
 	"\n" +
-	"created_at\x18\x06 \x01(\x03R\tcreatedAt\"n\n" +
+	"created_at\x18\x06 \x01(\x03R\tcreatedAt\"\xd2\x01\n" +
 	"\rNodeResources\x12\x1b\n" +
 	"\tcpu_cores\x18\x01 \x01(\rR\bcpuCores\x12!\n" +
 	"\fmemory_bytes\x18\x02 \x01(\x04R\vmemoryBytes\x12\x1d\n" +
 	"\n" +
-	"disk_bytes\x18\x03 \x01(\x04R\tdiskBytes\"\xb7\x01\n" +
+	"disk_bytes\x18\x03 \x01(\x04R\tdiskBytes\x12.\n" +
+	"\x13cpu_millis_reserved\x18\x04 \x01(\x04R\x11cpuMillisReserved\x122\n" +
+	"\x15memory_bytes_reserved\x18\x05 \x01(\x04R\x13memoryBytesReserved\"\xb7\x01\n" +
 	"\x15RemoveWorkloadRequest\x12\x1f\n" +
 	"\vworkload_id\x18\x01 \x01(\tR\n" +
 	"workloadId\x12#\n" +

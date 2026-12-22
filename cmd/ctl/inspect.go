@@ -11,6 +11,7 @@ import (
 	"time"
 
 	gen "github.com/eghansah/orchestrator/internal/grpc/gen"
+	"github.com/eghansah/orchestrator/pkg/types"
 )
 
 func inspectCmd(server string, args []string) {
@@ -50,6 +51,9 @@ func inspectCmd(server string, args []string) {
 func printInspection(out io.Writer, in *gen.WorkloadInspection) {
 	fmt.Fprintf(out, "%s (%s)  %s\n", in.Name, in.Kind, in.Id)
 	fmt.Fprintf(out, "  phase:   %s on node %s, created %s ago\n", fmtPhase(in.Phase), fmtOrDash(in.NodeId), fmtAge(in.CreatedAt))
+	if need := (types.Resources{CPUMillis: uint64(in.CpuMillis), MemoryBytes: in.MemoryBytes}); !need.IsZero() {
+		fmt.Fprintf(out, "  limits:  %s per instance\n", need)
+	}
 	if in.Summary != "" {
 		fmt.Fprintf(out, "  problem: %s\n", in.Summary)
 	}

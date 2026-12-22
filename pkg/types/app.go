@@ -96,6 +96,9 @@ type AppManifest struct {
 	Env      map[string]string `json:"env,omitempty"`
 	// Secrets names the files each instance gets. Service is always empty.
 	Secrets []ServiceSecret `json:"secrets,omitempty" yaml:"secrets,omitempty"`
+	// See ContainerSpec.CPUMillis.
+	CPUMillis   uint32 `json:"cpu_millis,omitempty" yaml:"cpu_millis,omitempty"`
+	MemoryBytes uint64 `json:"memory_bytes,omitempty" yaml:"memory_bytes,omitempty"`
 }
 
 // Container labels the orchestrator sets on an app's containers.
@@ -132,6 +135,8 @@ func (m AppManifest) Validate() error {
 		return errors.New("health must be a plain URL path starting with '/', and needs a port")
 	case m.Domain != "" && (ValidateIngressHost(m.Domain) != nil || strings.ContainsAny(m.Domain, ":*") || m.Port == 0):
 		return errors.New("domain must be a plain host name, and needs a port")
+	case ValidateLimits(m.CPUMillis, m.MemoryBytes) != nil:
+		return ValidateLimits(m.CPUMillis, m.MemoryBytes)
 	case len(m.Secrets) > 0:
 		return ValidateWorkloadSecrets(Workload{Kind: KindContainer, Container: &ContainerSpec{Name: m.Name, Secrets: m.Secrets}})
 	}

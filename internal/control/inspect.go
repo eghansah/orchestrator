@@ -119,6 +119,11 @@ func (s *Server) inspectOne(wl types.Workload, replicas []types.Workload, actual
 			}
 		}
 	}
+	if wl.Container != nil {
+		in.CpuMillis, in.MemoryBytes = wl.Container.CPUMillis, wl.Container.MemoryBytes
+	} else if need := wl.Reserves(); !need.IsZero() {
+		in.CpuMillis, in.MemoryBytes = uint32(need.CPUMillis), need.MemoryBytes
+	}
 	in.Summary = summarize(wl, in, replicas)
 	return in
 }
@@ -158,7 +163,8 @@ func serviceStatuses(wl types.Workload, st types.ActualWorkloadState) []*gen.Ser
 // summarize says in one sentence why wl is not running, or "" if it is.
 func summarize(wl types.Workload, in *gen.WorkloadInspection, replicas []types.Workload) string {
 	if len(replicas) > 0 {
-		return ""
+		// Set when some replica has no node with room for it.
+		return in.LastError
 	}
 	switch wl.Phase {
 	case types.PhaseRemoving:

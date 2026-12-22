@@ -139,6 +139,8 @@ type WorkloadInspection struct {
 	ReleaseNumber uint32 `protobuf:"varint,18,opt,name=release_number,json=releaseNumber,proto3" json:"release_number,omitempty"`
 	ReleaseStatus string `protobuf:"bytes,19,opt,name=release_status,json=releaseStatus,proto3" json:"release_status,omitempty"` // pending, deploying, live, failed, cancelled
 	ReleaseError  string `protobuf:"bytes,20,opt,name=release_error,json=releaseError,proto3" json:"release_error,omitempty"`
+	CpuMillis     uint32 `protobuf:"varint,21,opt,name=cpu_millis,json=cpuMillis,proto3" json:"cpu_millis,omitempty"`       // per instance; 0 = no limit
+	MemoryBytes   uint64 `protobuf:"varint,22,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"` // per instance; 0 = no limit
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -311,6 +313,20 @@ func (x *WorkloadInspection) GetReleaseError() string {
 		return x.ReleaseError
 	}
 	return ""
+}
+
+func (x *WorkloadInspection) GetCpuMillis() uint32 {
+	if x != nil {
+		return x.CpuMillis
+	}
+	return 0
+}
+
+func (x *WorkloadInspection) GetMemoryBytes() uint64 {
+	if x != nil {
+		return x.MemoryBytes
+	}
+	return 0
 }
 
 // ServiceStatus is one container as the node last reported it.
@@ -4762,9 +4778,11 @@ type AppManifest struct {
 	Port          uint32                 `protobuf:"varint,3,opt,name=port,proto3" json:"port,omitempty"`
 	Replicas      uint32                 `protobuf:"varint,4,opt,name=replicas,proto3" json:"replicas,omitempty"`
 	Env           map[string]string      `protobuf:"bytes,5,rep,name=env,proto3" json:"env,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	Health        string                 `protobuf:"bytes,6,opt,name=health,proto3" json:"health,omitempty"`   // HTTP path the node probes before the release is live
-	Domain        string                 `protobuf:"bytes,7,opt,name=domain,proto3" json:"domain,omitempty"`   // an existing domain to serve the app on
-	Secrets       []*AppSecret           `protobuf:"bytes,8,rep,name=secrets,proto3" json:"secrets,omitempty"` // files mounted into each instance
+	Health        string                 `protobuf:"bytes,6,opt,name=health,proto3" json:"health,omitempty"`                                // HTTP path the node probes before the release is live
+	Domain        string                 `protobuf:"bytes,7,opt,name=domain,proto3" json:"domain,omitempty"`                                // an existing domain to serve the app on
+	Secrets       []*AppSecret           `protobuf:"bytes,8,rep,name=secrets,proto3" json:"secrets,omitempty"`                              // files mounted into each instance
+	CpuMillis     uint32                 `protobuf:"varint,9,opt,name=cpu_millis,json=cpuMillis,proto3" json:"cpu_millis,omitempty"`        // per instance; 0 = no limit
+	MemoryBytes   uint64                 `protobuf:"varint,10,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"` // per instance; 0 = no limit
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4853,6 +4871,20 @@ func (x *AppManifest) GetSecrets() []*AppSecret {
 		return x.Secrets
 	}
 	return nil
+}
+
+func (x *AppManifest) GetCpuMillis() uint32 {
+	if x != nil {
+		return x.CpuMillis
+	}
+	return 0
+}
+
+func (x *AppManifest) GetMemoryBytes() uint64 {
+	if x != nil {
+		return x.MemoryBytes
+	}
+	return 0
 }
 
 // AppSecret names a secret an app needs. It never carries a value.
@@ -6081,7 +6113,7 @@ const file_control_proto_rawDesc = "" +
 	"\x16InspectWorkloadRequest\x12\x1a\n" +
 	"\bworkload\x18\x01 \x01(\tR\bworkload\"Y\n" +
 	"\x17InspectWorkloadResponse\x12>\n" +
-	"\tworkloads\x18\x01 \x03(\v2 .orchestrator.WorkloadInspectionR\tworkloads\"\xa4\x05\n" +
+	"\tworkloads\x18\x01 \x03(\v2 .orchestrator.WorkloadInspectionR\tworkloads\"\xe6\x05\n" +
 	"\x12WorkloadInspection\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -6105,7 +6137,10 @@ const file_control_proto_rawDesc = "" +
 	"\x03app\x18\x11 \x01(\tR\x03app\x12%\n" +
 	"\x0erelease_number\x18\x12 \x01(\rR\rreleaseNumber\x12%\n" +
 	"\x0erelease_status\x18\x13 \x01(\tR\rreleaseStatus\x12#\n" +
-	"\rrelease_error\x18\x14 \x01(\tR\freleaseError\"\x82\x02\n" +
+	"\rrelease_error\x18\x14 \x01(\tR\freleaseError\x12\x1d\n" +
+	"\n" +
+	"cpu_millis\x18\x15 \x01(\rR\tcpuMillis\x12!\n" +
+	"\fmemory_bytes\x18\x16 \x01(\x04R\vmemoryBytes\"\x82\x02\n" +
 	"\rServiceStatus\x12\x18\n" +
 	"\aservice\x18\x01 \x01(\tR\aservice\x12\x1c\n" +
 	"\tcontainer\x18\x02 \x01(\tR\tcontainer\x12\x14\n" +
@@ -6396,7 +6431,7 @@ const file_control_proto_rawDesc = "" +
 	" \x01(\bR\fwillRollBack\x12\x18\n" +
 	"\asecrets\x18\v \x03(\tR\asecrets\"I\n" +
 	"\x14ListReleasesResponse\x121\n" +
-	"\breleases\x18\x01 \x03(\v2\x15.orchestrator.ReleaseR\breleases\"\xb8\x02\n" +
+	"\breleases\x18\x01 \x03(\v2\x15.orchestrator.ReleaseR\breleases\"\xfa\x02\n" +
 	"\vAppManifest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05image\x18\x02 \x01(\tR\x05image\x12\x12\n" +
@@ -6405,7 +6440,11 @@ const file_control_proto_rawDesc = "" +
 	"\x03env\x18\x05 \x03(\v2\".orchestrator.AppManifest.EnvEntryR\x03env\x12\x16\n" +
 	"\x06health\x18\x06 \x01(\tR\x06health\x12\x16\n" +
 	"\x06domain\x18\a \x01(\tR\x06domain\x121\n" +
-	"\asecrets\x18\b \x03(\v2\x17.orchestrator.AppSecretR\asecrets\x1a6\n" +
+	"\asecrets\x18\b \x03(\v2\x17.orchestrator.AppSecretR\asecrets\x12\x1d\n" +
+	"\n" +
+	"cpu_millis\x18\t \x01(\rR\tcpuMillis\x12!\n" +
+	"\fmemory_bytes\x18\n" +
+	" \x01(\x04R\vmemoryBytes\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"O\n" +

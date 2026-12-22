@@ -23,7 +23,7 @@ type outService struct {
 	Ports       []string          `yaml:"ports,omitempty"`
 	Environment map[string]string `yaml:"environment,omitempty"`
 	Secrets     []any             `yaml:"secrets,omitempty"`
-	Deploy      map[string]int    `yaml:"deploy,omitempty"`
+	Deploy      map[string]any    `yaml:"deploy,omitempty"`
 	Cluster     map[string]string `yaml:"x-orchestrator,omitempty"`
 }
 
@@ -54,7 +54,21 @@ func Marshal(m types.AppManifest, hideEnv bool) ([]byte, error) {
 		}
 	}
 	if m.Replicas > 1 {
-		service.Deploy = map[string]int{"replicas": m.Replicas}
+		service.Deploy = map[string]any{"replicas": m.Replicas}
+	}
+	limits := map[string]string{}
+	if m.CPUMillis != 0 {
+		limits["cpus"] = types.FormatCPUs(uint64(m.CPUMillis))
+	}
+	if m.MemoryBytes != 0 {
+		// Bytes, as FormatMemory rounds.
+		limits["memory"] = strconv.FormatUint(m.MemoryBytes, 10)
+	}
+	if len(limits) > 0 {
+		if service.Deploy == nil {
+			service.Deploy = map[string]any{}
+		}
+		service.Deploy["resources"] = map[string]any{"limits": limits}
 	}
 	cluster := map[string]string{}
 	if m.Health != "" {

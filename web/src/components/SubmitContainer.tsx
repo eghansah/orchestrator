@@ -18,7 +18,7 @@ interface Props {
   onSuccess: (workloadId: string) => void;
 }
 
-const empty = { name: "", image: "", command: "", env: "", ports: "", restart: "always" };
+const empty = { name: "", image: "", command: "", env: "", ports: "", restart: "always", cpus: "", memory: "" };
 
 const restartOptions = [
   { value: "always", label: "Always", description: "Restart in place whenever it exits" },
@@ -61,6 +61,8 @@ export default function SubmitContainer({ visible, onDismiss, onSuccess }: Props
         command: fields.command.trim() ? fields.command.trim().split(/\s+/) : [],
         env: fields.env.split("\n").map((s) => s.trim()).filter(Boolean),
         ports: fields.ports.split("\n").map((s) => s.trim()).filter(Boolean),
+        cpus: fields.cpus.trim(),
+        memory: fields.memory.trim(),
         restart_policy: fields.restart as RunRequest["restart_policy"],
         ...toDeclarations(secrets, false),
       });
@@ -130,6 +132,12 @@ export default function SubmitContainer({ visible, onDismiss, onSuccess }: Props
               placeholder={"8080:80\n9000:9000/udp"}
               onChange={(e) => set("ports")(e.detail.value)}
             />
+          </FormField>
+          <FormField label="CPU limit" constraintText="Optional. CPUs per instance, also reserved on the node">
+            <Input value={fields.cpus} placeholder="0.5" onChange={(e) => set("cpus")(e.detail.value)} />
+          </FormField>
+          <FormField label="Memory limit" constraintText="Optional. Per instance, also reserved on the node">
+            <Input value={fields.memory} placeholder="256m" onChange={(e) => set("memory")(e.detail.value)} />
           </FormField>
           <WorkloadSecrets workload={fields.name.trim()} isStack={false} form={secrets} onChange={setSecrets} />
           <FormField label="Restart policy" constraintText="Enforced by the cluster every 30 s">

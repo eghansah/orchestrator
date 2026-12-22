@@ -89,6 +89,8 @@ func appWorkload(app string, r types.Release) types.Workload {
 		Replicas:      max(r.Manifest.Replicas, 1),
 		Namespace:     "orchestrator",
 		RestartPolicy: types.RestartAlways,
+		CPUMillis:     r.Manifest.CPUMillis,
+		MemoryBytes:   r.Manifest.MemoryBytes,
 		// The release label changes the spec every time, so each release
 		// recreates the containers.
 		Labels: map[string]string{types.LabelApp: app, types.LabelRelease: strconv.FormatUint(uint64(r.Number), 10)},
@@ -184,6 +186,20 @@ func (d *Deployer) update(ctx context.Context, app string, r types.Release, wl, 
 			slog.Warn("deploy: remove previous workload failed", "app", app, "err", err)
 		}
 		return
+	}
+	// A release that asks for more than its node has left is started afresh on
+	// one that has it, or fails now with the old release still running.
+	if !isReplicaParent(desired) && wl.NodeID != "" {
+		if err := d.ctrl.roomOnNode(wl, desired); err != nil {
+			if _, elsewhere := selectNode(d.ctrl.peer.State(), desired.Reserves(), nil, wl.ID); elsewhere != nil {
+				d.finish(app, r, types.ReleaseFailed, elsewhere.Error())
+				return
+			}
+			if err := d.ctrl.removeWorkloads(ctx, removalTargets(d.ctrl.peer.State(), wl)); err != nil {
+				slog.Warn("deploy: remove previous workload failed", "app", app, "err", err)
+			}
+			return
+		}
 	}
 	updated := wl
 	updated.Container = desired.Container
@@ -317,7 +333,11 @@ func (d *Deployer) problem(wl types.Workload) string {
 	if wl.ID != "" && isReplicaParent(wl) {
 		children := replicaChildren(d.ctrl.peer.State(), wl)
 		if len(children) < replicas(wl) {
-			return fmt.Sprintf("only %d of %d replicas have a node; each needs its own", len(children), replicas(wl))
+			reason := fmt.Sprintf("only %d of %d replicas have a node; each needs its own", len(children), replicas(wl))
+			if why := d.ctrl.placeError(wl.ID); why != "" {
+				reason += ": " + why
+			}
+			return reason
 		}
 		ids = slices.Sorted(maps.Keys(children))
 	}
@@ -349,6 +369,7 @@ func (s *Server) Deploy(ctx context.Context, req *gen.DeployRequest) (*gen.Relea
 	}
 	manifest := types.AppManifest{
 		Name: m.Name, Image: m.Image, Port: m.Port, Replicas: int(m.Replicas), Env: m.Env, Health: m.Health, Domain: m.Domain,
+		CPUMillis: m.CpuMillis, MemoryBytes: m.MemoryBytes,
 	}
 	for _, sec := range m.Secrets {
 		secret := types.ServiceSecret{Name: sec.Name, Target: sec.Target}

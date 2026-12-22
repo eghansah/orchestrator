@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	gen "github.com/eghansah/orchestrator/internal/grpc/gen"
+	"github.com/eghansah/orchestrator/pkg/types"
 )
 
 // A Model Context Protocol server over stdio: newline-delimited JSON-RPC 2.0.
@@ -54,6 +55,8 @@ type mcpArgs struct {
 	Env            []string `json:"env"`
 	Ports          []uint32 `json:"ports"`
 	Replicas       int32    `json:"replicas"`
+	CPUs           string   `json:"cpus"`
+	Memory         string   `json:"memory"`
 	TimeoutSeconds int      `json:"timeout_seconds"`
 	Compose        string   `json:"compose"`
 	Number         uint32   `json:"number"`
@@ -297,6 +300,8 @@ func mcpTools(allowWrites bool) []mcpTool {
 				"env":      list("string", "environment variables as KEY=VALUE; do not put secrets here"),
 				"ports":    list("integer", "container ports to expose"),
 				"replicas": prop("integer", "number of instances, default 1"),
+				"cpus":     prop("string", "CPU limit per instance, such as \"0.5\"; also reserved on the node"),
+				"memory":   prop("string", "memory limit per instance, such as \"256m\" or \"2g\"; also reserved on the node"),
 			}),
 			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false},
 			call: func(ctx context.Context, c gen.ControlServiceClient, a mcpArgs) (proto.Message, error) {
@@ -304,6 +309,16 @@ func mcpTools(allowWrites bool) []mcpTool {
 					return nil, errors.New("name and image are required")
 				}
 				spec := &gen.ContainerSpec{Name: a.Name, Image: a.Image, Env: a.Env, Replicas: max(a.Replicas, 1), RestartPolicy: "always"}
+				var err error
+				if spec.CpuMillis, err = types.ParseCPUs(a.CPUs); err != nil {
+					return nil, err
+				}
+				if spec.MemoryBytes, err = types.ParseMemory(a.Memory); err != nil {
+					return nil, err
+				}
+				if err := requireResourceSupport(ctx, c, spec.CpuMillis, spec.MemoryBytes); err != nil {
+					return nil, err
+				}
 				for _, p := range a.Ports {
 					spec.Ports = append(spec.Ports, &gen.PortMapping{ContainerPort: p, Protocol: "tcp"})
 				}

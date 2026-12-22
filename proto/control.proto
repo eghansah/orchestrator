@@ -220,6 +220,8 @@ message WorkloadInspection {
   uint32 release_number = 18;
   string release_status = 19;     // pending, deploying, live, failed, cancelled
   string release_error = 20;
+  uint32 cpu_millis = 21; // per instance; 0 = no limit
+  uint64 memory_bytes = 22; // per instance; 0 = no limit
 }
 
 // ServiceStatus is one container as the node last reported it.
@@ -664,6 +666,8 @@ message AppManifest {
   string health = 6; // HTTP path the node probes before the release is live
   string domain = 7; // an existing domain to serve the app on
   repeated AppSecret secrets = 8; // files mounted into each instance
+  uint32 cpu_millis = 9; // per instance; 0 = no limit
+  uint64 memory_bytes = 10; // per instance; 0 = no limit
 }
 
 // AppSecret names a secret an app needs. It never carries a value.

@@ -528,6 +528,8 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		Status         string `json:"status"`
 		CPUCores       uint32 `json:"cpu_cores"`
 		MemoryBytes    uint64 `json:"memory_bytes"`
+		CPUReserved    uint64 `json:"cpu_millis_reserved"`
+		MemReserved    uint64 `json:"memory_bytes_reserved"`
 		DiskBytes      uint64 `json:"disk_bytes"`
 		DataIP         string `json:"data_ip"`
 		LastSeenAt     int64  `json:"last_seen_at"`
@@ -611,6 +613,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		TrustedCAs:       []trustedCAJSON{},
 	}
 
+	reserved := control.Reserved(state)
 	for _, n := range state.Nodes {
 		nm := allStates[n.ID].Metrics
 		out.Nodes = append(out.Nodes, nodeJSON{
@@ -620,6 +623,8 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 			CPUCores:       n.Resources.CPUCores,
 			MemoryBytes:    n.Resources.MemoryBytes,
 			DiskBytes:      n.Resources.DiskBytes,
+			CPUReserved:    reserved[n.ID].CPUMillis,
+			MemReserved:    reserved[n.ID].MemoryBytes,
 			DataIP:         n.DataIP,
 			LastSeenAt:     startedAt(n.LastSeenAt),
 			MemTotalBytes:  nm.MemTotalBytes,
@@ -733,6 +738,7 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		SecretRefs    map[string]string `json:"secret_refs,omitempty"`
 		RestartPolicy string            `json:"restart_policy,omitempty"`
 		Relocatable   bool              `json:"relocatable,omitempty"`
+		limitsJSON
 		secretDeclJSON
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -754,6 +760,11 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		volumes = append(volumes, &gen.VolumeMount{Source: v.Source, Target: v.Target, ReadOnly: v.ReadOnly, Type: v.Type, Mode: v.Mode})
 	}
 
+	cpuMillis, memoryBytes, err := req.parse()
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	resp, err := s.ctrl.SubmitContainer(r.Context(), &gen.SubmitContainerRequest{
 		Spec: &gen.ContainerSpec{
 			Name:          req.Name,
@@ -766,6 +777,8 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 			SecretRefs:    req.SecretRefs,
 			RestartPolicy: req.RestartPolicy,
 			Relocatable:   req.Relocatable,
+			CpuMillis:     cpuMillis,
+			MemoryBytes:   memoryBytes,
 			Secrets:       req.protoSecrets(),
 			SecretOwners:  req.SecretOwners,
 		},
@@ -2657,6 +2670,7 @@ type templateRequestJSON struct {
 	ConfigRefs       map[string]string `json:"config_refs,omitempty"` // env_var_name → config_name; resolved at placement
 	SecretMounts     []secretMountJSON `json:"secret_mounts,omitempty"`
 	ConfigMounts     []configMountJSON `json:"config_mounts,omitempty"`
+	limitsJSON
 	secretDeclJSON
 }
 
@@ -2686,6 +2700,37 @@ type configMountJSON struct {
 	Mode       uint32 `json:"mode,omitempty"`
 }
 
+// limitsJSON is a container's CPU and memory limit, as typed.
+type limitsJSON struct {
+	CPUs   string `json:"cpus,omitempty"`
+	Memory string `json:"memory,omitempty"`
+}
+
+func (l limitsJSON) parse() (cpuMillis uint32, memoryBytes uint64, err error) {
+	if cpuMillis, err = types.ParseCPUs(l.CPUs); err != nil {
+		return 0, 0, err
+	}
+	memoryBytes, err = types.ParseMemory(l.Memory)
+	return cpuMillis, memoryBytes, err
+}
+
+func limitsOf(c types.ContainerSpec) (l limitsJSON) {
+	if c.CPUMillis != 0 {
+		l.CPUs = types.FormatCPUs(uint64(c.CPUMillis))
+	}
+	if c.MemoryBytes != 0 {
+		// Exact, so that saving a definition unchanged keeps the same limit.
+		l.Memory = strconv.FormatUint(c.MemoryBytes, 10)
+		if short := types.FormatMemory(c.MemoryBytes); func() bool {
+			n, err := types.ParseMemory(short)
+			return err == nil && n == c.MemoryBytes
+		}() {
+			l.Memory = short
+		}
+	}
+	return l
+}
+
 type templateJSON struct {
 	ID               string            `json:"id"`
 	Name             string            `json:"name"`
@@ -2703,6 +2748,7 @@ type templateJSON struct {
 	SecretMounts     []secretMountJSON `json:"secret_mounts,omitempty"`
 	ConfigMounts     []configMountJSON `json:"config_mounts,omitempty"`
 	CreatedAt        int64             `json:"created_at"`
+	limitsJSON
 	secretDeclJSON
 }
 
@@ -2739,6 +2785,7 @@ func templateToJSON(t types.WorkloadTemplate) templateJSON {
 		out.Image = t.Container.Image
 		out.InsecureRegistry = t.Container.InsecureRegistry
 		out.RestartPolicy = string(t.Container.RestartPolicy)
+		out.limitsJSON = limitsOf(*t.Container)
 		out.Relocatable = t.Container.Relocatable
 		out.SecretRefs = t.Container.SecretRefs
 		out.ConfigRefs = t.Container.ConfigRefs
@@ -2808,6 +2855,10 @@ func templateFromRequest(req templateRequestJSON) (types.WorkloadTemplate, error
 			ConfigRefs:       req.ConfigRefs,
 			Secrets:          req.secrets(),
 			SecretOwners:     req.SecretOwners,
+		}
+		var err error
+		if spec.CPUMillis, spec.MemoryBytes, err = req.parse(); err != nil {
+			return t, err
 		}
 		if err := spec.RestartPolicy.Validate(); err != nil {
 			return t, err
@@ -2986,6 +3037,9 @@ func (s *Server) handleDeployTemplate(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, &gen.SubmitResponse{WorkloadId: wl.ID, Accepted: true})
 				return
 			}
+		}
+		if refused(w, s.ctrl.CheckCapacity(next)) {
+			return
 		}
 		removed, err := s.ctrl.RemoveWorkload(r.Context(), &gen.RemoveWorkloadRequest{WorkloadId: wl.ID})
 		if err != nil {
@@ -4428,6 +4482,17 @@ func (s *Server) applyBundle(ctx context.Context, b *export.Bundle, overwrite bo
 				default:
 					report.Imported["workloads"]++
 				}
+				continue
+			}
+		}
+		if overwrite && len(existingIDs) > 0 {
+			next := types.Workload{Kind: types.KindContainer, Container: we.Container}
+			if we.Kind == "stack" {
+				next = types.Workload{Kind: types.KindStack, Stack: we.Stack}
+			}
+			// Asked before the existing one is removed.
+			if err := s.ctrl.CheckCapacity(next); err != nil {
+				report.Errors = append(report.Errors, "workload "+name+": "+status.Convert(err).Message())
 				continue
 			}
 		}
