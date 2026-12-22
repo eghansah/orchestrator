@@ -10,6 +10,8 @@ import (
 	"github.com/eghansah/orchestrator/internal/agent"
 	"github.com/eghansah/orchestrator/internal/grpc/gen"
 	"github.com/eghansah/orchestrator/internal/meshidx"
+	"github.com/eghansah/orchestrator/internal/observed"
+	internraft "github.com/eghansah/orchestrator/internal/raft"
 	"github.com/eghansah/orchestrator/internal/tlsutil"
 	"github.com/eghansah/orchestrator/pkg/types"
 )
@@ -18,11 +20,19 @@ func TestReportStateReachesLeaderAndFollowers(t *testing.T) {
 	cert := newCert(t, "reporter")
 	pinned := tlsutil.CertDER(cert)
 	nodes := map[string]types.Node{"reporter": {Address: "unused:1234"}}
-	agents := map[string]*agent.Agent{}
+	stores := map[string]*observed.Store{}
 	for _, id := range []string{"leader", "follower"} {
-		ag := agent.New(nil, agent.Config{NodeID: id})
 		serverCert := newCert(t, id)
-		srv := newGRPCServer(serverCert, func(der []byte) bool { return bytes.Equal(der, pinned) }, testAdminToken, ag, gen.UnimplementedControlServiceServer{})
+		peer, err := internraft.NewInmemPeer(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = peer.Shutdown() })
+		if err := peer.RegisterNode(types.Node{ID: "reporter", TLSCert: pinned}); err != nil {
+			t.Fatal(err)
+		}
+		ns := &nodeServer{Agent: agent.New(nil, agent.Config{NodeID: id}), peer: peer, observed: observed.NewStore()}
+		srv := newGRPCServer(serverCert, func(der []byte) bool { return bytes.Equal(der, pinned) }, testAdminToken, ns, gen.UnimplementedControlServiceServer{})
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)
@@ -30,12 +40,12 @@ func TestReportStateReachesLeaderAndFollowers(t *testing.T) {
 		go func() { _ = srv.Serve(ln) }()
 		t.Cleanup(srv.Stop)
 		nodes[id] = types.Node{Address: ln.Addr().String(), TLSCert: tlsutil.CertDER(serverCert)}
-		agents[id] = ag
+		stores[id] = ns.observed
 	}
 	snapshot := types.ActualWorkloadState{NodeID: "reporter", ReportedAt: time.Now(), Containers: []types.ActualContainer{{WorkloadID: "web", MeshIP: "100.64.1.2"}}}
 	reportStateToNodes(context.Background(), cert, "reporter", "", nodes, snapshot)
-	for id, ag := range agents {
-		got := ag.AllStates()["reporter"]
+	for id, store := range stores {
+		got := store.AllStates()["reporter"]
 		if len(got.Containers) != 1 || got.Containers[0].MeshIP != "100.64.1.2" {
 			t.Errorf("%s did not receive remote mesh state: %+v", id, got)
 		}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/eghansah/orchestrator/internal/agent"
 	gen "github.com/eghansah/orchestrator/internal/grpc/gen"
+	"github.com/eghansah/orchestrator/internal/observed"
 	"github.com/eghansah/orchestrator/pkg/export"
 	"github.com/eghansah/orchestrator/pkg/types"
 )
@@ -38,8 +39,9 @@ func TestHeadlessServiceAPI(t *testing.T) {
 	ip := strings.TrimSuffix(subnet, "0/24") + "20"
 	api := types.ActualContainer{WorkloadID: stackID, ContainerID: "c1", Name: "shop-api-1", Status: "Up",
 		MeshIP: ip, ComposeProject: "shop", ComposeService: "api", ComposeNumber: 1}
-	_, _ = s.agent.ReportState(context.Background(), &gen.ReportStateRequest{State: types.ActualWorkloadStateToProto(
-		types.ActualWorkloadState{NodeID: "n1", ReportedAt: time.Now(), Containers: []types.ActualContainer{api}})})
+	reports := observed.NewStore()
+	reports.Record(types.ActualWorkloadState{NodeID: "n1", ReportedAt: time.Now(), Containers: []types.ActualContainer{api}})
+	s.ctrl.SetActualStates(reports.AllStates)
 
 	var targets []headlessWorkloadJSON
 	if w := call(t, s, "GET", "/api/headless-services/targets", ""); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &targets) != nil ||

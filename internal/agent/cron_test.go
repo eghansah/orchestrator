@@ -159,7 +159,7 @@ func TestCronFiringResolvedByClusterIsNotStarted(t *testing.T) {
 	close(runner.release)
 	dir := t.TempDir()
 	a := cronAgent(t, dir, runner)
-	a.peer = peer
+	a.cluster = peer
 
 	resp, err := a.ExecuteCronFiring(context.Background(), execReq("f1"))
 	if err != nil || resp.Accepted || runner.runs.Load() != 0 {

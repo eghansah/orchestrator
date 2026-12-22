@@ -81,7 +81,7 @@ func (s *Server) resolveHeadless(state internraft.ClusterState, instances []mesh
 	if len(res.Endpoints) > 0 {
 		res.Status = "available"
 	} else {
-		res.Reason = meshidx.ExplainUnavailable(s.agent.AllStates(), state, t, time.Now())
+		res.Reason = meshidx.ExplainUnavailable(s.ctrl.ActualStates(), state, t, time.Now())
 	}
 	return res
 }
@@ -109,7 +109,7 @@ func targetLabel(state internraft.ClusterState, t types.HeadlessTarget) string {
 }
 
 func (s *Server) headlessInstances(state internraft.ClusterState) []meshidx.Instance {
-	return meshidx.EligibleInstances(s.agent.AllStates(), state, time.Now())
+	return meshidx.EligibleInstances(s.ctrl.ActualStates(), state, time.Now())
 }
 
 func (s *Server) handleListHeadless(w http.ResponseWriter, _ *http.Request) {

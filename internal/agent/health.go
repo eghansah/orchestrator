@@ -85,8 +85,9 @@ func (r *healthRecord) record(err error) {
 
 func (a *Agent) publishedPort(workloadID string) uint32 {
 	var ports []types.PortAllocation
-	if a.peer != nil {
-		ports = a.peer.State().Workloads[workloadID].PortAllocations
+	if a.cluster != nil {
+		wl, _ := a.cluster.Workload(workloadID)
+		ports = wl.PortAllocations
 	}
 	if len(ports) == 0 {
 		a.mu.RLock()

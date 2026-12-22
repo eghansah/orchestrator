@@ -100,8 +100,8 @@ func (a *Agent) startCronRun(req *gen.ExecuteCronFiringRequest) (*cronRun, *gen.
 		// Started under an earlier agent process; its outcome was lost.
 		return nil, nil, status.Error(codes.Aborted, "firing was started but the agent restarted before it finished; outcome unknown")
 	}
-	if a.peer != nil {
-		if fr, ok := a.peer.State().CronFirings[req.FiringId]; ok && cronTerminal(fr.Status) {
+	if a.cluster != nil {
+		if fr, ok := a.cluster.CronFiring(req.FiringId); ok && cronTerminal(fr.Status) {
 			// A deposed leader dispatching a firing the cluster already resolved.
 			return nil, &gen.ExecuteCronFiringResponse{Accepted: false, Reason: "firing already resolved as " + fr.Status.String() + "; not starting it"}, nil
 		}
@@ -130,8 +130,8 @@ func (a *Agent) executeCronRun(req *gen.ExecuteCronFiringRequest, run *cronRun, 
 		timeout = 5 * time.Minute // defensive fallback; the leader always sets this from job.Timeout, which CreateCronJob validates as >0
 	}
 	var registryCABundle string
-	if a.peer != nil {
-		registryCABundle = types.RegistryTrustBundle(a.peer.State().TrustedCAs)
+	if a.cluster != nil {
+		registryCABundle = a.cluster.RegistryCABundle()
 	}
 
 	exitCode, outputTail, durationMS, timedOut, err := a.runCron(
@@ -196,10 +196,6 @@ func (a *Agent) pruneCronJournal() {
 	if err != nil {
 		return
 	}
-	var firings map[string]types.CronFiring
-	if a.peer != nil {
-		firings = a.peer.State().CronFirings
-	}
 	a.cronMu.Lock()
 	defer a.cronMu.Unlock()
 	for _, f := range files {
@@ -212,8 +208,8 @@ func (a *Agent) pruneCronJournal() {
 			continue
 		}
 		resolved := false
-		if a.peer != nil {
-			fr, known := firings[id]
+		if a.cluster != nil {
+			fr, known := a.cluster.CronFiring(id)
 			resolved = !known || cronTerminal(fr.Status)
 		}
 		if resolved || time.Since(info.ModTime()) > cronJournalRetention {

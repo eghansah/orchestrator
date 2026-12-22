@@ -16,7 +16,6 @@ import (
 	"github.com/eghansah/orchestrator/internal/meshd"
 	"github.com/eghansah/orchestrator/internal/nerdctl"
 	"github.com/eghansah/orchestrator/internal/nettroubleshoot"
-	internraft "github.com/eghansah/orchestrator/internal/raft"
 	"github.com/eghansah/orchestrator/pkg/types"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -28,9 +27,11 @@ const defaultPollInterval = 15 * time.Second
 type Config struct {
 	NodeID       string
 	PollInterval time.Duration
-	// Peer gives the agent read access to local Raft state (e.g. trusted CA
-	// certificates), which is already replicated to every node.
-	Peer *internraft.Peer
+	// Cluster is the agent's only view of cluster state; nil means none.
+	Cluster Cluster
+	// Observe is given this node's state after every poll, so that a control
+	// plane in the same process sees it at once; nil means there is none.
+	Observe func(types.ActualWorkloadState)
 	// StateUpdates receives a fresh ActualWorkloadState after every poll cycle.
 	// Send is non-blocking; slow consumers lose updates.
 	StateUpdates chan<- types.ActualWorkloadState
@@ -43,12 +44,13 @@ type Agent struct {
 
 	id           string
 	nc           *nerdctl.Client
-	peer         *internraft.Peer
+	cluster      Cluster
 	pollInterval time.Duration
 
 	mu        sync.RWMutex
-	states    map[string]types.ActualWorkloadState // nodeID → last reported state
-	workloads map[string]types.Workload            // workloadID → Workload
+	state     types.ActualWorkloadState // this node, as last polled
+	observe   func(types.ActualWorkloadState)
+	workloads map[string]types.Workload // workloadID → Workload
 
 	stateUpdates chan<- types.ActualWorkloadState
 
@@ -60,7 +62,11 @@ type Agent struct {
 	// revisions is the newest revision acted on per workload, including
 	// removed ones, so that a late call cannot bring one back. Guarded by mu.
 	revisions map[string]uint64
-	health    map[string]*healthRecord // by container ID; guarded by mu
+	// assignmentsPath saves workloads and revisions (see assignments.go);
+	// empty disables it.
+	assignmentsPath string
+	saveMu          sync.Mutex
+	health          map[string]*healthRecord // by container ID; guarded by mu
 
 	meshStatus func() *meshd.Status // nil when the mesh is disabled
 
@@ -101,15 +107,18 @@ func New(nc *nerdctl.Client, cfg Config) *Agent {
 	a := &Agent{
 		id:           cfg.NodeID,
 		nc:           nc,
-		peer:         cfg.Peer,
+		cluster:      cfg.Cluster,
 		pollInterval: interval,
-		states:       make(map[string]types.ActualWorkloadState),
+		observe:      cfg.Observe,
 		workloads:    make(map[string]types.Workload),
+		revisions:    make(map[string]uint64),
 		stateUpdates: cfg.StateUpdates,
 	}
 	if nc != nil {
 		a.cronDir = filepath.Join(nc.DataDir(), "cron")
 		a.runCron = nc.RunCronJob
+		a.assignmentsPath = filepath.Join(nc.DataDir(), "agent", "assignments.json")
+		a.loadAssignments()
 	}
 	return a
 }
@@ -181,8 +190,12 @@ func (a *Agent) poll(ctx context.Context) error {
 	}
 
 	a.mu.Lock()
-	a.states[a.id] = newState
+	a.state = newState
 	a.mu.Unlock()
+
+	if a.observe != nil {
+		a.observe(newState)
+	}
 
 	a.pruneCronJournal()
 
@@ -197,11 +210,10 @@ func (a *Agent) poll(ctx context.Context) error {
 
 // ownedStacks returns the stacks this node reports, as workload ID → stack
 // name. Ownership is the union of placements cached in memory, stacks
-// assigned to this node in the local Raft state, and compose projects found
+// assigned to this node in cluster state, and compose projects found
 // on runtime containers carrying the orchestrator workload label. The latter
 // two survive an agent restart, so a surviving stack keeps being reported
-// without waiting for the leader. This is the only ownership lookup, so a
-// worker-side assignment cache can replace the Raft read here.
+// without waiting for the leader.
 func (a *Agent) ownedStacks(containers []types.ActualContainer) map[string]string {
 	owned := make(map[string]string)
 	for _, c := range containers {
@@ -209,12 +221,8 @@ func (a *Agent) ownedStacks(containers []types.ActualContainer) map[string]strin
 			owned[c.WorkloadID] = c.ComposeProject
 		}
 	}
-	if a.peer != nil {
-		for id, wl := range a.peer.State().Workloads {
-			if wl.NodeID == a.id && wl.Kind == types.KindStack && wl.Stack != nil {
-				owned[id] = wl.Stack.Name
-			}
-		}
+	if a.cluster != nil {
+		maps.Copy(owned, a.cluster.AssignedStacks(a.id))
 	}
 	a.mu.RLock()
 	for id, wl := range a.workloads {
@@ -334,34 +342,13 @@ func (a *Agent) TestNetworkConnectivity(ctx context.Context, image, target strin
 func (a *Agent) State() types.ActualWorkloadState {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	return a.states[a.id]
-}
-
-// AllStates returns a copy of actual state for every node that has reported.
-func (a *Agent) AllStates() map[string]types.ActualWorkloadState {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	cp := make(map[string]types.ActualWorkloadState, len(a.states))
-	for k, v := range a.states {
-		cp[k] = v
-	}
-	return cp
+	return a.state
 }
 
 // ── NodeServiceServer implementation ─────────────────────────────────────────
 
 func (a *Agent) Heartbeat(_ context.Context, _ *gen.HeartbeatRequest) (*gen.HeartbeatResponse, error) {
 	return &gen.HeartbeatResponse{}, nil
-}
-
-func (a *Agent) ReportState(_ context.Context, req *gen.ReportStateRequest) (*gen.ReportStateResponse, error) {
-	if req.State != nil {
-		s := types.ActualWorkloadStateFromProto(req.State)
-		a.mu.Lock()
-		a.states[s.NodeID] = s
-		a.mu.Unlock()
-	}
-	return &gen.ReportStateResponse{}, nil
 }
 
 // SetFetcherImage sets the image that runs secret-fetcher on this node.
@@ -379,8 +366,8 @@ func (a *Agent) PrepareWorkload(ctx context.Context, req *gen.PrepareWorkloadReq
 	}
 	ctx = nerdctl.WithRegistryLogins(ctx, wl.RegistryLogins)
 	var registryCABundle string
-	if a.peer != nil {
-		registryCABundle = types.RegistryTrustBundle(a.peer.State().TrustedCAs)
+	if a.cluster != nil {
+		registryCABundle = a.cluster.RegistryCABundle()
 	}
 	var err error
 	if wl.Container != nil {
@@ -408,8 +395,8 @@ func (a *Agent) PlaceWorkload(ctx context.Context, req *gen.PlaceWorkloadRequest
 	}
 
 	var registryCABundle string
-	if a.peer != nil {
-		registryCABundle = types.RegistryTrustBundle(a.peer.State().TrustedCAs)
+	if a.cluster != nil {
+		registryCABundle = a.cluster.RegistryCABundle()
 	}
 
 	var runErr error
@@ -436,6 +423,7 @@ func (a *Agent) PlaceWorkload(ctx context.Context, req *gen.PlaceWorkloadRequest
 	a.mu.Lock()
 	a.workloads[wl.ID] = wl
 	a.mu.Unlock()
+	a.saveAssignments()
 
 	return &gen.PlaceWorkloadResponse{Accepted: true}, nil
 }
@@ -482,6 +470,7 @@ func (a *Agent) RemoveWorkload(ctx context.Context, req *gen.RemoveWorkloadReque
 	a.mu.Lock()
 	delete(a.workloads, req.WorkloadId)
 	a.mu.Unlock()
+	a.saveAssignments()
 	return &gen.RemoveWorkloadResponse{Accepted: true}, nil
 }
 
@@ -494,18 +483,24 @@ func (a *Agent) admitRevision(id string, revision uint64) string {
 		return ""
 	}
 	var stored uint64
-	if a.peer != nil {
-		stored = a.peer.State().Workloads[id].Revision
+	if a.cluster != nil {
+		wl, _ := a.cluster.Workload(id)
+		stored = wl.Revision
 	}
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	if newest := max(stored, a.revisions[id]); revision < newest {
+		a.mu.Unlock()
 		return fmt.Sprintf("stale request: revision %d, this node has seen %d", revision, newest)
 	}
 	if a.revisions == nil {
 		a.revisions = make(map[string]uint64)
 	}
+	changed := a.revisions[id] != revision
 	a.revisions[id] = revision
+	a.mu.Unlock()
+	if changed {
+		a.saveAssignments()
+	}
 	return ""
 }
 
