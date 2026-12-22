@@ -88,6 +88,9 @@ func (s *Server) replaceInPlace(ctx context.Context, old, next types.Workload, o
 	if err := checkSubmittedPorts(updated); err != nil {
 		return nil, err
 	}
+	if err := checkResources(updated); err != nil {
+		return nil, err
+	}
 	if err := s.checkSubmittedSecrets(updated); err != nil {
 		return nil, err
 	}
@@ -105,6 +108,9 @@ func (s *Server) replaceInPlace(ctx context.Context, old, next types.Workload, o
 	node, ok := s.peer.State().Nodes[old.NodeID]
 	if !ok || (node.Status != types.NodeHealthy && node.Status != types.NodeDraining) {
 		return refuse("its node %q is not available; bring it back, or remove the workload first to start without the data", old.NodeID)
+	}
+	if err := s.roomOnNode(old, updated); err != nil {
+		return refuse("%v; nothing was stopped", err)
 	}
 	// Written before anything is stopped, so a change made meanwhile is
 	// refused here and the old containers keep running.

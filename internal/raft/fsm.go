@@ -88,6 +88,8 @@ type nodeRegistration struct {
 	types.Node
 	MeshUpdateOnly     bool `json:"mesh_update_only,omitempty"`
 	ProtocolUpdateOnly bool `json:"protocol_update_only,omitempty"`
+
+	ResourcesUpdateOnly bool `json:"resources_update_only,omitempty"`
 }
 
 // removeNodes is the cmdRemoveNode payload.
@@ -464,6 +466,15 @@ func (f *fsm) Apply(l *raft.Log) any {
 				return fmt.Errorf("protocol version update for unregistered node %s", n.ID)
 			}
 			existing.ProtocolVersion = n.ProtocolVersion
+			f.state.Nodes[n.ID] = existing
+			break
+		}
+		if payload.ResourcesUpdateOnly {
+			existing, ok := f.state.Nodes[n.ID]
+			if !ok {
+				return fmt.Errorf("resources update for unregistered node %s", n.ID)
+			}
+			existing.Resources = n.Resources
 			f.state.Nodes[n.ID] = existing
 			break
 		}

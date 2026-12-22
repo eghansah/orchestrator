@@ -782,6 +782,12 @@ func buildRunArgs(workloadID string, spec types.ContainerSpec, portAllocations [
 	if meshNetwork != "" {
 		args = append(args, "--network", "bridge", "--network", meshNetwork)
 	}
+	if spec.CPUMillis != 0 {
+		args = append(args, "--cpus", types.FormatCPUs(uint64(spec.CPUMillis)))
+	}
+	if spec.MemoryBytes != 0 {
+		args = append(args, "--memory", strconv.FormatUint(spec.MemoryBytes, 10))
+	}
 	for _, env := range spec.Env {
 		args = append(args, "-e", env)
 	}

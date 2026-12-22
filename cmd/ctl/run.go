@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -8,6 +9,8 @@ import (
 	"strings"
 
 	gen "github.com/eghansah/orchestrator/internal/grpc/gen"
+	"github.com/eghansah/orchestrator/internal/raft"
+	"github.com/eghansah/orchestrator/pkg/types"
 )
 
 // stringList implements flag.Value for repeatable flags (-e KEY=VAL -e KEY2=VAL2).
@@ -20,6 +23,8 @@ func runContainerCmd(server string, args []string) {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	name := fs.String("name", "", "container name (required)")
 	replicas := fs.Int("replicas", 1, "number of instances to run across nodes")
+	cpus := fs.String("cpus", "", "CPU limit per instance, such as `0.5`; also reserved on the node")
+	memory := fs.String("memory", "", "memory limit per instance, such as `256m` or 2g; also reserved on the node")
 	restart := fs.String("restart", "always", "what to do when the container exits: `always|on-failure|never`")
 	relocatable := fs.Bool("relocatable", false, "allow moving to another node when its node is lost, even with volumes")
 	wait, timeout := waitFlags(fs)
@@ -89,6 +94,18 @@ func runContainerCmd(server string, args []string) {
 	c, cancel := submitCtx(*wait, *timeout)
 	defer cancel()
 
+	cpuMillis, err := types.ParseCPUs(*cpus)
+	if err != nil {
+		fail(exitUsage, "%v", err)
+	}
+	memoryBytes, err := types.ParseMemory(*memory)
+	if err != nil {
+		fail(exitUsage, "%v", err)
+	}
+	if err := requireResourceSupport(c, client, cpuMillis, memoryBytes); err != nil {
+		die("%v", err)
+	}
+
 	resp, err := client.SubmitContainer(c, &gen.SubmitContainerRequest{
 		Spec: &gen.ContainerSpec{
 			Name:          *name,
@@ -103,6 +120,8 @@ func runContainerCmd(server string, args []string) {
 			Replicas:      int32(*replicas),
 			RestartPolicy: *restart,
 			Relocatable:   *relocatable,
+			CpuMillis:     cpuMillis,
+			MemoryBytes:   memoryBytes,
 			Secrets:       serviceSecrets(workloadSecrets, globalSecrets),
 			SecretOwners:  secretOwners(*secretOwner),
 		},
@@ -180,6 +199,24 @@ func runStackCmd(server string, args []string) {
 		die("submit stack: %v", err)
 	}
 	finishSubmit(c, client, resp, *wait)
+}
+
+// requireResourceSupport refuses to send limits to a cluster with an older
+// node: an older leader would drop the fields and run without them.
+func requireResourceSupport(ctx context.Context, client gen.ControlServiceClient, cpuMillis uint32, memoryBytes uint64) error {
+	if cpuMillis == 0 && memoryBytes == 0 {
+		return nil
+	}
+	resp, err := client.ListNodes(ctx, &gen.ListNodesRequest{})
+	if err != nil {
+		return err
+	}
+	for _, n := range resp.Nodes {
+		if n.ProtocolVersion < raft.ResourcesProtocol {
+			return fmt.Errorf("CPU and memory limits need every node upgraded first; node %s is older", n.NodeId)
+		}
+	}
+	return nil
 }
 
 // ── Parsers ───────────────────────────────────────────────────────────────────

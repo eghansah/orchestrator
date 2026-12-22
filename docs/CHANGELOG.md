@@ -4,6 +4,19 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## Unreleased
+
+- Added: CPU and memory limits. `ctl run --cpus` and `--memory`, the Submit
+  Container form, MCP `run_container`, and `deploy.resources.limits`, `cpus` or
+  `mem_limit` in app files.
+- Changed: placement reserves what a workload is limited to and no longer
+  overfills a node. This includes stacks that already set limits in their
+  compose file: one that fits no node is now refused.
+- Added: `ctl nodes` and the node pages show memory and what is reserved.
+- Upgrading: upgrade every node before using limits (cluster protocol 10).
+
+---
+
 ## v0.5.0 — Secrets for apps, an Apps page, and PROXY protocol on by default (2026-12-21)
 
 **Read before upgrading: ingress can stop working.** `ingressd` now requires a

@@ -222,6 +222,9 @@ func (s *Server) scheduleAndPlace(ctx context.Context, wl types.Workload) (*gen.
 	if err := checkSubmittedPorts(wl); err != nil {
 		return nil, err
 	}
+	if err := checkResources(wl); err != nil {
+		return nil, err
+	}
 	if err := s.checkSubmittedSecrets(wl); err != nil {
 		return nil, err
 	}
@@ -242,7 +245,7 @@ func (s *Server) scheduleAndPlace(ctx context.Context, wl types.Workload) (*gen.
 		}
 		return &gen.SubmitResponse{WorkloadId: wl.ID, Accepted: true}, nil
 	}
-	nodeID, nodeAddr, nodeCert, err := s.pickNode()
+	nodeID, nodeAddr, nodeCert, err := s.pickNodeFor(wl.Reserves(), nil)
 	if err != nil {
 		s.submitMu.Unlock()
 		return &gen.SubmitResponse{Accepted: false, Reason: err.Error()}, nil
@@ -663,9 +666,10 @@ func (s *Server) ListWorkloads(_ context.Context, req *gen.ListWorkloadsRequest)
 
 func (s *Server) ListNodes(_ context.Context, _ *gen.ListNodesRequest) (*gen.ListNodesResponse, error) {
 	state := s.peer.State()
+	used := reserved(state)
 	var out []*gen.Node
 	for _, n := range state.Nodes {
-		out = append(out, types.NodeToProto(n))
+		out = append(out, nodeWithReserved(n, used))
 	}
 	return &gen.ListNodesResponse{Nodes: out}, nil
 }
@@ -691,9 +695,10 @@ func (s *Server) DrainNode(_ context.Context, req *gen.DrainNodeRequest) (*gen.D
 
 func (s *Server) GetClusterState(_ context.Context, _ *gen.GetClusterStateRequest) (*gen.GetClusterStateResponse, error) {
 	state := s.peer.State()
+	used := reserved(state)
 	var nodes []*gen.Node
 	for _, n := range state.Nodes {
-		nodes = append(nodes, types.NodeToProto(n))
+		nodes = append(nodes, nodeWithReserved(n, used))
 	}
 	var workloads []*gen.Workload
 	for _, wl := range state.Workloads {
@@ -706,38 +711,29 @@ func (s *Server) GetClusterState(_ context.Context, _ *gen.GetClusterStateReques
 	}, nil
 }
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-// pickNode selects the first healthy node from cluster state.
-func (s *Server) pickNode() (nodeID, addr string, certDER []byte, err error) {
-	return s.pickNodeExcluding(nil)
+func nodeWithReserved(n types.Node, used map[string]types.Resources) *gen.Node {
+	out := types.NodeToProto(n)
+	if out.Resources != nil {
+		out.Resources.CpuMillisReserved = used[n.ID].CPUMillis
+		out.Resources.MemoryBytesReserved = used[n.ID].MemoryBytes
+	}
+	return out
 }
 
-// pickNodeExcluding selects the healthy node not in the excluded set that has
-// the fewest workloads assigned, breaking ties by node ID so placement is
-// deterministic. Used by replica reconciliation to avoid placing two replicas
-// on the same node.
-func (s *Server) pickNodeExcluding(excluded map[string]bool) (nodeID, addr string, certDER []byte, err error) {
-	state := s.peer.State()
-	load := make(map[string]int)
-	for _, wl := range state.Workloads {
-		if wl.NodeID != "" {
-			load[wl.NodeID]++
-		}
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+// pickNode picks a healthy node for work that reserves nothing.
+func (s *Server) pickNode() (nodeID, addr string, certDER []byte, err error) {
+	return s.pickNodeFor(types.Resources{}, nil)
+}
+
+// pickNodeFor picks a node outside excluded with room for need; see selectNode.
+func (s *Server) pickNodeFor(need types.Resources, excluded map[string]bool) (nodeID, addr string, certDER []byte, err error) {
+	n, err := selectNode(s.peer.State(), need, excluded)
+	if err != nil {
+		return "", "", nil, err
 	}
-	var best *types.Node
-	for _, n := range state.Nodes {
-		if n.Status != types.NodeHealthy || excluded[n.ID] {
-			continue
-		}
-		if best == nil || load[n.ID] < load[best.ID] || (load[n.ID] == load[best.ID] && n.ID < best.ID) {
-			best = &n
-		}
-	}
-	if best == nil {
-		return "", "", nil, fmt.Errorf("no healthy nodes available")
-	}
-	return best.ID, best.Address, best.TLSCert, nil
+	return n.ID, n.Address, n.TLSCert, nil
 }
 
 func (s *Server) dialNode(addr string, serverCertDER []byte) (*grpc.ClientConn, error) {

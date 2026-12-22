@@ -145,6 +145,7 @@ export default function NodeDetail({ nodeId, state, loading, onNavigate, refetch
               <div>
                 <Box variant="awsui-key-label">CPU Cores</Box>
                 <Box>{node.cpu_cores > 0 ? node.cpu_cores : "—"}</Box>
+                <Box variant="small">{node.cpu_millis_reserved / 1000} reserved by limits</Box>
               </div>
               <div>
                 <Box variant="awsui-key-label">Memory</Box>
@@ -156,6 +157,9 @@ export default function NodeDetail({ nodeId, state, loading, onNavigate, refetch
                 ) : (
                   <Box>{formatBytes(node.memory_bytes)}</Box>
                 )}
+                <Box variant="small">
+                  {node.memory_bytes_reserved > 0 ? formatBytes(node.memory_bytes_reserved) : "Nothing"} reserved by limits
+                </Box>
               </div>
               <div>
                 <Box variant="awsui-key-label">Disk</Box>

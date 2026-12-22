@@ -23,6 +23,7 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -698,6 +699,12 @@ func (ns *nodeServer) Heartbeat(ctx context.Context, req *gen.HeartbeatRequest) 
 				slog.Warn("heartbeat from known node with mismatched address — ignoring",
 					"node", req.NodeId, "registered", existing.Address, "received", req.Address)
 			}
+			if r := req.Resources; r != nil && ns.peer.IsLeader() {
+				res := types.NodeResources{CPUCores: r.CpuCores, MemoryBytes: r.MemoryBytes, DiskBytes: r.DiskBytes}
+				if _, err := ns.peer.UpdateNodeResources(req.NodeId, res); err != nil {
+					slog.Warn("node resources update failed", "node", req.NodeId, "err", err) // the next heartbeat retries
+				}
+			}
 			// Mesh identity is node-owned: refresh it from the authenticated
 			// caller's facts. Addresses and leader-assigned fields stay put.
 			if err := refreshMeshFacts(ns.peer, req.NodeId, req.MeshPubKey, req.MeshEndpoint); err != nil {
@@ -929,6 +936,21 @@ func refreshMeshFacts(peer *internraft.Peer, nodeID, pubKey, endpoint string) er
 	return nil
 }
 
+// nodeResources is this machine's size, as placement counts it. Memory is 0
+// where /proc/meminfo cannot be read, and nothing with a memory limit is then
+// placed here.
+func nodeResources() types.NodeResources {
+	res := types.NodeResources{CPUCores: uint32(runtime.NumCPU())}
+	data, _ := os.ReadFile("/proc/meminfo")
+	for line := range strings.Lines(string(data)) {
+		if fields := strings.Fields(line); len(fields) >= 2 && fields[0] == "MemTotal:" {
+			kib, _ := strconv.ParseUint(fields[1], 10, 64)
+			res.MemoryBytes = kib << 10
+		}
+	}
+	return res
+}
+
 // selfRegisterLoop runs while this node is leader: it writes its own Node
 // record into the Raft state once so the cluster knows its gRPC address and
 // cert, then keeps its mesh identity current (followers do the same through
@@ -947,6 +969,9 @@ func selfRegisterLoop(ctx context.Context, peer *internraft.Peer, nodeID, grpcAd
 			if _, ok := peer.State().Nodes[nodeID]; ok {
 				if _, err := peer.UpdateNodeProtocol(nodeID, types.ProtocolVersion); err != nil {
 					slog.Warn("own protocol version update failed", "err", err)
+				}
+				if _, err := peer.UpdateNodeResources(nodeID, nodeResources()); err != nil {
+					slog.Warn("own resources update failed", "err", err)
 				}
 				if err := refreshMeshFacts(peer, nodeID, meshPubKey, meshEndpoint); err != nil {
 					slog.Error("own mesh facts are invalid; not publishing them", "err", err)
@@ -980,10 +1005,8 @@ func selfRegisterLoop(ctx context.Context, peer *internraft.Peer, nodeID, grpcAd
 				DataIP:       dataIP,
 				MeshPubKey:   meshPubKey,
 				MeshEndpoint: meshEndpoint,
-				Resources: types.NodeResources{
-					CPUCores: uint32(runtime.NumCPU()),
-				},
-				LastSeenAt: time.Now(),
+				Resources:    nodeResources(),
+				LastSeenAt:   time.Now(),
 
 				ProtocolVersion: types.ProtocolVersion,
 			}
@@ -1159,6 +1182,10 @@ func doHeartbeat(
 		DataIp:       dataIP,
 		MeshPubKey:   meshPubKey,
 		MeshEndpoint: meshEndpoint,
+		Resources: &gen.NodeResources{
+			CpuCores:    nodeResources().CPUCores,
+			MemoryBytes: nodeResources().MemoryBytes,
+		},
 
 		ProtocolVersion: types.ProtocolVersion,
 	})

@@ -183,6 +183,7 @@ func (r *Reconciler) reconcileReplicas(ctx context.Context, parent types.Workloa
 
 	desired := make(map[string]bool, n)
 	running, assigned, ready, healthy := 0, 0, 0, 0
+	var noRoom error
 	for i := range n {
 		id := replicaChildID(parent, i)
 		desired[id] = true
@@ -200,14 +201,22 @@ func (r *Reconciler) reconcileReplicas(ctx context.Context, parent types.Workloa
 			}
 			continue
 		}
-		nodeID, _, _, err := r.ctrl.pickNodeExcluding(used)
-		if err != nil {
+		child := replicaChild(parent, i, group)
+		// Held from the choice to the write, so two placements cannot both
+		// take the last room on a node.
+		r.ctrl.submitMu.Lock()
+		nodeID, _, _, err := r.ctrl.pickNodeFor(child.Reserves(), used)
+		if err == nil {
+			child.NodeID = nodeID
+			child.Phase = types.PhasePending
+			_, err = r.ctrl.peer.CreateWorkload(child)
+		} else {
+			noRoom = err
+			r.ctrl.submitMu.Unlock()
 			continue // reported below; retried next cycle
 		}
-		child := replicaChild(parent, i, group)
-		child.NodeID = nodeID
-		child.Phase = types.PhasePending
-		if _, err := r.ctrl.peer.CreateWorkload(child); err != nil {
+		r.ctrl.submitMu.Unlock()
+		if err != nil {
 			slog.Warn("reconciler: apply replica child failed",
 				"workload", parent.ID, "replica", i, "err", err)
 			continue
@@ -227,7 +236,7 @@ func (r *Reconciler) reconcileReplicas(ctx context.Context, parent types.Workloa
 
 	if assigned < n {
 		slog.Warn("reconciler: not enough healthy nodes for replicas",
-			"workload", parent.ID, "desired", n, "assigned", assigned)
+			"workload", parent.ID, "desired", n, "assigned", assigned, "err", noRoom)
 	}
 	phase := types.PhasePending
 	if ready == n {
@@ -259,7 +268,21 @@ func (r *Reconciler) reconcileReplicas(ctx context.Context, parent types.Workloa
 			if replicaMatches(parent, child, i, group) || !(allUp || broken) {
 				continue
 			}
-			if desired := replicaChild(parent, i, group); hasVolumes(child) || hasVolumes(desired) {
+			// Do not take a replica down to put back one that would not fit.
+			desired := replicaChild(parent, i, group)
+			var err error
+			if hasVolumes(child) || hasVolumes(desired) {
+				err = r.ctrl.roomOnNode(child, desired)
+			} else if need := desired.Reserves(); !need.IsZero() {
+				others := siblingNodes(r.ctrl.peer.State(), child)
+				_, err = selectNode(r.ctrl.peer.State(), need, others, child.ID)
+			}
+			if err != nil {
+				noRoom = err
+				slog.Warn("reconciler: rolling replica update waits for room", "workload", child.ID, "err", err)
+				break
+			}
+			if hasVolumes(child) || hasVolumes(desired) {
 				if err := r.replaceInPlace(ctx, child, desired); err != nil {
 					slog.Warn("reconciler: rolling replica update failed", "workload", child.ID, "err", err)
 				}
@@ -268,6 +291,12 @@ func (r *Reconciler) reconcileReplicas(ctx context.Context, parent types.Workloa
 			}
 			break
 		}
+	}
+	switch {
+	case noRoom != nil:
+		r.ctrl.setPlaceError(parent.ID, noRoom.Error())
+	case assigned == n:
+		r.ctrl.setPlaceError(parent.ID, "")
 	}
 }
 
@@ -323,6 +352,17 @@ func replicaMatches(parent, child types.Workload, index int, group string) bool 
 // (the fencing policy). Otherwise it is retried on that node when the node
 // is usable, and left alone when not.
 func (r *Reconciler) tryPlace(ctx context.Context, wl types.Workload, excluded map[string]bool) {
+	// Held until the assignment is written, so two placements cannot both take
+	// the last room on a node.
+	r.ctrl.submitMu.Lock()
+	locked := true
+	unlock := func() {
+		if locked {
+			locked = false
+			r.ctrl.submitMu.Unlock()
+		}
+	}
+	defer unlock()
 	state := r.ctrl.peer.State()
 	actual := r.actual.AllStates()
 	nodeID, addr, certDER, err := r.assignedNode(wl, excluded)
@@ -344,7 +384,8 @@ func (r *Reconciler) tryPlace(ctx context.Context, wl types.Workload, excluded m
 			if wl.NodeID != "" {
 				avoid[wl.NodeID] = true
 			}
-			nodeID, addr, certDER, err = r.ctrl.pickNodeExcluding(avoid)
+			n, pickErr := selectNode(state, wl.Reserves(), avoid, wl.ID)
+			nodeID, addr, certDER, err = n.ID, n.Address, n.TLSCert, pickErr
 		} else if err != nil {
 			slog.Warn("reconciler: not moving workload off its unusable node",
 				"workload", wl.ID, "node", wl.NodeID, "err", err, "reason", reason)
@@ -352,8 +393,8 @@ func (r *Reconciler) tryPlace(ctx context.Context, wl types.Workload, excluded m
 		}
 	}
 	if err != nil {
-		r.ctrl.setPlaceError(wl.ID, "no healthy node: "+err.Error())
-		slog.Warn("reconciler: no healthy node", "workload", wl.ID, "err", err)
+		r.ctrl.setPlaceError(wl.ID, "cannot place: "+err.Error())
+		slog.Warn("reconciler: cannot place workload", "workload", wl.ID, "err", err)
 		return
 	}
 
@@ -363,6 +404,7 @@ func (r *Reconciler) tryPlace(ctx context.Context, wl types.Workload, excluded m
 	// Refused if the workload changed since this cycle read it; the next cycle
 	// acts on the newer one.
 	committed, err := r.ctrl.peer.UpdateWorkload(wl)
+	unlock()
 	if err != nil {
 		slog.Warn("reconciler: apply scheduled failed", "workload", wl.ID, "err", err)
 		return

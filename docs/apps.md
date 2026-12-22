@@ -154,7 +154,8 @@ app again. Release history is not exported.
 ## What is supported
 
 Exactly one service, with `image`, `environment`, one TCP port (`ports` or
-`expose`), `deploy.replicas`, `secrets` and `restart: always`. Anything else is
+`expose`), `deploy.replicas`, `secrets`, `restart: always`, and limits
+(`deploy.resources.limits`, or `cpus` and `mem_limit`). Anything else is
 refused by name, including `build`, `volumes`, `command` and `${VARIABLES}`.
 Keys starting `x-` are ignored, except `x-orchestrator`, which holds this
 cluster's own settings. It accepts `health` and `domain`, which both need a port.

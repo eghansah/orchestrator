@@ -71,6 +71,12 @@ type ContainerSpec struct {
 	// Both stay out of the JSON when empty so SpecHash is unchanged.
 	Secrets      []ServiceSecret   `yaml:"secrets,omitempty" json:",omitempty"`
 	SecretOwners map[string]string `yaml:"secret_owners,omitempty" json:",omitempty"`
+
+	// CPUMillis (thousandths of a CPU) and MemoryBytes limit each instance and
+	// are reserved for it on its node; 0 means no limit. Both stay out of the
+	// JSON when unset so SpecHash is unchanged.
+	CPUMillis   uint32 `yaml:"cpu_millis,omitempty" json:",omitempty"`
+	MemoryBytes uint64 `yaml:"memory_bytes,omitempty" json:",omitempty"`
 }
 
 // RestartPolicy says what the reconciler does when a container exits. It is
@@ -302,7 +308,7 @@ type NodeResources struct {
 // ProtocolVersion is what this build understands of cluster state. Raise it
 // when adding a Raft command or a persisted field that an older node would
 // silently drop, and check Peer.RequireProtocol before writing it.
-const ProtocolVersion uint32 = 9
+const ProtocolVersion uint32 = 10
 
 // RevokedNode records a node removed from the cluster.
 type RevokedNode struct {

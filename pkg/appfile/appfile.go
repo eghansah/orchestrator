@@ -116,11 +116,34 @@ func Parse(data []byte) (manifest types.AppManifest, notices []string, err error
 				return manifest, nil, errors.New("deploy must be a mapping")
 			}
 			for k, v := range deploy {
-				n, isInt := v.(int)
-				if k != "replicas" || !isInt || n < 1 {
-					return manifest, nil, fmt.Errorf("deploy.%s is not supported; only replicas, 1 or more", k)
+				switch k {
+				case "replicas":
+					n, isInt := v.(int)
+					if !isInt || n < 1 {
+						return manifest, nil, errors.New("deploy.replicas must be 1 or more")
+					}
+					manifest.Replicas = n
+				case "resources":
+					section, ok := v.(map[string]any)
+					if !ok || len(section) != 1 || section["limits"] == nil {
+						return manifest, nil, errors.New("deploy.resources accepts only limits, which are also reserved")
+					}
+					limits, ok := section["limits"].(map[string]any)
+					if !ok {
+						return manifest, nil, errors.New("deploy.resources.limits must be a mapping")
+					}
+					for name, value := range limits {
+						if err := limit(&manifest, name, value); err != nil {
+							return manifest, nil, fmt.Errorf("deploy.resources.limits: %w", err)
+						}
+					}
+				default:
+					return manifest, nil, fmt.Errorf("deploy.%s is not supported; only replicas and resources", k)
 				}
-				manifest.Replicas = n
+			}
+		case key == "cpus" || key == "mem_limit":
+			if err := limit(&manifest, map[string]string{"cpus": "cpus", "mem_limit": "memory"}[key], value); err != nil {
+				return manifest, nil, err
 			}
 		case key == "restart":
 			if value != "always" && value != "unless-stopped" {
@@ -164,6 +187,35 @@ func Parse(data []byte) (manifest types.AppManifest, notices []string, err error
 		return manifest, nil, errors.New("only one port is supported for now")
 	}
 	return manifest, notices, manifest.Validate()
+}
+
+// limit sets the CPU or memory limit called name. Compose allows it both on
+// the service and under deploy, so the two must not disagree.
+func limit(m *types.AppManifest, name string, value any) error {
+	s := fmt.Sprint(value)
+	switch name {
+	case "cpus":
+		n, err := types.ParseCPUs(s)
+		if err != nil {
+			return err
+		}
+		if m.CPUMillis != 0 && m.CPUMillis != n {
+			return errors.New("the CPU limit is given twice, with different values")
+		}
+		m.CPUMillis = n
+	case "memory":
+		n, err := types.ParseMemory(s)
+		if err != nil {
+			return err
+		}
+		if m.MemoryBytes != 0 && m.MemoryBytes != n {
+			return errors.New("the memory limit is given twice, with different values")
+		}
+		m.MemoryBytes = n
+	default:
+		return fmt.Errorf("%s is not supported; only cpus and memory", name)
+	}
+	return nil
 }
 
 // declaredSecrets reads the top-level secrets, mapping each name to the global

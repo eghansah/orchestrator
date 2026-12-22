@@ -43,12 +43,17 @@ const ACMEProtocol uint32 = 6
 // app declares.
 const AppSecretsProtocol uint32 = 9
 
+// ResourcesProtocol is the first protocol version that stores and enforces CPU
+// and memory limits.
+const ResourcesProtocol uint32 = 10
+
 // requiredProtocol also covers newer data carried by an older command, where
 // an older node dropping it would matter: declared workload secrets and
 // OpenBao-managed certificates.
 func requiredProtocol(t cmdType, payload any) uint32 {
 	required := commandProtocol[t]
 	var secrets bool
+	limits := func(c *types.ContainerSpec) bool { return c != nil && (c.CPUMillis != 0 || c.MemoryBytes != 0) }
 	if w, ok := payload.(workloadWrite); ok {
 		payload = w.Workload
 	}
@@ -57,9 +62,18 @@ func requiredProtocol(t cmdType, payload any) uint32 {
 		if len(p.Release.Manifest.Secrets) > 0 {
 			required = max(required, AppSecretsProtocol)
 		}
+		if p.Release.Manifest.CPUMillis != 0 || p.Release.Manifest.MemoryBytes != 0 {
+			required = max(required, ResourcesProtocol)
+		}
 	case types.Workload:
+		if limits(p.Container) {
+			required = max(required, ResourcesProtocol)
+		}
 		secrets = (p.Container != nil && len(p.Container.Secrets) > 0) || (p.Stack != nil && len(p.Stack.Secrets) > 0)
 	case types.WorkloadTemplate:
+		if limits(p.Container) {
+			required = max(required, ResourcesProtocol)
+		}
 		secrets = (p.Container != nil && len(p.Container.Secrets) > 0) || (p.Stack != nil && len(p.Stack.Secrets) > 0)
 	case types.Domain:
 		secrets = p.PKIMount != ""

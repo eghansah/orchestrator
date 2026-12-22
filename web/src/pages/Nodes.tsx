@@ -101,6 +101,12 @@ export default function Nodes({ state, loading, refetch, onNavigate }: Props) {
             cell: (n) => (n.cpu_cores > 0 ? n.cpu_cores : "—"),
           },
           {
+            id: "reserved",
+            header: "Reserved by limits",
+            cell: (n) =>
+              `${n.cpu_millis_reserved / 1000} CPU, ${(n.memory_bytes_reserved / 2 ** 30).toFixed(1)} GiB of ${(n.memory_bytes / 2 ** 30).toFixed(1)}`,
+          },
+          {
             id: "actions",
             header: "",
             cell: (n) => (

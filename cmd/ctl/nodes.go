@@ -8,6 +8,7 @@ import (
 	"text/tabwriter"
 
 	gen "github.com/eghansah/orchestrator/internal/grpc/gen"
+	"github.com/eghansah/orchestrator/pkg/types"
 )
 
 func nodesCmd(server string, args []string) {
@@ -33,19 +34,23 @@ func nodesCmd(server string, args []string) {
 	}
 
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(tw, "ID\tADDRESS\tSTATUS\tCPUS\tPROTOCOL")
+	fmt.Fprintln(tw, "ID\tADDRESS\tSTATUS\tCPUS\tMEMORY\tRESERVED\tPROTOCOL")
 	sortByName(resp.Nodes, func(n *gen.Node) string { return n.NodeId })
 	for _, n := range resp.Nodes {
-		cpus := "—"
-		if n.Resources != nil && n.Resources.CpuCores > 0 {
-			cpus = fmt.Sprintf("%d", n.Resources.CpuCores)
+		cpus, memory, held := "—", "—", "—"
+		if r := n.Resources; r != nil && r.CpuCores > 0 {
+			cpus = fmt.Sprintf("%d", r.CpuCores)
+			if r.MemoryBytes > 0 {
+				memory = types.FormatMemory(r.MemoryBytes)
+			}
+			held = fmt.Sprintf("%s CPU, %s", types.FormatCPUs(r.CpuMillisReserved), types.FormatMemory(r.MemoryBytesReserved))
 		}
 		protocol := "—" // older than version reporting, or not yet reported
 		if n.ProtocolVersion > 0 {
 			protocol = fmt.Sprintf("%d", n.ProtocolVersion)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n",
-			n.NodeId, n.Address, fmtNodeStatus(n.Status), cpus, protocol,
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+			n.NodeId, n.Address, fmtNodeStatus(n.Status), cpus, memory, held, protocol,
 		)
 	}
 	_ = tw.Flush()

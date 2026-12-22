@@ -75,6 +75,15 @@ says only what it saw from the node, never that it inspected a firewall. It exit
 7 when any check fails, so `ctl doctor && ctl deploy ...` works in a script. Run
 it again after fixing something to confirm.
 
+## Limits and placement
+
+Set `cpus` and `memory` on `run_container` (or `ctl run --cpus 0.5 --memory 256m`);
+stacks and apps use `deploy.resources.limits` in the compose file. The amount is
+reserved on one node. "no node has room for ..." (exit 5) means ask for less,
+remove something or add a node; the message gives what each node has free.
+`ctl nodes --json` has `memory_bytes`, `cpu_millis_reserved` and
+`memory_bytes_reserved` per node, and `inspect_workload` shows a workload's limits.
+
 ## Changing a stack
 
 `ctl stack --update --name NAME -f FILE` replaces the compose file of an existing

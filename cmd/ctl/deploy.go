@@ -29,6 +29,7 @@ func deployRequest(data []byte) (*gen.DeployRequest, []string, error) {
 	}
 	manifest := &gen.AppManifest{
 		Name: m.Name, Image: m.Image, Port: m.Port, Replicas: uint32(m.Replicas), Env: m.Env, Health: m.Health, Domain: m.Domain,
+		CpuMillis: m.CPUMillis, MemoryBytes: m.MemoryBytes,
 	}
 	for _, sec := range m.Secrets {
 		out := &gen.AppSecret{Name: sec.Name, Target: sec.Target}

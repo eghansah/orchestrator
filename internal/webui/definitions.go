@@ -36,6 +36,12 @@ func keepUnsentSettings(t *types.WorkloadTemplate, old types.WorkloadTemplate, s
 		if unsent("relocatable") {
 			c.Relocatable = o.Relocatable
 		}
+		if unsent("cpus") {
+			c.CPUMillis = o.CPUMillis
+		}
+		if unsent("memory") {
+			c.MemoryBytes = o.MemoryBytes
+		}
 	}
 	if s, o := t.Stack, old.Stack; s != nil && o != nil && unsent("relocatable") {
 		s.Relocatable = o.Relocatable

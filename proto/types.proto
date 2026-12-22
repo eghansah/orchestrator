@@ -23,6 +23,8 @@ message ContainerSpec {
   bool   relocatable    = 14; // may move to another node despite declaring volumes
   repeated ServiceSecret secrets = 15; // per-service secret files
   map<string, string> secret_owners = 16; // service ("" for a container) → "uid[:gid]"
+  uint32 cpu_millis  = 17; // CPU limit and reservation per instance, thousandths of a CPU; 0 = none
+  uint64 memory_bytes = 18; // memory limit and reservation per instance; 0 = none
 }
 
 message ComposeStackSpec {
@@ -292,6 +294,8 @@ message NodeResources {
   uint32 cpu_cores      = 1;
   uint64 memory_bytes   = 2;
   uint64 disk_bytes     = 3;
+  uint64 cpu_millis_reserved   = 4; // by the workloads placed here; filled in when listing
+  uint64 memory_bytes_reserved = 5;
 }
 
 enum NodeStatus {
