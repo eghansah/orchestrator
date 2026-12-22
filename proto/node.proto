@@ -52,6 +52,9 @@ service NodeService {
   // for one workload. The node picks the containers itself, by the workload ID
   // label, so a caller cannot read an arbitrary container.
   rpc GetContainerLogs(GetContainerLogsRequest) returns (GetContainerLogsResponse);
+
+  // RestartWorkload restarts a container workload in place.
+  rpc RestartWorkload(RestartWorkloadRequest) returns (RestartWorkloadResponse);
 }
 
 message GetContainerLogsRequest {
@@ -187,3 +190,12 @@ message ForwardTCPChunk {
   bytes data = 1;
 }
 
+
+message RestartWorkloadRequest {
+  string workload_id = 1;
+}
+
+message RestartWorkloadResponse {
+  bool   accepted = 1;
+  string reason   = 2;
+}

@@ -56,15 +56,11 @@ not there yet. The workarounds use `ctl stack`, which has no releases or rollbac
   you learn afterwards. Want: a line in the app file that registers the service,
   with a name and port known in advance.
 
-## 🟡 App releases: ordering and health
+## 🟡 App releases: ordering
 
 - **Pre-deploy step and ordering.** There is no migration job before a release
   and no ordering between apps, so sequence deploys yourself, or run migrations
   when the app starts.
-- **Restart on unhealthy.** A health check decides only whether a release goes
-  live ([`apps.md`](apps.md)). A container that turns unhealthy later is not
-  restarted, and `restart: always` covers only a process that exits. Want:
-  restart or replace an instance that keeps failing its check.
 
 ## 🟢 Control-plane and worker roles in one binary
 

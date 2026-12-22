@@ -42,8 +42,8 @@ one exact image.
 - **Without it:** every instance has stayed running for 30 seconds. That catches
   an app that exits at once, not one that runs but answers nothing.
 
-The health check decides only whether a release goes live. It does not restart or
-replace a container that turns unhealthy later.
+The health check decides whether a release goes live. Afterwards, an instance
+that keeps failing it is restarted (see Unhealthy instances).
 
 ## When a release fails
 
@@ -150,6 +150,14 @@ an app.
 
 An exported bundle holds each app's live release, and importing it deploys the
 app again. Release history is not exported.
+
+## Unhealthy instances
+
+After a release is live, an instance whose health check fails three times in a
+row is restarted in place. It has two minutes after each start before this
+happens again, and repeated restarts are spaced further apart, up to 30 minutes.
+`ctl inspect` shows why it was restarted. While a deploy is in progress, the
+release's own health rules apply instead.
 
 ## What is supported
 

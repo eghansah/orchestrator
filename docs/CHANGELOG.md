@@ -6,6 +6,8 @@ All notable changes to the Orchestrator are documented here.
 
 ## Unreleased
 
+- Added: a container that keeps failing its health check is now restarted, with
+  growing delays. Upgrade every node: an older one cannot restart on request.
 - Changed: **`ctl drain` now moves a node's workloads** to other nodes, one at a
   time, instead of only stopping new placements. This applies on upgrade to
   nodes already draining; `ctl undrain` them first if their workloads must stay.

@@ -20,8 +20,9 @@ const reconcileInterval = 30 * time.Second
 // Reconciler watches desired state in Raft and converges actual container state
 // toward it. It only acts when running on the leader node.
 type Reconciler struct {
-	ctrl   *Server
-	actual ActualStateSource
+	restarts map[string]restarts // health restarts, by workload ID
+	ctrl     *Server
+	actual   ActualStateSource
 
 	// nodeDeadAfter, when positive, lets a node silent for longer than this
 	// count as lost, so its workloads may move (see mayRelocate). Zero, the
@@ -39,7 +40,7 @@ type ActualStateSource interface {
 }
 
 func NewReconciler(ctrl *Server, actual ActualStateSource) *Reconciler {
-	return &Reconciler{ctrl: ctrl, actual: actual}
+	return &Reconciler{ctrl: ctrl, actual: actual, restarts: map[string]restarts{}}
 }
 
 // WithNodeDeadAfter sets the --node-dead-after threshold (0 disables it).
@@ -78,6 +79,11 @@ func (r *Reconciler) reconcile(ctx context.Context) {
 	state := r.ctrl.peer.State()
 	actual := r.actual.AllStates()
 	r.ctrl.pruneNotes(func(id string) bool { _, ok := state.Workloads[id]; return ok })
+	for id := range r.restarts {
+		if _, ok := state.Workloads[id]; !ok {
+			delete(r.restarts, id)
+		}
+	}
 
 	// One workload leaves a drained node per cycle.
 	moved := false
@@ -708,7 +714,7 @@ func (r *Reconciler) checkRunning(ctx context.Context, wl types.Workload, state 
 			r.ctrl.noteRetry(wl.ID, "the container was created but never started")
 			r.tryPlace(ctx, wl, siblingNodes(state, wl))
 		case c.State == types.StateRunning:
-			r.ctrl.clearRetry(wl.ID)
+			r.checkHealth(ctx, wl, c)
 		}
 	case types.KindStack:
 		var st *types.ActualStack

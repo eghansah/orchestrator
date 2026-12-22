@@ -24,6 +24,7 @@ type fakeNode struct {
 	id         string
 	mu         sync.Mutex
 	placed     []string
+	restarted  []string
 	logins     [][]*gen.RegistryLogin // registry logins sent with each placement
 	removed    []string
 	removeKeep []bool // KeepVolumes of every removal attempt, failed ones included
@@ -47,6 +48,13 @@ func (n *fakeNode) GetCronFiring(_ context.Context, req *gen.GetCronFiringReques
 		return res, nil
 	}
 	return &gen.GetCronFiringResponse{State: gen.CronFiringRunState_CRON_RUN_UNKNOWN}, nil
+}
+
+func (n *fakeNode) RestartWorkload(_ context.Context, req *gen.RestartWorkloadRequest) (*gen.RestartWorkloadResponse, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.restarted = append(n.restarted, req.WorkloadId)
+	return &gen.RestartWorkloadResponse{Accepted: true}, nil
 }
 
 // ExecuteCronFiring returns the journaled result when one is set, and

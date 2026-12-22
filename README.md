@@ -7,6 +7,7 @@ A usermode-only distributed container runtime for Linux. Every node runs the sam
 - Schedule containers and Compose stacks across a cluster
 - CPU and memory limits, with placement that only uses nodes that have room
 - Raft consensus — cluster survives leader failover automatically
+- Restarts exited containers, and ones that keep failing their health check
 - HAProxy-backed ingress with host/path routing, TLS termination, and HTTPS
 - Internal service discovery: `api.svc.local` DNS + TCP proxy (`proxyd`)
 - mTLS between all nodes, bearer-token auth for operators
