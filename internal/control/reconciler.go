@@ -169,11 +169,11 @@ func replicaChildren(state internraft.ClusterState, parent types.Workload) map[s
 	return children
 }
 
-// siblingNodes returns the nodes occupied by the other members of wl's
-// replica group (nil for a non-replica). Replicas are spread one per node, so
-// these nodes are excluded when (re)placing wl.
+// siblingNodes returns the nodes wl must not be placed on because another
+// member of its replica group is there. It is nil for a non-replica, and for
+// one whose instances can share a node; selectNode still spreads those out.
 func siblingNodes(state internraft.ClusterState, wl types.Workload) map[string]bool {
-	if wl.GroupName == "" {
+	if wl.GroupName == "" || canShare(wl) {
 		return nil
 	}
 	used := make(map[string]bool)
@@ -186,7 +186,7 @@ func siblingNodes(state internraft.ClusterState, wl types.Workload) map[string]b
 }
 
 // reconcileReplicas converges parent's replica children toward the desired
-// count: it creates missing children on nodes no sibling occupies, removes
+// count: it creates missing children, spread across nodes, removes
 // children beyond the count, and sets the parent's aggregate phase — Running
 // only when every desired child is Running, otherwise Pending. It runs every
 // cycle, so capacity added later is used without resubmitting the parent, and
@@ -195,13 +195,6 @@ func (r *Reconciler) reconcileReplicas(ctx context.Context, parent types.Workloa
 	n := replicas(parent)
 	group := replicaGroupName(parent)
 	children := replicaChildren(state, parent)
-
-	used := make(map[string]bool)
-	for _, c := range children {
-		if c.NodeID != "" {
-			used[c.NodeID] = true
-		}
-	}
 
 	desired := make(map[string]bool, n)
 	running, assigned, ready, healthy := 0, 0, 0, 0
@@ -227,7 +220,7 @@ func (r *Reconciler) reconcileReplicas(ctx context.Context, parent types.Workloa
 		// Held from the choice to the write, so two placements cannot both
 		// take the last room on a node.
 		r.ctrl.submitMu.Lock()
-		nodeID, _, _, err := r.ctrl.pickNodeFor(child.Reserves(), used)
+		nodeID, _, _, err := r.ctrl.pickNodeFor(child, siblingNodes(r.ctrl.peer.State(), child))
 		if err == nil {
 			child.NodeID = nodeID
 			child.Phase = types.PhasePending
@@ -243,7 +236,6 @@ func (r *Reconciler) reconcileReplicas(ctx context.Context, parent types.Workloa
 				"workload", parent.ID, "replica", i, "err", err)
 			continue
 		}
-		used[nodeID] = true
 		assigned++
 	}
 
@@ -295,9 +287,9 @@ func (r *Reconciler) reconcileReplicas(ctx context.Context, parent types.Workloa
 			var err error
 			if hasVolumes(child) || hasVolumes(desired) {
 				err = r.ctrl.roomOnNode(child, desired)
-			} else if need := desired.Reserves(); !need.IsZero() {
+			} else if !desired.Reserves().IsZero() {
 				others := siblingNodes(r.ctrl.peer.State(), child)
-				_, err = selectNode(r.ctrl.peer.State(), need, others, child.ID)
+				_, err = selectNode(r.ctrl.peer.State(), desired, others, child.ID)
 			}
 			if err != nil {
 				noRoom = err
@@ -406,7 +398,7 @@ func (r *Reconciler) tryPlace(ctx context.Context, wl types.Workload, excluded m
 			if wl.NodeID != "" {
 				avoid[wl.NodeID] = true
 			}
-			n, pickErr := selectNode(state, wl.Reserves(), avoid, wl.ID)
+			n, pickErr := selectNode(state, wl, avoid, wl.ID)
 			nodeID, addr, certDER, err = n.ID, n.Address, n.TLSCert, pickErr
 		} else if err != nil {
 			slog.Warn("reconciler: not moving workload off its unusable node",

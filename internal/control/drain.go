@@ -57,7 +57,7 @@ func (r *Reconciler) drain(ctx context.Context, wl types.Workload, state internr
 		}
 	}
 	// Nothing is stopped until there is somewhere to start it.
-	if _, err := selectNode(state, wl.Reserves(), avoid, wl.ID); err != nil {
+	if _, err := selectNode(state, wl, avoid, wl.ID); err != nil {
 		return stay(err.Error())
 	}
 

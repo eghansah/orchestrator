@@ -6,6 +6,11 @@ All notable changes to the Orchestrator are documented here.
 
 ## Unreleased
 
+- Changed: several replicas can now run on one node, after spreading across the
+  nodes there are. Replicas with volumes, and stacks with `container_name` or
+  host networking, still need a node each. On upgrade, replicas that were waiting
+  for a node are started. Upgrade `proxyd` too, or only one replica per node
+  receives service traffic.
 - Added: a container that keeps failing its health check is now restarted, with
   growing delays. Upgrade every node: an older one cannot restart on request.
 - Changed: **`ctl drain` now moves a node's workloads** to other nodes, one at a
