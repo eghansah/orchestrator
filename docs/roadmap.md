@@ -71,7 +71,8 @@ with Kubernetes where behavior matches (Control Plane, Worker, Ready, Cordon,
 Uncordon and actual Drain).
 
 - **Handoff:** [`control-plane-worker-handoff.md`](control-plane-worker-handoff.md)
-- **Status:** design/implementation plan; not implemented.
+- **Status:** stage 1 (internal refactor) started; no worker role yet. Progress:
+  [`worker-roles-plan.md`](worker-roles-plan.md).
 - **Needs:** agent/Raft decoupling, versioned worker protocol, scoped role
   authorization, safe membership migration and multi-node acceptance. Preserve
   combined-mode compatibility and existing mesh/Services behavior.

@@ -988,7 +988,7 @@ The node leaves the Raft cluster and its certificate is revoked, including on op
 
 The full cluster state is in the Raft log. Back up `<data-dir>/raft/` on every node. The most important files are `raft.db` (BoltDB) and the `snapshots/` directory.
 
-To restore a node from backup: stop the process, replace `<data-dir>/raft/` with the backup, restart. If restoring the entire cluster from a snapshot, restore on all nodes simultaneously to avoid log divergence.
+To restore a node from backup: stop the process, replace `<data-dir>/raft/` with the backup, delete `<data-dir>/agent/assignments.json`, restart. The file records the newest workload revisions the node has acted on; left in place, the node refuses requests made from the older state. If restoring the entire cluster from a snapshot, restore on all nodes simultaneously to avoid log divergence.
 
 ---
 

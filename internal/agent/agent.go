@@ -62,7 +62,11 @@ type Agent struct {
 	// revisions is the newest revision acted on per workload, including
 	// removed ones, so that a late call cannot bring one back. Guarded by mu.
 	revisions map[string]uint64
-	health    map[string]*healthRecord // by container ID; guarded by mu
+	// assignmentsPath saves workloads and revisions (see assignments.go);
+	// empty disables it.
+	assignmentsPath string
+	saveMu          sync.Mutex
+	health          map[string]*healthRecord // by container ID; guarded by mu
 
 	meshStatus func() *meshd.Status // nil when the mesh is disabled
 
@@ -107,11 +111,14 @@ func New(nc *nerdctl.Client, cfg Config) *Agent {
 		pollInterval: interval,
 		observe:      cfg.Observe,
 		workloads:    make(map[string]types.Workload),
+		revisions:    make(map[string]uint64),
 		stateUpdates: cfg.StateUpdates,
 	}
 	if nc != nil {
 		a.cronDir = filepath.Join(nc.DataDir(), "cron")
 		a.runCron = nc.RunCronJob
+		a.assignmentsPath = filepath.Join(nc.DataDir(), "agent", "assignments.json")
+		a.loadAssignments()
 	}
 	return a
 }
@@ -416,6 +423,7 @@ func (a *Agent) PlaceWorkload(ctx context.Context, req *gen.PlaceWorkloadRequest
 	a.mu.Lock()
 	a.workloads[wl.ID] = wl
 	a.mu.Unlock()
+	a.saveAssignments()
 
 	return &gen.PlaceWorkloadResponse{Accepted: true}, nil
 }
@@ -462,6 +470,7 @@ func (a *Agent) RemoveWorkload(ctx context.Context, req *gen.RemoveWorkloadReque
 	a.mu.Lock()
 	delete(a.workloads, req.WorkloadId)
 	a.mu.Unlock()
+	a.saveAssignments()
 	return &gen.RemoveWorkloadResponse{Accepted: true}, nil
 }
 
@@ -479,14 +488,19 @@ func (a *Agent) admitRevision(id string, revision uint64) string {
 		stored = wl.Revision
 	}
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	if newest := max(stored, a.revisions[id]); revision < newest {
+		a.mu.Unlock()
 		return fmt.Sprintf("stale request: revision %d, this node has seen %d", revision, newest)
 	}
 	if a.revisions == nil {
 		a.revisions = make(map[string]uint64)
 	}
+	changed := a.revisions[id] != revision
 	a.revisions[id] = revision
+	a.mu.Unlock()
+	if changed {
+		a.saveAssignments()
+	}
 	return ""
 }
 
