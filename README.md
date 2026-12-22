@@ -5,6 +5,7 @@ A usermode-only distributed container runtime for Linux. Every node runs the sam
 **Features**
 
 - Schedule containers and Compose stacks across a cluster
+- CPU and memory limits, with placement that only uses nodes that have room
 - Raft consensus — cluster survives leader failover automatically
 - HAProxy-backed ingress with host/path routing, TLS termination, and HTTPS
 - Internal service discovery: `api.svc.local` DNS + TCP proxy (`proxyd`)
@@ -93,6 +94,7 @@ With the installer, see the multi-node walkthrough in **[docs/install.md](docs/i
 ```bash
 # Workloads
 ctl run   --name nginx nginx:alpine -p 80
+ctl run   --name api myimage --cpus 0.5 --memory 256m
 ctl stack --name myapp -f docker-compose.yml
 ctl stack --update --name myapp -f docker-compose.yml   # change it in place
 ctl ps
