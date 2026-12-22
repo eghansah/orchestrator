@@ -143,6 +143,8 @@ doneFlags:
 		mcpCmd(server, rest)
 	case "drain":
 		drainCmd(server, rest)
+	case "undrain":
+		undrainCmd(server, rest)
 	case "status":
 		statusCmd(server, rest)
 	case "ingress":
@@ -232,7 +234,8 @@ Commands:
   ps      List workloads
   nodes   List cluster nodes
   rm      Remove workloads by ID
-  drain   Mark a node as draining
+  drain   Move workloads off a node and place nothing new on it
+  undrain Let a drained node take workloads again
   status  Show full cluster state
   wait    Wait for a workload to be running
   doctor  Check that a deployment's prerequisites are in place (registry, OpenBao, DNS, ingress, TLS)

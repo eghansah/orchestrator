@@ -27,6 +27,7 @@ service ControlService {
 
   // DrainNode marks a node as draining and reschedules its workloads.
   rpc DrainNode(DrainNodeRequest) returns (DrainNodeResponse);
+  rpc UndrainNode(UndrainNodeRequest) returns (UndrainNodeResponse);
 
   // RemoveNode takes nodes out of the cluster for good and revokes their
   // certificates.
@@ -222,6 +223,7 @@ message WorkloadInspection {
   string release_error = 20;
   uint32 cpu_millis = 21; // per instance; 0 = no limit
   uint64 memory_bytes = 22; // per instance; 0 = no limit
+  string drain_blocked = 23; // why it has not left its drained node
 }
 
 // ServiceStatus is one container as the node last reported it.
@@ -296,6 +298,15 @@ message DrainNodeRequest {
 }
 
 message DrainNodeResponse {
+  bool   accepted = 1;
+  string reason   = 2;
+}
+
+message UndrainNodeRequest {
+  string node_id = 1;
+}
+
+message UndrainNodeResponse {
   bool   accepted = 1;
   string reason   = 2;
 }

@@ -215,6 +215,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/workloads/{id}/remove", a(s.handleRemove))
 	mux.Handle("POST /api/workloads/{id}/save-definition", a(s.handleSaveDefinition))
 	mux.Handle("POST /api/nodes/{id}/drain", a(s.handleDrain))
+	mux.Handle("POST /api/nodes/{id}/undrain", a(s.handleUndrain))
 	mux.Handle("GET /api/ingress", a(s.handleListIngress))
 	mux.Handle("POST /api/ingress", a(s.handleCreateIngress))
 	mux.Handle("POST /api/ingress/{id}/update", a(s.handleUpdateIngress))
@@ -908,6 +909,16 @@ func (s *Server) handleGetWorkload(w http.ResponseWriter, r *http.Request) {
 		out.ComposeYAML = wl.Stack.ComposeYAML
 	}
 	writeJSON(w, out)
+}
+
+func (s *Server) handleUndrain(w http.ResponseWriter, r *http.Request) {
+	resp, err := s.ctrl.UndrainNode(r.Context(), &gen.UndrainNodeRequest{NodeId: r.PathValue("id")})
+	if err != nil {
+		st, _ := status.FromError(err)
+		writeError(w, grpcHTTPStatus(st.Code()), st.Message())
+		return
+	}
+	writeJSON(w, resp)
 }
 
 func (s *Server) handleDrain(w http.ResponseWriter, r *http.Request) {

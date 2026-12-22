@@ -107,7 +107,8 @@ ctl doctor --image ghcr.io/acme/app:v1 --domain app.example.com   # prerequisite
 
 # Nodes
 ctl nodes
-ctl drain <node-id>
+ctl drain --wait <node-id>   # move its workloads elsewhere
+ctl undrain <node-id>        # let it take workloads again
 
 # HTTP ingress
 ctl ingress create --fqdn <workload> --port 80 --host app.example.com

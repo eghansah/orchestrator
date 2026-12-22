@@ -292,6 +292,32 @@ func mcpTools(allowWrites bool) []mcpTool {
 			},
 		},
 		mcpTool{
+			Name: "drain_node", writes: true,
+			Description: "Move a node's workloads to other nodes and place nothing new on it, for maintenance. Moved workloads restart. Ones with volumes stay unless relocatable; inspect_workload says why one stays. Returns at once; follow with cluster_status.",
+			InputSchema: object([]string{"id"}, map[string]any{"id": prop("string", "node ID")}),
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": true},
+			call: func(ctx context.Context, c gen.ControlServiceClient, a mcpArgs) (proto.Message, error) {
+				resp, err := c.DrainNode(ctx, &gen.DrainNodeRequest{NodeId: a.ID})
+				if err == nil && !resp.Accepted {
+					return nil, fmt.Errorf("rejected: %s", resp.Reason)
+				}
+				return resp, err
+			},
+		},
+		mcpTool{
+			Name: "undrain_node", writes: true,
+			Description: "Let a drained node take workloads again. Workloads already moved stay where they are.",
+			InputSchema: object([]string{"id"}, map[string]any{"id": prop("string", "node ID")}),
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false},
+			call: func(ctx context.Context, c gen.ControlServiceClient, a mcpArgs) (proto.Message, error) {
+				resp, err := c.UndrainNode(ctx, &gen.UndrainNodeRequest{NodeId: a.ID})
+				if err == nil && !resp.Accepted {
+					return nil, fmt.Errorf("rejected: %s", resp.Reason)
+				}
+				return resp, err
+			},
+		},
+		mcpTool{
 			Name: "run_container", writes: true,
 			Description: "Run a container from an image. Returns the workload ID; follow with wait_for_workload. Host volumes, commands and compose stacks are not available here.",
 			InputSchema: object([]string{"name", "image"}, map[string]any{

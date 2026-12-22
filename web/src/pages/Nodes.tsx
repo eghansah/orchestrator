@@ -46,6 +46,23 @@ export default function Nodes({ state, loading, refetch, onNavigate }: Props) {
     setNotifications((n) => n.filter((m) => m.id !== id));
   }
 
+  async function handleUndrain(id: string) {
+    setDraining(id);
+    try {
+      const res = await api.undrainNode(id);
+      if (!res.accepted) {
+        notify("error", `Undrain rejected: ${res.reason}`);
+      } else {
+        notify("success", `Node ${id} takes workloads again`);
+        refetch();
+      }
+    } catch (e) {
+      notify("error", String(e));
+    } finally {
+      setDraining(null);
+    }
+  }
+
   async function handleDrain(id: string) {
     setDraining(id);
     try {
@@ -70,7 +87,7 @@ export default function Nodes({ state, loading, refetch, onNavigate }: Props) {
       header={
         <Header
           variant="h1"
-          description="All cluster members and their health status. Drain a node to stop new workloads from being placed on it."
+          description="All cluster members and their health status. Drain a node to move its workloads elsewhere and place nothing new on it."
           actions={<Button iconName="refresh" onClick={refetch}>Refresh</Button>}
         >
           Nodes
@@ -113,11 +130,10 @@ export default function Nodes({ state, loading, refetch, onNavigate }: Props) {
               <span onClick={(e) => e.stopPropagation()}>
                 <Button
                   variant="inline-link"
-                  disabled={n.status === "draining"}
                   loading={draining === n.id}
-                  onClick={() => handleDrain(n.id)}
+                  onClick={() => (n.status === "draining" ? handleUndrain(n.id) : handleDrain(n.id))}
                 >
-                  Drain
+                  {n.status === "draining" ? "Undrain" : "Drain"}
                 </Button>
               </span>
             ),

@@ -67,6 +67,27 @@ func (s *Server) retryNote(id string) note {
 	return s.retries[id]
 }
 
+// setDrainBlock remembers why a workload has not left its drained node, or
+// forgets it with an empty reason.
+func (s *Server) setDrainBlock(id, reason string) {
+	s.placingMu.Lock()
+	defer s.placingMu.Unlock()
+	if reason == "" {
+		delete(s.drainBlocks, id)
+		return
+	}
+	if s.drainBlocks == nil {
+		s.drainBlocks = make(map[string]string)
+	}
+	s.drainBlocks[id] = reason
+}
+
+func (s *Server) drainBlock(id string) string {
+	s.placingMu.Lock()
+	defer s.placingMu.Unlock()
+	return s.drainBlocks[id]
+}
+
 // pruneNotes drops notes of workloads that no longer exist.
 func (s *Server) pruneNotes(exists func(id string) bool) {
 	s.placingMu.Lock()
@@ -74,6 +95,11 @@ func (s *Server) pruneNotes(exists func(id string) bool) {
 	for id := range s.placeErrors {
 		if !exists(id) {
 			delete(s.placeErrors, id)
+		}
+	}
+	for id := range s.drainBlocks {
+		if !exists(id) {
+			delete(s.drainBlocks, id)
 		}
 	}
 	for id := range s.retries {

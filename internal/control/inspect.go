@@ -124,6 +124,7 @@ func (s *Server) inspectOne(wl types.Workload, replicas []types.Workload, actual
 	} else if need := wl.Reserves(); !need.IsZero() {
 		in.CpuMillis, in.MemoryBytes = uint32(need.CPUMillis), need.MemoryBytes
 	}
+	in.DrainBlocked = s.drainBlock(wl.ID)
 	in.Summary = summarize(wl, in, replicas)
 	return in
 }
