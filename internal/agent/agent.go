@@ -29,6 +29,9 @@ type Config struct {
 	PollInterval time.Duration
 	// Cluster is the agent's only view of cluster state; nil means none.
 	Cluster Cluster
+	// Observe is given this node's state after every poll, so that a control
+	// plane in the same process sees it at once; nil means there is none.
+	Observe func(types.ActualWorkloadState)
 	// StateUpdates receives a fresh ActualWorkloadState after every poll cycle.
 	// Send is non-blocking; slow consumers lose updates.
 	StateUpdates chan<- types.ActualWorkloadState
@@ -45,8 +48,9 @@ type Agent struct {
 	pollInterval time.Duration
 
 	mu        sync.RWMutex
-	states    map[string]types.ActualWorkloadState // nodeID → last reported state
-	workloads map[string]types.Workload            // workloadID → Workload
+	state     types.ActualWorkloadState // this node, as last polled
+	observe   func(types.ActualWorkloadState)
+	workloads map[string]types.Workload // workloadID → Workload
 
 	stateUpdates chan<- types.ActualWorkloadState
 
@@ -101,7 +105,7 @@ func New(nc *nerdctl.Client, cfg Config) *Agent {
 		nc:           nc,
 		cluster:      cfg.Cluster,
 		pollInterval: interval,
-		states:       make(map[string]types.ActualWorkloadState),
+		observe:      cfg.Observe,
 		workloads:    make(map[string]types.Workload),
 		stateUpdates: cfg.StateUpdates,
 	}
@@ -179,8 +183,12 @@ func (a *Agent) poll(ctx context.Context) error {
 	}
 
 	a.mu.Lock()
-	a.states[a.id] = newState
+	a.state = newState
 	a.mu.Unlock()
+
+	if a.observe != nil {
+		a.observe(newState)
+	}
 
 	a.pruneCronJournal()
 
@@ -327,34 +335,13 @@ func (a *Agent) TestNetworkConnectivity(ctx context.Context, image, target strin
 func (a *Agent) State() types.ActualWorkloadState {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	return a.states[a.id]
-}
-
-// AllStates returns a copy of actual state for every node that has reported.
-func (a *Agent) AllStates() map[string]types.ActualWorkloadState {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	cp := make(map[string]types.ActualWorkloadState, len(a.states))
-	for k, v := range a.states {
-		cp[k] = v
-	}
-	return cp
+	return a.state
 }
 
 // ── NodeServiceServer implementation ─────────────────────────────────────────
 
 func (a *Agent) Heartbeat(_ context.Context, _ *gen.HeartbeatRequest) (*gen.HeartbeatResponse, error) {
 	return &gen.HeartbeatResponse{}, nil
-}
-
-func (a *Agent) ReportState(_ context.Context, req *gen.ReportStateRequest) (*gen.ReportStateResponse, error) {
-	if req.State != nil {
-		s := types.ActualWorkloadStateFromProto(req.State)
-		a.mu.Lock()
-		a.states[s.NodeID] = s
-		a.mu.Unlock()
-	}
-	return &gen.ReportStateResponse{}, nil
 }
 
 // SetFetcherImage sets the image that runs secret-fetcher on this node.

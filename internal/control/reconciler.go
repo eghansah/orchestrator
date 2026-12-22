@@ -34,7 +34,7 @@ type Reconciler struct {
 }
 
 // ActualStateSource supplies the latest per-node actual-state reports
-// (*agent.Agent in production).
+// (*observed.Store in production).
 type ActualStateSource interface {
 	AllStates() map[string]types.ActualWorkloadState
 }

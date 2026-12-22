@@ -597,7 +597,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		TrustedCAs       []trustedCAJSON       `json:"trusted_cas"`
 	}
 
-	allStates := s.agent.AllStates()
+	allStates := s.ctrl.ActualStates()
 
 	out := resp{
 		LeaderID:         leaderID,

@@ -13,6 +13,7 @@ import (
 
 	"github.com/eghansah/orchestrator/internal/agent"
 	gen "github.com/eghansah/orchestrator/internal/grpc/gen"
+	"github.com/eghansah/orchestrator/internal/observed"
 	internraft "github.com/eghansah/orchestrator/internal/raft"
 	"github.com/eghansah/orchestrator/pkg/types"
 )
@@ -32,7 +33,7 @@ func TestReportStateRecordsProtocolVersion(t *testing.T) {
 	if err := peer.RegisterNode(types.Node{ID: "n2", TLSCert: []byte("n2-cert")}); err != nil {
 		t.Fatal(err)
 	}
-	ns := &nodeServer{Agent: agent.New(nil, agent.Config{}), peer: peer}
+	ns := &nodeServer{Agent: agent.New(nil, agent.Config{}), peer: peer, observed: observed.NewStore()}
 
 	report := func(cert string, version uint32) uint32 {
 		t.Helper()

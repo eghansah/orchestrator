@@ -26,11 +26,17 @@ func (s *Server) allStates() map[string]types.ActualWorkloadState {
 	if s.actualStates != nil {
 		return s.actualStates()
 	}
-	if s.agent == nil {
-		return nil
-	}
-	return s.agent.AllStates()
+	return nil
 }
+
+// SetActualStates installs the source of what nodes report. Call before
+// serving requests.
+func (s *Server) SetActualStates(source func() map[string]types.ActualWorkloadState) {
+	s.actualStates = source
+}
+
+// ActualStates returns the latest report of every node that has sent one.
+func (s *Server) ActualStates() map[string]types.ActualWorkloadState { return s.allStates() }
 
 // findWorkload resolves a workload ID or name. A replicated workload's
 // replicas are returned after it.

@@ -48,6 +48,7 @@ import (
 	"github.com/eghansah/orchestrator/internal/meshd"
 	"github.com/eghansah/orchestrator/internal/meshidx"
 	"github.com/eghansah/orchestrator/internal/nerdctl"
+	"github.com/eghansah/orchestrator/internal/observed"
 	"github.com/eghansah/orchestrator/internal/proxycfg"
 	internraft "github.com/eghansah/orchestrator/internal/raft"
 	"github.com/eghansah/orchestrator/internal/systemservices"
@@ -369,7 +370,9 @@ func main() {
 
 	// 4. Agent ----------------------------------------------------------------
 	stateCh := make(chan types.ActualWorkloadState, 4)
+	observations := observed.NewStore()
 	ag := agent.New(nc, agent.Config{
+		Observe:      observations.Record,
 		NodeID:       cfg.nodeID,
 		Cluster:      peer,
 		StateUpdates: stateCh,
@@ -380,6 +383,7 @@ func main() {
 
 	ns := &nodeServer{
 		Agent:      ag,
+		observed:   observations,
 		peer:       peer,
 		nodeID:     cfg.nodeID,
 		grpcAddr:   grpcAdvertise,
@@ -391,6 +395,7 @@ func main() {
 		ag.SetFetcherImage(ref)
 	}
 	ctrl := control.New(peer, cfg.nodeID, grpcAdvertise, tlsCert, ag, cfg.dataDir, nettestImage)
+	ctrl.SetActualStates(observations.AllStates)
 	if grpcAdvertise != cfg.grpcAddr {
 		ctrl.DialSelfAt(loopbackAddr(cfg.grpcAddr))
 	}
@@ -463,12 +468,12 @@ func main() {
 	// Write the initial config immediately, then re-write whenever Raft state changes.
 	// proxyd watches this file and reloads; the orchestrator is not in the data path.
 	_ = proxycfg.Write(cfg.dataDir, cfg.nodeID, cfg.dataAddr, cfg.dnsAddr, peer.State())
-	go proxycfgWriteLoop(ctx, peer, ag, cfg.dataDir, cfg.nodeID, cfg.dataAddr, cfg.dnsAddr)
+	go proxycfgWriteLoop(ctx, peer, observations, cfg.dataDir, cfg.nodeID, cfg.dataAddr, cfg.dnsAddr)
 
 	// 5e. Ingress config writer ------------------------------------------------
 	// Write <dataDir>/ingress/config.json; ingressd watches this file and drives HAProxy.
 	_ = ingresscfg.Write(cfg.dataDir, peer.State(), nil) // no mesh data at cold start — intentional
-	go ingresscfgWriteLoop(ctx, peer, ag, cfg.dataDir)
+	go ingresscfgWriteLoop(ctx, peer, observations, cfg.dataDir)
 
 	// 5f. Mesh overlay (optional) ---------------------------------------------
 	// The node owns its WireGuard identity and publishes its public key + endpoint
@@ -549,8 +554,8 @@ func main() {
 		}
 	}()
 
-	go control.NewReconciler(ctrl, ag).WithNodeDeadAfter(cfg.nodeDeadAfter).Run(ctx)
-	go control.NewDeployer(ctrl, ag).Run(ctx)
+	go control.NewReconciler(ctrl, observations).WithNodeDeadAfter(cfg.nodeDeadAfter).Run(ctx)
+	go control.NewDeployer(ctrl, observations).Run(ctx)
 
 	cronSched := control.NewCronScheduler(ctrl)
 	ctrl.SetCronScheduler(cronSched)
@@ -652,7 +657,8 @@ func newGRPCServerWithTokens(cert tls.Certificate, isPinned func([]byte) bool, a
 type nodeServer struct {
 	*agent.Agent
 	peer       *internraft.Peer
-	nodeID     string // this node
+	observed   *observed.Store // what every node reports
+	nodeID     string          // this node
 	grpcAddr   string
 	joinToken  string // empty = no new nodes admitted; non-empty = enforced
 	ownCertDER []byte // returned in HeartbeatResponse so joining nodes can pin us
@@ -910,7 +916,8 @@ func (ns *nodeServer) ReportState(ctx context.Context, req *gen.ReportStateReque
 			slog.Warn("protocol version update failed", "node", id, "err", err) // the next report retries
 		}
 	}
-	return ns.Agent.ReportState(ctx, req)
+	ns.observed.Record(types.ActualWorkloadStateFromProto(req.State))
+	return &gen.ReportStateResponse{}, nil
 }
 
 // refreshMeshFacts commits a registered node's changed mesh public key and
@@ -1499,7 +1506,7 @@ func dieOnErr(err error, msg string) {
 // proxycfgWriteLoop polls Raft state every 2 seconds and rewrites the proxyd config file
 // whenever it changes. proxyd watches the file and reloads; the orchestrator is not in the
 // data path for DNS or TCP forwarding.
-func proxycfgWriteLoop(ctx context.Context, peer *internraft.Peer, ag *agent.Agent, dataDir, nodeID, dataIP, dnsAddr string) {
+func proxycfgWriteLoop(ctx context.Context, peer *internraft.Peer, observations *observed.Store, dataDir, nodeID, dataIP, dnsAddr string) {
 	var lastHash uint64
 	var lastProblems []string
 	ticker := time.NewTicker(2 * time.Second)
@@ -1510,7 +1517,7 @@ func proxycfgWriteLoop(ctx context.Context, peer *internraft.Peer, ag *agent.Age
 			return
 		case <-ticker.C:
 			state := peer.State()
-			idx := meshidx.Build(ag.AllStates(), state, time.Now())
+			idx := meshidx.Build(observations.AllStates(), state, time.Now())
 			if !slices.Equal(idx.Problems, lastProblems) {
 				for _, p := range idx.Problems {
 					slog.Warn("mesh DNS record suppressed", "problem", p)
@@ -1534,7 +1541,7 @@ func proxycfgWriteLoop(ctx context.Context, peer *internraft.Peer, ag *agent.Age
 // stateHash returns a cheap summary of the parts of ClusterState that affect the proxy config.
 //
 // Note: this deliberately does NOT cover mesh IPs — those live entirely in the
-// non-Raft agent.AllStates() cache, not in ClusterState. Callers
+// non-Raft observed.Store, not in ClusterState. Callers
 // that write mesh-aware config (proxycfgWriteLoop, ingresscfgWriteLoop) must
 // XOR in meshEntriesHash(meshEntries) as well, or a container's mesh IP
 // becoming known after Raft state has already stabilized will never trigger
@@ -2156,7 +2163,7 @@ func sanitizeImageTag(v string) string {
 
 // ingresscfgWriteLoop polls Raft state every 2 seconds and rewrites the ingressd config file
 // whenever ingress-relevant state changes. ingressd watches the file and reloads HAProxy.
-func ingresscfgWriteLoop(ctx context.Context, peer *internraft.Peer, ag *agent.Agent, dataDir string) {
+func ingresscfgWriteLoop(ctx context.Context, peer *internraft.Peer, observations *observed.Store, dataDir string) {
 	var lastHash uint64
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
@@ -2166,7 +2173,7 @@ func ingresscfgWriteLoop(ctx context.Context, peer *internraft.Peer, ag *agent.A
 			return
 		case <-ticker.C:
 			state := peer.State()
-			meshEntries := meshidx.BuildMeshEntries(ag.AllStates(), state)
+			meshEntries := meshidx.BuildMeshEntries(observations.AllStates(), state)
 			h := ingressStateHash(state) ^ meshEntriesHash(meshEntries)
 			if h == lastHash {
 				continue
