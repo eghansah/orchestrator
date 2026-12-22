@@ -33,7 +33,7 @@ func TestSelectNodeByRoom(t *testing.T) {
 		},
 	}
 	pick := func(millis, gib uint64) (string, error) {
-		n, err := selectNode(state, types.Resources{CPUMillis: millis, MemoryBytes: gib << 30}, nil)
+		n, err := selectNode(state, types.Workload{Container: &types.ContainerSpec{CPUMillis: uint32(millis), MemoryBytes: gib << 30}}, nil)
 		return n.ID, err
 	}
 	for _, tc := range []struct {
@@ -104,10 +104,15 @@ func TestReplicasWaitForRoom(t *testing.T) {
 	submitLimited(t, c, "web", 4, 2)
 	c.converge()
 	placed := replicaChildren(c.peer.State(), c.peer.State().Workloads["web"])
-	if len(placed) != 1 {
-		t.Fatalf("%d replicas placed; only one node has room", len(placed))
+	if len(placed) != 2 {
+		t.Fatalf("%d replicas placed; both fit on the empty node", len(placed))
 	}
-	if why := c.ctrl.placeError("web"); !strings.Contains(why, "no node has room") {
+	submitLimited(t, c, "more", 4, 2)
+	c.converge()
+	if n := len(replicaChildren(c.peer.State(), c.peer.State().Workloads["more"])); n != 0 {
+		t.Fatalf("%d replicas placed with no room left", n)
+	}
+	if why := c.ctrl.placeError("more"); !strings.Contains(why, "no node has room") {
 		t.Fatalf("parent says %q", why)
 	}
 }

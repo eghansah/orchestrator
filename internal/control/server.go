@@ -246,7 +246,7 @@ func (s *Server) scheduleAndPlace(ctx context.Context, wl types.Workload) (*gen.
 		}
 		return &gen.SubmitResponse{WorkloadId: wl.ID, Accepted: true}, nil
 	}
-	nodeID, nodeAddr, nodeCert, err := s.pickNodeFor(wl.Reserves(), nil)
+	nodeID, nodeAddr, nodeCert, err := s.pickNodeFor(wl, nil)
 	if err != nil {
 		s.submitMu.Unlock()
 		return &gen.SubmitResponse{Accepted: false, Reason: err.Error()}, nil
@@ -746,12 +746,12 @@ func nodeWithReserved(n types.Node, used map[string]types.Resources) *gen.Node {
 
 // pickNode picks a healthy node for work that reserves nothing.
 func (s *Server) pickNode() (nodeID, addr string, certDER []byte, err error) {
-	return s.pickNodeFor(types.Resources{}, nil)
+	return s.pickNodeFor(types.Workload{}, nil)
 }
 
-// pickNodeFor picks a node outside excluded with room for need; see selectNode.
-func (s *Server) pickNodeFor(need types.Resources, excluded map[string]bool) (nodeID, addr string, certDER []byte, err error) {
-	n, err := selectNode(s.peer.State(), need, excluded)
+// pickNodeFor picks a node outside excluded for wl; see selectNode.
+func (s *Server) pickNodeFor(wl types.Workload, excluded map[string]bool) (nodeID, addr string, certDER []byte, err error) {
+	n, err := selectNode(s.peer.State(), wl, excluded)
 	if err != nil {
 		return "", "", nil, err
 	}

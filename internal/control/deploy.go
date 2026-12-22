@@ -191,7 +191,7 @@ func (d *Deployer) update(ctx context.Context, app string, r types.Release, wl, 
 	// one that has it, or fails now with the old release still running.
 	if !isReplicaParent(desired) && wl.NodeID != "" {
 		if err := d.ctrl.roomOnNode(wl, desired); err != nil {
-			if _, elsewhere := selectNode(d.ctrl.peer.State(), desired.Reserves(), nil, wl.ID); elsewhere != nil {
+			if _, elsewhere := selectNode(d.ctrl.peer.State(), desired, nil, wl.ID); elsewhere != nil {
 				d.finish(app, r, types.ReleaseFailed, elsewhere.Error())
 				return
 			}
@@ -333,7 +333,7 @@ func (d *Deployer) problem(wl types.Workload) string {
 	if wl.ID != "" && isReplicaParent(wl) {
 		children := replicaChildren(d.ctrl.peer.State(), wl)
 		if len(children) < replicas(wl) {
-			reason := fmt.Sprintf("only %d of %d replicas have a node; each needs its own", len(children), replicas(wl))
+			reason := fmt.Sprintf("only %d of %d replicas have a node", len(children), replicas(wl))
 			if why := d.ctrl.placeError(wl.ID); why != "" {
 				reason += ": " + why
 			}

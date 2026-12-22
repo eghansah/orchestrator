@@ -4,7 +4,7 @@ A usermode-only distributed container runtime for Linux. Every node runs the sam
 
 **Features**
 
-- Schedule containers and Compose stacks across a cluster
+- Schedule containers and Compose stacks across a cluster, with replicas
 - CPU and memory limits, with placement that only uses nodes that have room
 - Raft consensus — cluster survives leader failover automatically
 - Restarts exited containers, and ones that keep failing their health check

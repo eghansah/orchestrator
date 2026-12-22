@@ -24,7 +24,10 @@ type Entry struct {
 	NodeDataIP    string   `json:"node_data_ip"`
 	NodeDataIPs   []string `json:"node_data_ips,omitempty"` // replica nodes advertised in svc.local
 	ContainerPort uint32   `json:"container_port"`          // port the container listens on; paired with MeshIPs
-	MeshIPs       []string `json:"mesh_ips,omitempty"`
+	// LocalPorts are the loopback ports of every replica on this node, when
+	// there is more than one; AllocatedPort is among them.
+	LocalPorts []uint32 `json:"local_ports,omitempty"`
+	MeshIPs    []string `json:"mesh_ips,omitempty"`
 }
 
 // MeshEntry maps a workload name (or replica group name) to the mesh IPs of
@@ -120,6 +123,7 @@ func WriteWithMesh(dataDir, localNodeID, dataIP, dnsAddr string, state internraf
 			NodeDataIP:    node.DataIP,
 			NodeDataIPs:   nodeIPs,
 			ContainerPort: svc.ContainerPort,
+			LocalPorts:    localPorts(state, wl, localNodeID, svc.ContainerPort),
 			MeshIPs:       meshByName[meshidx.GroupNameForWorkload(wl)],
 		})
 	}
@@ -167,6 +171,7 @@ func WriteWithMesh(dataDir, localNodeID, dataIP, dnsAddr string, state internraf
 			NodeDataIP:    node.DataIP,
 			NodeDataIPs:   nodeIPs,
 			ContainerPort: rule.ContainerPort,
+			LocalPorts:    localPorts(state, wl, localNodeID, rule.ContainerPort),
 			MeshIPs:       meshByName[meshidx.GroupNameForWorkload(wl)],
 		})
 	}
@@ -237,6 +242,29 @@ func serviceTarget(state internraft.ClusterState, wl types.Workload, localNodeID
 	}
 	sort.Strings(nodeIPs)
 	return selected, selectedNode, slices.Compact(nodeIPs), true
+}
+
+// localPorts returns the loopback ports of wl's running replicas on this
+// node, or nil unless there are several to share the traffic between.
+func localPorts(state internraft.ClusterState, wl types.Workload, localNodeID string, port uint32) []uint32 {
+	if wl.GroupName != "" {
+		return nil
+	}
+	var out []uint32
+	for i := range wl.ReplicaCount() {
+		child, ok := state.Workloads[types.ReplicaChildID(wl.ID, i)]
+		if !ok || child.GroupName != wl.Name() || child.Kind != wl.Kind ||
+			child.Phase != types.PhaseRunning || child.NodeID != localNodeID {
+			continue
+		}
+		if p := allocatedPortFor(child.PortAllocations, port); p != 0 {
+			out = append(out, p)
+		}
+	}
+	if len(out) < 2 {
+		return nil
+	}
+	return out
 }
 
 func allocatedPortFor(pas []types.PortAllocation, targetPort uint32) uint32 {

@@ -26,7 +26,7 @@ services:
     ports: ["8080"]
     environment:
       LOG_LEVEL: info
-    deploy: { replicas: 1 }        # each replica needs its own node
+    deploy: { replicas: 1 }        # spread across nodes
     x-orchestrator:
       health: /healthz
       domain: shop.example.com

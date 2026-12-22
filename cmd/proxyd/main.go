@@ -225,7 +225,15 @@ func resolveBackends(e proxycfg.Entry, localNodeID string) []string {
 		if e.AllocatedPort == 0 {
 			return nil
 		}
-		return []string{fmt.Sprintf("127.0.0.1:%d", e.AllocatedPort)}
+		ports := e.LocalPorts
+		if len(ports) == 0 {
+			ports = []uint32{e.AllocatedPort}
+		}
+		backends := make([]string, len(ports))
+		for i, p := range ports {
+			backends[i] = fmt.Sprintf("127.0.0.1:%d", p)
+		}
+		return backends
 	}
 
 	if e.NodeDataIP == "" {
@@ -528,6 +536,7 @@ func entryEqual(a, b proxycfg.Entry) bool {
 		a.NodeID == b.NodeID &&
 		a.NodeDataIP == b.NodeDataIP &&
 		a.ContainerPort == b.ContainerPort &&
+		slices.Equal(a.LocalPorts, b.LocalPorts) &&
 		slices.Equal(a.MeshIPs, b.MeshIPs)
 }
 

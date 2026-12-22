@@ -11,7 +11,7 @@ services:
     environment:
       LOG_LEVEL: info
     deploy:
-      replicas: 2        # each replica needs its own node
+      replicas: 2        # spread across nodes
     x-orchestrator:
       health: /healthz   # optional
       domain: shop.example.com   # optional

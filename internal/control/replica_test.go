@@ -252,7 +252,12 @@ func TestReplicasConvergeWhenCapacityArrives(t *testing.T) {
 	c := newCluster(t)
 	c.addNode("n0")
 	c.addNode("n1")
-	c.submitReplicated("p", "web", 3)
+	// With a volume, each replica needs a node of its own.
+	if err := c.peer.ApplyWorkload(types.Workload{ID: "p", Kind: types.KindContainer, Phase: types.PhasePending,
+		Container: &types.ContainerSpec{Name: "web", Image: "nginx", Replicas: 3,
+			Volumes: []types.VolumeMount{{Source: "data", Target: "/data"}}}}); err != nil {
+		t.Fatal(err)
+	}
 	c.converge()
 
 	if got := len(c.children("p")); got != 2 {
@@ -273,6 +278,38 @@ func TestReplicasConvergeWhenCapacityArrives(t *testing.T) {
 	}
 	if got := c.peer.State().Workloads["p"].Phase; got != types.PhaseRunning {
 		t.Errorf("parent phase = %v, want running", got)
+	}
+}
+
+func TestReplicasShareNodesAfterSpreading(t *testing.T) {
+	c := newCluster(t)
+	c.addNode("a")
+	c.addNode("b")
+	c.submitReplicated("p", "web", 5)
+	c.converge()
+
+	perNode := map[string]int{}
+	for _, ch := range c.children("p") {
+		perNode[ch.NodeID]++
+	}
+	if perNode["a"]+perNode["b"] != 5 || min(perNode["a"], perNode["b"]) != 2 {
+		t.Fatalf("replicas per node: %v; want them spread 3 and 2", perNode)
+	}
+}
+
+func TestWhatCannotShareANode(t *testing.T) {
+	stack := func(yaml string) types.Workload {
+		return types.Workload{Kind: types.KindStack, Stack: &types.ComposeStackSpec{ComposeYAML: yaml}}
+	}
+	for yaml, want := range map[string]bool{
+		"services: {a: {image: x}}":                        true,
+		"services: {a: {image: x, container_name: fixed}}": false,
+		"services: {a: {image: x, network_mode: host}}":    false,
+		"services: {a: {image: x, volumes: ['d:/d']}}":     false,
+	} {
+		if got := canShare(stack(yaml)); got != want {
+			t.Errorf("%s: canShare = %v", yaml, got)
+		}
 	}
 }
 

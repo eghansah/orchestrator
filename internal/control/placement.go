@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 
+	"gopkg.in/yaml.v3"
+
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -70,15 +72,47 @@ func free(n types.Node, used, need types.Resources) string {
 	return strings.Join(parts, " and ")
 }
 
-// selectNode picks a healthy node outside excluded with room for need. One
-// that asks for something goes where it leaves the most room; ties, and
-// workloads that ask for nothing, go to the node with the fewest workloads and
-// then the lowest ID, so placement is deterministic.
-func selectNode(state internraft.ClusterState, need types.Resources, excluded map[string]bool, without ...string) (types.Node, error) {
-	load := make(map[string]int)
-	for _, wl := range state.Workloads {
-		if wl.NodeID != "" && !slices.Contains(without, wl.ID) {
-			load[wl.NodeID]++
+// canShare reports whether two instances of wl can run on one node. Those
+// with volumes would write to the same data, and a compose file that names a
+// container or uses the host's network can only be up once.
+func canShare(wl types.Workload) bool {
+	if hasVolumes(wl) {
+		return false
+	}
+	if wl.Stack != nil {
+		var doc struct {
+			Services map[string]struct {
+				ContainerName string `yaml:"container_name"`
+				NetworkMode   string `yaml:"network_mode"`
+			} `yaml:"services"`
+		}
+		if err := yaml.Unmarshal([]byte(wl.Stack.ComposeYAML), &doc); err != nil {
+			return false
+		}
+		for _, svc := range doc.Services {
+			if svc.ContainerName != "" || svc.NetworkMode == "host" {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// selectNode picks a healthy node outside excluded with room for wl. Replicas
+// spread out first: a node running fewer of wl's siblings wins. After that a
+// workload that reserves something goes where it leaves the most room, and
+// ties go to the node with the fewest workloads and then the lowest ID, so
+// placement is deterministic.
+func selectNode(state internraft.ClusterState, wl types.Workload, excluded map[string]bool, without ...string) (types.Node, error) {
+	need := wl.Reserves()
+	load, siblings := make(map[string]int), make(map[string]int)
+	for _, other := range state.Workloads {
+		if other.NodeID == "" || slices.Contains(without, other.ID) {
+			continue
+		}
+		load[other.NodeID]++
+		if wl.GroupName != "" && other.GroupName == wl.GroupName && other.ID != wl.ID {
+			siblings[other.NodeID]++
 		}
 	}
 	used := reserved(state, without...)
@@ -100,7 +134,8 @@ func selectNode(state internraft.ClusterState, need types.Resources, excluded ma
 		if !need.IsZero() {
 			f = fill(n, used[id].Add(need))
 		}
-		if best == nil || cmp.Or(cmp.Compare(f, bestFill), cmp.Compare(load[id], load[best.ID])) < 0 {
+		if best == nil || cmp.Or(cmp.Compare(siblings[id], siblings[best.ID]), cmp.Compare(f, bestFill),
+			cmp.Compare(load[id], load[best.ID])) < 0 {
 			best, bestFill = &n, f
 		}
 	}
@@ -165,7 +200,7 @@ func (s *Server) CheckCapacity(next types.Workload) error {
 			replaced = append(replaced, id)
 		}
 	}
-	if _, err := selectNode(state, need, nil, replaced...); err != nil {
+	if _, err := selectNode(state, next, nil, replaced...); err != nil {
 		return status.Error(codes.FailedPrecondition, err.Error())
 	}
 	return nil

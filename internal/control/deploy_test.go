@@ -154,7 +154,10 @@ func TestDeployFailsWithTheNodesReason(t *testing.T) {
 
 func TestDeployWithoutCapacityTimesOut(t *testing.T) {
 	c, _ := newDeployCluster(t, "a")
-	n := c.deploy("img", 2) // needs two nodes
+	node := c.peer.State().Nodes["a"]
+	node.Status = types.NodeDraining
+	c.setNode(node) // there is nowhere to run it
+	n := c.deploy("img", 2)
 	if r := c.run(n); r.Status != types.ReleaseDeploying {
 		t.Fatalf("%s %q", r.Status, r.Error)
 	}
