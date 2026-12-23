@@ -18,7 +18,7 @@ func TestInstallerAddressMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	functions := "set -euo pipefail\nwarn() { echo \"$*\" >&2; }\n"
-	for _, name := range []string{"ask", "addresses", "choose_address"} {
+	for _, name := range []string{"ask", "addresses", "valid_host", "typed_host_ok", "choose_address"} {
 		f := regexp.MustCompile(`(?ms)^` + name + `\(\) \{.*?^\}$`).Find(script)
 		if f == nil {
 			t.Fatalf("install.sh has no function %s", name)
@@ -38,6 +38,14 @@ echo "chosen=$CHOSEN"
 		"2\n":        "100.101.102.103",
 		"10.9.9.9\n": "10.9.9.9",
 		"7\n2\n":     "100.101.102.103", // out of range, asked again
+		// Not addresses: asked again.
+		"1,2\n2\n":         "100.101.102.103", // only one here
+		"3;4\n2\n":         "100.101.102.103",
+		"3,4\n2\n":         "100.101.102.103",
+		"10.1.1.300\n2\n":  "100.101.102.103",
+		"10.1.1.1:80\n2\n": "100.101.102.103",
+		"no-such-host.invalid\n2\n": "100.101.102.103",
+		"localhost\n": "localhost",
 	} {
 		cmd := exec.Command("bash", "-c", functions)
 		cmd.Stdin = strings.NewReader(input)
@@ -57,7 +65,7 @@ func TestInstallerWebAddrPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	functions := "set -euo pipefail\nwarn() { echo \"$*\" >&2; }\n"
-	for _, name := range []string{"ask", "addresses", "choose_address", "previous", "hosts_of", "with_port", "port_of", "prompt_web_addr", "web_addr_is_local"} {
+	for _, name := range []string{"ask", "addresses", "valid_host", "typed_host_ok", "choose_address", "previous", "hosts_of", "with_port", "port_of", "prompt_web_addr", "web_addr_is_local"} {
 		f := regexp.MustCompile(`(?ms)^` + name + `\(\) \{.*?^\}$`).Find(script)
 		if f == nil {
 			t.Fatalf("install.sh has no function %s", name)
@@ -302,6 +310,35 @@ func TestInstallerRefusesAnOrchestratorRunningOnDeletedData(t *testing.T) {
 	} {
 		if out, err := run("false", call); err != nil || !strings.Contains(out, "done") {
 			t.Errorf("%s: refused: %v %s", name, err, out)
+		}
+	}
+}
+
+// Listen values from options, or saved by an earlier installer, are checked
+// before they reach the service unit.
+func TestInstallerValidListen(t *testing.T) {
+	script, err := os.ReadFile("install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	functions := "set -euo pipefail\n"
+	for _, name := range []string{"valid_host", "valid_listen"} {
+		f := regexp.MustCompile(`(?ms)^` + name + `\(\) \{.*?^\}$`).Find(script)
+		if f == nil {
+			t.Fatalf("install.sh has no function %s", name)
+		}
+		functions += string(f) + "\n"
+	}
+	functions += `valid_listen "$1"`
+	for value, want := range map[string]bool{
+		"": true, "127.0.0.1:7948": true, ":7948": true, "[::1]:7948": true,
+		"box.example:7948": true, "127.0.0.1:7948,10.0.0.1:7948": true,
+		"3,4:7948": false, "3;4:7948": false, "10.0.0.1": false,
+		"10.0.0.300:7948": false, "10.0.0.1:99999": false, "10.0.0.1:80:7948": false,
+	} {
+		err := exec.Command("bash", "-c", functions, "bash", value).Run()
+		if (err == nil) != want {
+			t.Errorf("%q: valid=%v, want %v", value, err == nil, want)
 		}
 	}
 }

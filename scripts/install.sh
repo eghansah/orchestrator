@@ -222,17 +222,63 @@ previous() { # value of an option in the installed unit
 }
 had() { [ -f "$UNIT_FILE" ] && grep -qE -- "$1( |\$)" "$UNIT_FILE"; }
 
+# valid_host HOST succeeds for an IPv4 address, an IPv6 address in brackets, or
+# something shaped like a host name. A bare number such as "3" is none of these.
+valid_host() {
+	local o octets
+	if [[ "$1" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+		IFS=. read -ra octets <<<"$1"
+		for o in "${octets[@]}"; do [ "$((10#$o))" -le 255 ] || return 1; done
+		return 0
+	fi
+	[[ "$1" =~ ^\[[0-9A-Fa-f:.]+(%[A-Za-z0-9_.-]+)?\]$ ]] && return 0
+	[[ "$1" =~ ^[A-Za-z0-9._-]+$ && "$1" =~ [A-Za-z] ]]
+}
+
+# valid_listen LIST succeeds if every entry of a comma-separated listen option
+# is host:port. An empty host means every interface, and an empty list is left
+# to the caller: it switches the listener off.
+valid_listen() {
+	local a list host port
+	IFS=, read -ra list <<<"$1"
+	for a in "${list[@]}"; do
+		host="${a%:*}" port="${a##*:}"
+		[[ "$a" == *:* && "$port" =~ ^[0-9]{1,5}$ ]] || return 1
+		[ "$((10#$port))" -le 65535 ] || return 1
+		[ -z "$host" ] || valid_host "$host" || return 1
+	done
+}
+
+# previous_listen OPTION prints the installed value of a listen option, or
+# nothing if it is not usable: earlier installers saved whatever was typed.
+previous_listen() {
+	local value
+	value="$(previous "$1")"
+	if ! valid_listen "$value"; then
+		warn "ignoring the installed $1 $value: not a list of host:port"
+		return 0
+	fi
+	printf '%s' "$value"
+}
+
+# The unit file splits words at spaces.
+WEB_ADDR="${WEB_ADDR// /}" INGRESSD_HTTP="${INGRESSD_HTTP// /}" INGRESSD_HTTPS="${INGRESSD_HTTPS// /}"
+for pair in "--web-addr=$WEB_ADDR" "--ingressd-http=$INGRESSD_HTTP" "--ingressd-https=$INGRESSD_HTTPS"; do
+	valid_listen "${pair#*=}" || fail "${pair%%=*} ${pair#*=}: expected host:port, comma-separated for several"
+done
+
 # A re-run keeps the console address already installed, so that upgrading does
 # not cut off access to it.
 if ! $WEB_ADDR_GIVEN && [ -n "$(previous --web-addr)" ]; then
-	WEB_ADDR="$(previous --web-addr)"
+	saved="$(previous_listen --web-addr)"
+	WEB_ADDR="${saved:-$WEB_ADDR}"
 fi
 
 # Likewise for where apps are served.
 if ! $INGRESSD_GIVEN; then
-	INGRESSD_HTTP="$(previous --ingressd-http)"
+	INGRESSD_HTTP="$(previous_listen --ingressd-http)"
 	INGRESSD_HTTP="${INGRESSD_HTTP:-127.0.0.1:8080}"
-	INGRESSD_HTTPS="$(previous --ingressd-https)"
+	INGRESSD_HTTPS="$(previous_listen --ingressd-https)"
 	INGRESSD_HTTPS="${INGRESSD_HTTPS:-127.0.0.1:8443}"
 fi
 
@@ -367,6 +413,17 @@ port_of() {
 	printf '%s' "${first##*:}"
 }
 
+# typed_host_ok HOST MULTI checks an address typed at a menu. A host name must
+# resolve. Where one address is asked for, IPv6 needs no brackets.
+typed_host_ok() {
+	if ! $2 && [[ "$1" == *:*:* && "$1" =~ ^[0-9A-Fa-f:.]+$ ]]; then return 0; fi
+	valid_host "$1" || return 1
+	case "$1" in
+	\[*) return 0 ;;
+	*[A-Za-z]*) getent hosts "$1" >/dev/null 2>&1 ;;
+	esac
+}
+
 # choose_address VAR "question" default "extra choice|value"... — offers the
 # extra choices, then this machine's addresses. An address may also be typed.
 # With MULTI=true several may be picked, and default and VAR are comma-separated.
@@ -418,11 +475,16 @@ choose_address() {
 					continue
 				fi
 				part="${values[$((part - 1))]}"
+			elif ! typed_host_ok "$part" "$multi"; then
+				bad=true
+				continue
 			fi
 			case ",$choice," in *",$part,"*) ;; *) choice="$choice${choice:+,}$part" ;; esac
 		done
 		if $bad; then
-			warn "choose 1 to ${#values[@]}"
+			warn "choose 1 to ${#values[@]}, or type an IP address or a host name (without a port)"
+		elif ! $multi && [[ "$choice" == *,* ]]; then
+			warn "choose only one"
 		elif [ -n "$choice" ]; then
 			break
 		fi
@@ -592,7 +654,7 @@ prompt_settings() {
 	fi
 	if ! $INGRESSD_GIVEN; then
 		local host
-		default="$(hosts_of "$(previous --ingressd-https)")"
+		default="$(hosts_of "$INGRESSD_HTTPS")"
 		MULTI=true choose_address host "Where apps are served (ports $(port_of "$INGRESSD_HTTP") and $(port_of "$INGRESSD_HTTPS"))" "${default:-127.0.0.1}" \
 			"this server only, behind your own proxy|127.0.0.1" "every interface|0.0.0.0"
 		INGRESSD_HTTP="$(with_port "$host" "$(port_of "$INGRESSD_HTTP")")"
@@ -689,8 +751,6 @@ prompt_loki() {
 }
 
 prompt_settings
-# The unit file splits words at spaces.
-WEB_ADDR="${WEB_ADDR// /}" INGRESSD_HTTP="${INGRESSD_HTTP// /}" INGRESSD_HTTPS="${INGRESSD_HTTPS// /}"
 warn_cgnat_apps
 resolve_mesh_cidr
 prompt_loki

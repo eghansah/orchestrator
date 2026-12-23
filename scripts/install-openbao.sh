@@ -296,7 +296,7 @@ WEB="$WEB_SCHEME://$WEB_HOST:$WEB_PORT"
 # descriptor so it never appears in the process list. -k is limited to this
 # node's own console, whose certificate is self-signed.
 api() {
-	curl -sS --fail-with-body -k --noproxy '*' \
+	curl -sS --fail-with-body -k --noproxy '*' --connect-timeout 5 \
 		-K <(printf 'header = "Authorization: Bearer %s"\n' "$(cat "$DATA_DIR/admin-token")") \
 		-H 'Content-Type: application/json' --data-binary @- "$WEB$1"
 }
@@ -304,6 +304,7 @@ api() {
 ca_json="$(awk '{printf "%s\\n", $0}' "$TLS_DIR/ca.crt")"
 # Retries cover the wait for the web console and for Raft leader election.
 ca_added=false
+log "connecting to the web console at $WEB"
 for _ in $(seq 60); do
 	if printf '{"label":"installer OpenBao CA","pem":"%s","appliesToOpenBao":true}' "$ca_json" |
 		api /api/trusted-cas >"$TMP/api.out" 2>&1; then
