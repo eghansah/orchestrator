@@ -309,8 +309,22 @@ func (s *Server) proxyProtocolCheck(ctx context.Context, p doctorProbes, cfgPath
 		cfgPath = defaultHAProxyConfig
 	}
 	hostCfg, _ := p.readCfg(cfgPath)
-	probe := doctor.ProbeProxyProtocol(ctx, p.dial, st.HTTPBind)
-	return doctor.CheckProxyProtocol(st.HTTPBind, probe, hostCfg, cfgPath)
+	bind := probeBind(st.HTTPBind)
+	probe := doctor.ProbeProxyProtocol(ctx, p.dial, bind)
+	return doctor.CheckProxyProtocol(bind, probe, hostCfg, cfgPath)
+}
+
+// probeBind picks the address to probe from a comma-separated bind list: a
+// loopback one, which is what a proxy on this host dials, or else the first.
+func probeBind(list string) string {
+	addrs := strings.Split(list, ",")
+	for _, a := range addrs {
+		a = strings.TrimSpace(a)
+		if host, _, err := net.SplitHostPort(a); err == nil && net.ParseIP(host).IsLoopback() {
+			return a
+		}
+	}
+	return strings.TrimSpace(addrs[0])
 }
 
 // domainChecks probes HTTP-01 reachability for the requested domains, or for

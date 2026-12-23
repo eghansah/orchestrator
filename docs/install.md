@@ -52,10 +52,10 @@ Run in a terminal, `install.sh` asks for anything not given as an option:
 | Data directory, node ID | `--data-dir`, `--node-id` | |
 | Cluster role | `--bootstrap`, `--join` | Joining also asks for the join token and admin token |
 | This node's IP | `--data-addr` | A list, shown when the machine has several addresses |
-| Where apps are served | `--ingressd-http`, `--ingressd-https` | `127.0.0.1` (behind your own proxy), every interface, or one address |
+| Where apps are served | `--ingressd-http`, `--ingressd-https` | `127.0.0.1` (behind your own proxy), every interface, or one or more addresses (`1,3`) |
 | Mesh overlay | `--mesh` | Needed for replicas to be served across nodes |
 | Mesh address range | `--mesh-cidr` | Asked on the first node when the mesh is on; default `172.29.0.0/16`. Checked against this host's networks and asked again on an overlap. Fixed once the cluster has nodes; see [Choosing the address range](mesh-network.md#choosing-the-address-range) |
-| Where the web console listens | `--web-addr` | This server only (`127.0.0.1`), every interface, or one address from the list. The default is the address other nodes reach this node on (`--data-addr`), so the console listens where the cluster does; a re-run offers the address already in use |
+| Where the web console listens | `--web-addr` | This server only (`127.0.0.1`), every interface, or one or more addresses (`1,3`). The default is the address other nodes reach this node on (`--data-addr`), so the console listens where the cluster does; a re-run offers the address already in use |
 | Web console over HTTPS | `--web-tls` | Offered as the default when the console is reachable from the network |
 | LDAP / Active Directory sign-in | `--ldap-addr` and the other `--ldap-*` | See below |
 | OpenBao | `--skip-openbao` | First node only |
@@ -148,7 +148,7 @@ cd orchestrator-offline-<version>-linux-<arch>
 | `--join-token TOKEN` | Cluster join secret |
 | `--node-id`, `--grpc-addr`, `--raft-addr`, `--web-addr`, `--ingress-addr`, `--ingress-tls-addr`, `--dns-addr`, `--data-dir`, `--admin-token`, `--namespace` | Map 1:1 to the orchestrator flags in [production.md's flag reference](production.md#flag-reference) — see there for full semantics |
 | `--data-addr IP` | This node's IP, for traffic between nodes |
-| `--ingressd-http ADDR`, `--ingressd-https ADDR` | Where apps are served (default `127.0.0.1:8080` and `:8443`) |
+| `--ingressd-http ADDR`, `--ingressd-https ADDR` | Where apps are served (default `127.0.0.1:8080` and `:8443`); comma-separated for several |
 | `--no-ingressd-proxy-protocol` | Accept plain HTTP/HTTPS on ingressd. By default it requires the PROXY protocol (HAProxy `send-proxy`) |
 | `--nerdctl PATH` | Use this nerdctl binary instead of the vendored/auto-detected one |
 | `--dry-run` | Print what would happen without doing it |

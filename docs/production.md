@@ -208,7 +208,7 @@ journalctl --user -u orchestrator -f
 | `--admin-token` | auto-generated | Bearer token for ControlService RPCs and web console; loaded from `<data-dir>/admin-token` if omitted |
 | `--ingress-addr` | `:8080` | HTTP ingress proxy listen address; empty to disable |
 | `--dns-addr` | disabled | DNS listen address for `svc.local` zone, e.g. `:5353` |
-| `--web-addr` | `127.0.0.1:7948` | Web console listen address; use `0.0.0.0:7948` with `--web-tls` for remote access; empty to disable |
+| `--web-addr` | `127.0.0.1:7948` | Web console listen addresses, comma-separated (see [Listening on several interfaces](#listening-on-several-interfaces)); use `0.0.0.0:7948` with `--web-tls` for remote access; empty to disable |
 | `--data-addr` | auto-detected (first IPv4) | This node's IP: the ingress/service backend address, and what other nodes connect to when the node listens on `0.0.0.0`. Set it on a machine with several networks |
 | `--nerdctl` | `nerdctl` | Path to the nerdctl binary |
 | `--namespace` | `orchestrator` | nerdctl namespace for managed containers |
@@ -218,6 +218,27 @@ journalctl --user -u orchestrator -f
 | `--node-dead-after` | `0` (off) | Let workloads move off a node that has sent no state report for this long, e.g. `10m`. See "Node failure and fencing" |
 
 ---
+
+### Listening on several interfaces
+
+`--web-addr`, `--ingressd-http` and `--ingressd-https` each take one address or a
+comma-separated list, without spaces in a service unit:
+
+```
+--web-addr 127.0.0.1:7948,100.64.0.5:7948
+--ingressd-http 127.0.0.1:8080,192.168.1.20:8080
+--ingressd-https 127.0.0.1:8443,192.168.1.20:8443
+```
+
+An address the host does not have yet does not stop the others. The console
+retries it; `ingressd` starts without it and is replaced, with a short break in
+ingress, once it appears. The first OpenBao setup and `ctl doctor` use a
+loopback address from the list if there is one.
+
+Publishing apps on a Tailscale (`100.64.0.0/10`) address has crashed rootless
+containerd in testing (RootlessKit 3.4.0, `thread exhaustion`). Until that is
+resolved, serve apps on `127.0.0.1` or on every interface behind a firewall. The
+web console is not affected.
 
 ## Ports
 

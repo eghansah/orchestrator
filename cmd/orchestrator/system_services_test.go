@@ -256,3 +256,46 @@ func TestReconcileIngressdProxyProtocol(t *testing.T) {
 		t.Fatalf("state does not record the PROXY protocol: %+v", st)
 	}
 }
+
+// Each address gets its own port mapping; one the host does not have yet is
+// left out, and the container is replaced once it appears.
+func TestReconcileIngressdSeveralAddresses(t *testing.T) {
+	cfg, state, calls, _ := fakeSystemRuntime(t)
+	if err := os.WriteFile(state, []byte("running\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg.ingressdHTTP = "127.0.0.1:10000,192.0.2.9:10000"
+	cfg.ingressdHTTPS = "127.0.0.1:10001,192.0.2.9:10001"
+	present := false
+	old := hostHasAddr
+	hostHasAddr = func(a string) bool { return present || !strings.HasPrefix(a, "192.0.2.") }
+	defer func() { hostHasAddr = old }()
+
+	reconcile := func() string {
+		t.Helper()
+		if err := os.WriteFile(calls, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := reconcileIngressd(context.Background(), cfg, false); err != nil {
+			t.Fatal(err)
+		}
+		log, err := os.ReadFile(calls)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(log)
+	}
+
+	log := reconcile()
+	if !strings.Contains(log, "-p 127.0.0.1:10000:80 -p 127.0.0.1:10001:443") || strings.Contains(log, "192.0.2.9") {
+		t.Fatalf("absent address not left out: %s", log)
+	}
+	if log := reconcile(); strings.Contains(log, "run -d") {
+		t.Fatalf("replaced while the address is still absent: %s", log)
+	}
+	present = true
+	log = reconcile()
+	if want := "-p 127.0.0.1:10000:80 -p 192.0.2.9:10000:80 -p 127.0.0.1:10001:443 -p 192.0.2.9:10001:443"; !strings.Contains(log, want) {
+		t.Fatalf("want %q in: %s", want, log)
+	}
+}

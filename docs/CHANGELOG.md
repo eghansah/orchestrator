@@ -4,6 +4,18 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## Unreleased
+
+- Added: `--web-addr`, `--ingressd-http` and `--ingressd-https` take a
+  comma-separated list, so a node can listen on some of its interfaces instead
+  of one or all. The installer's two address questions accept several choices
+  (`1,3`).
+- Changed: a console address that cannot be bound yet (a VPN interface that is
+  still coming up) is retried instead of being given up on, and an ingress
+  address the host does not have yet is added once it appears.
+
+---
+
 ## v0.6.0 — Resource limits, a drain that moves workloads, and self-healing (2026-12-22)
 
 **Read before upgrading: `ctl drain` now moves workloads.** It used to only stop
