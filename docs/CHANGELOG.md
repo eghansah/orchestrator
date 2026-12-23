@@ -4,7 +4,7 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
-## Unreleased
+## v0.7.1 — The installer checks addresses (2026-12-23)
 
 - Fixed: the installer asks again when an answer to an address question is not
   an IP address or a host name that resolves, instead of saving it as one, and
