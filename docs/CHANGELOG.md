@@ -4,6 +4,16 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## Unreleased
+
+- Fixed: the installer asks again when an answer to an address question is not
+  an IP address or a host name that resolves, instead of saving it as one, and
+  refuses a `--web-addr` or `--ingressd-*` value that is not `host:port`. A bad
+  value saved by an earlier installer is ignored with a warning.
+- Fixed: the node IP question no longer accepts several addresses.
+
+---
+
 ## v0.7.0 — Listen on several addresses (2026-12-23)
 
 - Added: `--web-addr`, `--ingressd-http` and `--ingressd-https` take a
