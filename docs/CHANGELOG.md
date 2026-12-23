@@ -4,7 +4,7 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
-## Unreleased
+## v0.7.0 — Listen on several addresses (2026-12-23)
 
 - Added: `--web-addr`, `--ingressd-http` and `--ingressd-https` take a
   comma-separated list, so a node can listen on some of its interfaces instead
@@ -13,6 +13,14 @@ All notable changes to the Orchestrator are documented here.
 - Changed: a console address that cannot be bound yet (a VPN interface that is
   still coming up) is retried instead of being given up on, and an ingress
   address the host does not have yet is added once it appears.
+- Changed: a node now saves its assignments in `agent/assignments.json` under
+  the data directory, so names, ports and newest revisions survive a restart.
+- Known limit: publishing apps on a Tailscale address has crashed rootless
+  containerd (RootlessKit 3.4.0). The installer warns. The web console is not
+  affected.
+
+**Upgrade notes:** if you restore a Raft backup, also delete
+`agent/assignments.json`.
 
 ---
 
