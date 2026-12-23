@@ -148,7 +148,7 @@ func parseFlags() config {
 	flag.StringVar(&cfg.adminToken, "admin-token", "", "bearer token for ControlService RPCs (auto-generated if bootstrapping)")
 	flag.StringVar(&cfg.webPassword, "web-password", "", "password for web console login (auto-generated if bootstrapping)")
 	flag.BoolVar(&cfg.webDisableMFA, "web-disable-mfa", false, "disable TOTP MFA for web console logins")
-	flag.StringVar(&cfg.webAddr, "web-addr", "127.0.0.1:7948", "web console listen address; use 0.0.0.0:7948 with --web-tls to allow remote access (empty to disable)")
+	flag.StringVar(&cfg.webAddr, "web-addr", "127.0.0.1:7948", "web console listen addresses, comma-separated; use 0.0.0.0:7948 with --web-tls to allow remote access (empty to disable)")
 	flag.StringVar(&cfg.webPrefix, "web-prefix", "", "URL prefix for the web console, e.g. /console (empty = serve at root)")
 	flag.BoolVar(&cfg.webTLS, "web-tls", false, "serve the web console over HTTPS (uses the node's self-signed cert unless --web-tls-cert/--web-tls-key are set)")
 	flag.StringVar(&cfg.webTLSCert, "web-tls-cert", "", "path to a PEM certificate (chain) for the web console; requires --web-tls-key")
@@ -161,8 +161,8 @@ func parseFlags() config {
 	flag.StringVar(&cfg.namespace, "namespace", "orchestrator", "nerdctl namespace for managed containers")
 	flag.StringVar(&cfg.containerdAddr, "containerd-addr", "", "containerd socket path (auto-detected from XDG_RUNTIME_DIR if empty)")
 	flag.StringVar(&cfg.registryAddr, "registry-addr", "127.0.0.1:5000", "built-in local container registry listen address (empty to disable)")
-	flag.StringVar(&cfg.ingressdHTTP, "ingressd-http", "127.0.0.1:8080", "host:port for ingressd HTTP bind (empty to disable ingressd auto-deploy)")
-	flag.StringVar(&cfg.ingressdHTTPS, "ingressd-https", "127.0.0.1:8443", "host:port for ingressd HTTPS bind")
+	flag.StringVar(&cfg.ingressdHTTP, "ingressd-http", "127.0.0.1:8080", "host:port for ingressd HTTP bind, comma-separated for several (empty to disable ingressd auto-deploy)")
+	flag.StringVar(&cfg.ingressdHTTPS, "ingressd-https", "127.0.0.1:8443", "host:port for ingressd HTTPS bind, comma-separated for several")
 	flag.BoolVar(&cfg.ingressdProxyProtocol, "ingressd-proxy-protocol", true, "require the PROXY protocol on ingressd, as sent by a host HAProxy with send-proxy; set =false if clients or a proxy without it connect to ingressd directly")
 	flag.BoolVar(&cfg.mesh, "mesh", false, "enable the userland WireGuard mesh overlay (see docs/mesh-network.md)")
 	flag.IntVar(&cfg.meshListenPort, "mesh-listen-port", 51820, "local UDP port for the mesh WireGuard device (must be ≥1024)")
@@ -412,7 +412,8 @@ func main() {
 			GroupDN:        cfg.ldapGroupDN,
 		})
 		webSrv.SetSystemServices(services)
-		httpSrv := newWebServer(cfg.webAddr, webSrv.Handler())
+		httpSrv := newWebServer("", webSrv.Handler())
+		serve := httpSrv.Serve
 		if cfg.webTLS {
 			webCert := tlsCert
 			if cfg.webTLSCert != "" {
@@ -420,17 +421,15 @@ func main() {
 				dieOnErr(err, "load web console TLS cert")
 			}
 			httpSrv.TLSConfig = &tls.Config{Certificates: []tls.Certificate{webCert}}
+			serve = func(l net.Listener) error { return httpSrv.ServeTLS(l, "", "") }
+		}
+		listenCtx, stopListening := context.WithCancel(context.Background())
+		defer stopListening()
+		for _, addr := range splitAddrs(cfg.webAddr) {
 			go func() {
-				slog.Info("web console listening (https)", "addr", cfg.webAddr)
-				if err := httpSrv.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
-					slog.Error("web console error", "err", err)
-				}
-			}()
-		} else {
-			go func() {
-				slog.Info("web console listening", "addr", cfg.webAddr)
-				if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-					slog.Error("web console error", "err", err)
+				err := listenAndServe(listenCtx, addr, serve)
+				if err != nil && err != http.ErrServerClosed && listenCtx.Err() == nil {
+					slog.Error("web console error", "addr", addr, "err", err)
 				}
 			}()
 		}
@@ -1602,6 +1601,9 @@ type ingressdState struct {
 	MeshAttached bool   `json:"mesh_attached"` // whether the running container was started with --network mesh0
 	// ProxyProtocol is whether the container was started with --proxy-protocol.
 	ProxyProtocol bool `json:"proxy_protocol"`
+	// MissingBinds are configured addresses the host did not have when the
+	// container was started.
+	MissingBinds []string `json:"missing_binds,omitempty"`
 }
 
 func ingressdStatePath(dataDir string) string {
@@ -1715,7 +1717,9 @@ func reconcileIngressd(ctx context.Context, cfg config, meshReady bool) error {
 		prev.HTTPSBind != cfg.ingressdHTTPS ||
 		prev.ImageDigest != cfg.ingressdImageDigest ||
 		prev.ProxyProtocol != cfg.ingressdProxyProtocol ||
-		(meshReady && !prev.MeshAttached)
+		(meshReady && !prev.MeshAttached) ||
+		// An address left out because the host did not have it has appeared.
+		slices.ContainsFunc(prev.MissingBinds, hostHasAddr)
 
 	// Check whether the container is currently running.
 	state, exists, err := inspectSystemContainer(ctx, cfg, name)
@@ -1760,6 +1764,18 @@ func reconcileIngressd(ctx context.Context, cfg config, meshReady bool) error {
 		}
 	}
 
+	// An address the host does not have would fail the whole container, so
+	// leave it out and replace the container once it appears.
+	httpBinds, httpMissing := splitPresent(cfg.ingressdHTTP)
+	httpsBinds, httpsMissing := splitPresent(cfg.ingressdHTTPS)
+	missing := append(httpMissing, httpsMissing...)
+	if len(httpBinds) == 0 {
+		return fmt.Errorf("ingressd: this host has none of the addresses in --ingressd-http %s", cfg.ingressdHTTP)
+	}
+	if len(missing) > 0 {
+		slog.Warn("ingressd: not listening on addresses this host does not have yet", "addrs", missing)
+	}
+
 	// Pull the image from the local registry.
 	slog.Info("pulling ingressd image", "image", image)
 	if out, err := systemCommand(ctx, cfg, "pull", "--insecure-registry", image); err != nil {
@@ -1786,10 +1802,12 @@ func reconcileIngressd(ctx context.Context, cfg config, meshReady bool) error {
 	}
 	args = append(args,
 		"-v", filepath.Join(cfg.dataDir, "ingress")+":/data/ingress",
-		"-p", cfg.ingressdHTTP+":80",
 	)
-	if cfg.ingressdHTTPS != "" {
-		args = append(args, "-p", cfg.ingressdHTTPS+":443")
+	for _, addr := range httpBinds {
+		args = append(args, "-p", addr+":80")
+	}
+	for _, addr := range httpsBinds {
+		args = append(args, "-p", addr+":443")
 	}
 	args = append(args, image)
 	if cfg.ingressdProxyProtocol {
@@ -1816,6 +1834,7 @@ func reconcileIngressd(ctx context.Context, cfg config, meshReady bool) error {
 		RegistryAddr:  cfg.registryAddr,
 		HTTPBind:      cfg.ingressdHTTP,
 		HTTPSBind:     cfg.ingressdHTTPS,
+		MissingBinds:  missing,
 		ImageDigest:   cfg.ingressdImageDigest,
 		MeshAttached:  meshReady,
 		ProxyProtocol: cfg.ingressdProxyProtocol,

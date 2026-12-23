@@ -57,7 +57,7 @@ func TestInstallerWebAddrPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	functions := "set -euo pipefail\nwarn() { echo \"$*\" >&2; }\n"
-	for _, name := range []string{"ask", "addresses", "choose_address", "previous", "prompt_web_addr", "web_addr_is_local"} {
+	for _, name := range []string{"ask", "addresses", "choose_address", "previous", "hosts_of", "with_port", "port_of", "prompt_web_addr", "web_addr_is_local"} {
 		f := regexp.MustCompile(`(?ms)^` + name + `\(\) \{.*?^\}$`).Find(script)
 		if f == nil {
 			t.Fatalf("install.sh has no function %s", name)
@@ -79,6 +79,10 @@ if web_addr_is_local; then echo local; else echo remote; fi
 	if err := os.WriteFile(installed, []byte("ExecStart=/usr/local/bin/orchestrator --web-addr 100.94.68.104:9000\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	multi := t.TempDir() + "/orchestrator.service"
+	if err := os.WriteFile(multi, []byte("ExecStart=/usr/local/bin/orchestrator --web-addr 127.0.0.1:7948,100.94.68.104:7948\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct{ name, start, given, data, addrs, unit, input, want, scope string }{
 		{"two addresses, no data addr: this server only", "127.0.0.1:7948", "false", "", "two", "", "\n", "127.0.0.1:7948", "local"},
 		{"data addr is the default", "127.0.0.1:7948", "false", "100.94.68.104", "two", "", "\n", "100.94.68.104:7948", "remote"},
@@ -87,6 +91,11 @@ if web_addr_is_local; then echo local; else echo remote; fi
 		{"this server only", "127.0.0.1:7948", "false", "100.94.68.104", "two", "", "1\n", "127.0.0.1:7948", "local"},
 		{"a typed address", "127.0.0.1:7948", "false", "", "two", "", "10.1.2.3\n", "10.1.2.3:7948", "remote"},
 		{"a re-run keeps the installed address and port", "100.94.68.104:9000", "false", "192.168.1.20", "two", installed, "\n", "100.94.68.104:9000", "remote"},
+		{"several, by number", "127.0.0.1:7948", "false", "", "two", "", "1, 4\n", "127.0.0.1:7948,100.94.68.104:7948", "remote"},
+		{"several, number and typed, repeated", "127.0.0.1:7948", "false", "", "two", "", "1,10.1.2.3,1\n", "127.0.0.1:7948,10.1.2.3:7948", "remote"},
+		{"every interface absorbs the rest", "127.0.0.1:7948", "false", "", "two", "", "1,2\n", "0.0.0.0:7948", "remote"},
+		{"out of range is asked again", "127.0.0.1:7948", "false", "", "two", "", "1,9\n1\n", "127.0.0.1:7948", "local"},
+		{"a re-run keeps several", "127.0.0.1:7948,100.94.68.104:7948", "false", "", "two", multi, "\n", "127.0.0.1:7948,100.94.68.104:7948", "remote"},
 		{"--web-addr given: no question", "0.0.0.0:7948", "true", "100.94.68.104", "two", "", "", "0.0.0.0:7948", "remote"},
 	} {
 		unit := c.unit

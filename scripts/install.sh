@@ -102,14 +102,14 @@ Cluster topology (passed through to the orchestrator systemd unit):
   --node-id ID             This node's ID (default: hostname)
   --grpc-addr ADDR         gRPC listen address (default: 0.0.0.0:7946)
   --raft-addr ADDR         Raft transport address (default: 0.0.0.0:7947)
-  --web-addr ADDR          Web console listen address (default: 127.0.0.1:7948, or the installed value)
+  --web-addr ADDR[,ADDR]   Web console listen addresses (default: 127.0.0.1:7948, or the installed value)
   --ingress-addr ADDR      In-process HTTP ingress address (default: disabled; ingressd owns 8080)
   --ingress-tls-addr ADDR  In-process HTTPS ingress address (default: disabled; ingressd owns 8443)
   --dns-addr ADDR          svc.local DNS listen address (default: 0.0.0.0:5353)
   --data-addr IP           Routable node address for container traffic
   --registry-addr ADDR     Local image registry address (empty disables it)
-  --ingressd-http ADDR     ingressd host HTTP binding (default: 127.0.0.1:8080)
-  --ingressd-https ADDR    ingressd host HTTPS binding (default: 127.0.0.1:8443)
+  --ingressd-http ADDR[,ADDR]   ingressd host HTTP bindings (default: 127.0.0.1:8080)
+  --ingressd-https ADDR[,ADDR]  ingressd host HTTPS bindings (default: 127.0.0.1:8443)
   --ingressd-proxy-protocol  Require the PROXY protocol on ingressd (default), as sent
                            by a host HAProxy with send-proxy
   --no-ingressd-proxy-protocol  accept plain HTTP/HTTPS instead, for clients or a
@@ -347,10 +347,32 @@ addresses() {
 		awk '$2 !~ /^(docker|br-|veth|virbr|cni|nerdctl)/ { sub(/\/.*/, "", $4); print $4, $2 }'
 }
 
+# The listen options take a comma-separated list of host:port.
+# hosts_of LIST prints the hosts, with_port HOSTS PORT puts a port on each, and
+# port_of LIST prints the first port.
+hosts_of() {
+	local a out="" list
+	IFS=, read -ra list <<<"$1"
+	for a in "${list[@]}"; do out="$out${out:+,}${a%:*}"; done
+	printf '%s' "$out"
+}
+with_port() {
+	local h out="" list
+	IFS=, read -ra list <<<"$1"
+	for h in "${list[@]}"; do out="$out${out:+,}$h:$2"; done
+	printf '%s' "$out"
+}
+port_of() {
+	local first="${1%%,*}"
+	printf '%s' "${first##*:}"
+}
+
 # choose_address VAR "question" default "extra choice|value"... — offers the
 # extra choices, then this machine's addresses. An address may also be typed.
+# With MULTI=true several may be picked, and default and VAR are comma-separated.
 choose_address() {
 	local var="$1" question="$2" default="$3" line choice i=0 picked=""
+	local multi="${MULTI:-false}" prompt="Choose a number or type an address" part parts found bad
 	shift 3
 	local values=() labels=()
 	for line in "$@"; do
@@ -365,17 +387,50 @@ choose_address() {
 	echo "$question:"
 	for i in "${!values[@]}"; do
 		printf '  %d) %s\n' "$((i + 1))" "${labels[$i]}"
-		[ "${values[$i]}" != "$default" ] || picked=$((i + 1))
+	done
+	if $multi; then
+		prompt="Choose one or more, e.g. 1,3 (numbers or addresses)"
+	fi
+	# Show the default as menu numbers where it is in the menu.
+	IFS=, read -ra parts <<<"$default"
+	for part in "${parts[@]}"; do
+		found="$part"
+		for i in "${!values[@]}"; do
+			[ "${values[$i]}" != "$part" ] || found=$((i + 1))
+		done
+		picked="$picked${picked:+,}$found"
 	done
 	while true; do
-		ask choice "Choose a number or type an address" "${picked:-${default:-1}}"
-		[[ "$choice" =~ ^[0-9]+$ ]] || break
-		if [ "$choice" -ge 1 ] && [ "$choice" -le "${#values[@]}" ]; then
-			choice="${values[$((choice - 1))]}"
+		if $multi; then
+			read -r -p "$prompt [${picked:-1}]: " choice
+			choice="${choice:-${picked:-1}}"
+			choice="${choice// /}"
+		else
+			ask choice "$prompt" "${picked:-1}"
+		fi
+		IFS=, read -ra parts <<<"$choice"
+		choice="" bad=false
+		for part in "${parts[@]}"; do
+			[ -n "$part" ] || continue
+			if [[ "$part" =~ ^[0-9]+$ ]]; then
+				if [ "$part" -lt 1 ] || [ "$part" -gt "${#values[@]}" ]; then
+					bad=true
+					continue
+				fi
+				part="${values[$((part - 1))]}"
+			fi
+			case ",$choice," in *",$part,"*) ;; *) choice="$choice${choice:+,}$part" ;; esac
+		done
+		if $bad; then
+			warn "choose 1 to ${#values[@]}"
+		elif [ -n "$choice" ]; then
 			break
 		fi
-		warn "choose 1 to ${#values[@]}"
 	done
+	# Every interface already covers the others.
+	if $multi; then
+		case ",$choice," in *,0.0.0.0,*) choice=0.0.0.0 ;; esac
+	fi
 	printf -v "$var" '%s' "$choice"
 }
 
@@ -401,22 +456,50 @@ prompt_web_addr() {
 	local host default
 	! $WEB_ADDR_GIVEN || return 0
 	if [ -n "$(previous --web-addr)" ]; then
-		default="${WEB_ADDR%:*}"
+		default="$(hosts_of "$WEB_ADDR")"
 	elif [ -n "$DATA_ADDR" ]; then
 		default="$DATA_ADDR"
 	elif [ "$(addresses | wc -l)" -eq 1 ]; then
 		default="$(addresses | awk '{print $1}')"
 	else
-		default="${WEB_ADDR%:*}"
+		default="$(hosts_of "$WEB_ADDR")"
 	fi
-	choose_address host "Where the web console listens (port ${WEB_ADDR##*:})" "$default" \
+	MULTI=true choose_address host "Where the web console listens (port $(port_of "$WEB_ADDR"))" "$default" \
 		"this server only|127.0.0.1" "every interface|0.0.0.0"
-	WEB_ADDR="$host:${WEB_ADDR##*:}"
+	WEB_ADDR="$(with_port "$host" "$(port_of "$WEB_ADDR")")"
 }
 
 # web_addr_is_local succeeds when the console is reachable only from this server.
 web_addr_is_local() {
-	[[ "$WEB_ADDR" == 127.0.0.1:* || "$WEB_ADDR" == localhost:* ]]
+	local a list
+	IFS=, read -ra list <<<"$WEB_ADDR"
+	for a in "${list[@]}"; do
+		case "$a" in 127.0.0.1:* | localhost:* | "[::1]:"*) ;; *) return 1 ;; esac
+	done
+}
+
+# web_dial_addr prints the console address to use from this server: a loopback
+# or wildcard one if there is one, or else the first.
+web_dial_addr() {
+	local a list
+	IFS=, read -ra list <<<"$WEB_ADDR"
+	for a in "${list[@]}"; do
+		case "${a%:*}" in "" | 127.0.0.1 | localhost | 0.0.0.0 | "[::]" | "[::1]") printf '%s' "$a"; return 0 ;; esac
+	done
+	printf '%s' "${list[0]}"
+}
+
+# warn_cgnat_apps warns about publishing apps on a Tailscale (100.64.0.0/10)
+# address, which rootless port forwarding does not always survive.
+warn_cgnat_apps() {
+	local a list
+	IFS=, read -ra list <<<"$INGRESSD_HTTP,$INGRESSD_HTTPS"
+	for a in "${list[@]}"; do
+		if [[ "${a%:*}" =~ ^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\. ]]; then
+			warn "apps on ${a%:*}: publishing on a Tailscale address can crash rootless containerd (seen with RootlessKit 3.4.0). 127.0.0.1, or every interface behind a firewall, avoids it"
+			return 0
+		fi
+	done
 }
 
 # mesh_cidr_check prints why a range cannot be used on this host, and fails; the
@@ -509,12 +592,11 @@ prompt_settings() {
 	fi
 	if ! $INGRESSD_GIVEN; then
 		local host
-		default="$(previous --ingressd-https)"
-		default="${default%:*}"
-		choose_address host "Where apps are served (ports ${INGRESSD_HTTP##*:} and ${INGRESSD_HTTPS##*:})" "${default:-127.0.0.1}" \
+		default="$(hosts_of "$(previous --ingressd-https)")"
+		MULTI=true choose_address host "Where apps are served (ports $(port_of "$INGRESSD_HTTP") and $(port_of "$INGRESSD_HTTPS"))" "${default:-127.0.0.1}" \
 			"this server only, behind your own proxy|127.0.0.1" "every interface|0.0.0.0"
-		INGRESSD_HTTP="$host:${INGRESSD_HTTP##*:}"
-		INGRESSD_HTTPS="$host:${INGRESSD_HTTPS##*:}"
+		INGRESSD_HTTP="$(with_port "$host" "$(port_of "$INGRESSD_HTTP")")"
+		INGRESSD_HTTPS="$(with_port "$host" "$(port_of "$INGRESSD_HTTPS")")"
 	fi
 
 	if ! $MESH; then
@@ -607,6 +689,9 @@ prompt_loki() {
 }
 
 prompt_settings
+# The unit file splits words at spaces.
+WEB_ADDR="${WEB_ADDR// /}" INGRESSD_HTTP="${INGRESSD_HTTP// /}" INGRESSD_HTTPS="${INGRESSD_HTTPS// /}"
+warn_cgnat_apps
 resolve_mesh_cidr
 prompt_loki
 
@@ -1051,14 +1136,15 @@ restart_changed_services "$ACTIVE_BEFORE" "$ORCH_CHANGED" "$PROXYD_CHANGED"
 OPENBAO_BUNDLE="$(find "$SCRIPT_DIR" -maxdepth 1 -name 'openbao-linux-*.tar.gz' | head -1)"
 # A re-run without --bootstrap still counts if this node already has OpenBao.
 if [ -n "$OPENBAO_BUNDLE" ] && ! $SKIP_OPENBAO && { $BOOTSTRAP || [ -d "$DATA_DIR/openbao" ]; }; then
-	bao_args=(--data-dir "$DATA_DIR" --web-port "${WEB_ADDR##*:}")
+	bao_web="$(web_dial_addr)"
+	bao_args=(--data-dir "$DATA_DIR" --web-port "${bao_web##*:}")
 	[ -n "${OPENBAO_ADDR:-$DATA_ADDR}" ] && bao_args+=(--addr "${OPENBAO_ADDR:-$DATA_ADDR}")
 	$WEB_TLS && bao_args+=(--web-tls)
 	interactive || bao_args+=(--no-prompt)
 	# A console bound to one address is not reachable over loopback.
-	case "${WEB_ADDR%:*}" in
+	case "${bao_web%:*}" in
 	""|0.0.0.0|"[::]") ;;
-	*) bao_args+=(--web-host "${WEB_ADDR%:*}") ;;
+	*) bao_args+=(--web-host "${bao_web%:*}") ;;
 	esac
 	run bash "$SCRIPT_DIR/install-openbao.sh" "${bao_args[@]}"
 fi
@@ -1072,15 +1158,20 @@ fi
 
 DETECTED_IP="${DATA_ADDR:-$(hostname -I 2>/dev/null | awk '{print $1}')}"
 GRPC_PORT="${GRPC_ADDR##*:}"
-WEB_PORT="${WEB_ADDR##*:}"
 WEB_SCHEME=http
 $WEB_TLS && WEB_SCHEME=https
-case "${WEB_ADDR%:*}" in
-127.0.0.1|localhost|"[::1]")
-	WEB_URL="$WEB_SCHEME://127.0.0.1:$WEB_PORT on this node; from elsewhere: ssh -L $WEB_PORT:127.0.0.1:$WEB_PORT $USER@${DETECTED_IP:-<this-node-ip>}" ;;
-""|0.0.0.0|"[::]") WEB_URL="$WEB_SCHEME://${DETECTED_IP:-<this-node-ip>}:$WEB_PORT" ;;
-*) WEB_URL="$WEB_SCHEME://$WEB_ADDR" ;;
-esac
+WEB_URL=""
+IFS=, read -ra WEB_LIST <<<"$WEB_ADDR"
+for web in "${WEB_LIST[@]}"; do
+	port="${web##*:}"
+	case "${web%:*}" in
+	127.0.0.1|localhost|"[::1]")
+		url="$WEB_SCHEME://127.0.0.1:$port on this node; from elsewhere: ssh -L $port:127.0.0.1:$port $USER@${DETECTED_IP:-<this-node-ip>}" ;;
+	""|0.0.0.0|"[::]") url="$WEB_SCHEME://${DETECTED_IP:-<this-node-ip>}:$port" ;;
+	*) url="$WEB_SCHEME://$web" ;;
+	esac
+	WEB_URL="$WEB_URL${WEB_URL:+$'\n               '}$url"
+done
 
 cat <<EOF
 
