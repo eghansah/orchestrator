@@ -346,6 +346,22 @@ message ActualContainer {
   string release = 12;       // app release the container runs; "" otherwise
   string health = 13;        // "healthy", "unhealthy" or "" (unknown or unchecked)
   string health_detail = 14; // the last failed health check
+  ReplicaMTLS mtls = 15;     // set on an application container that has a proxy
+  bool replace = 16;         // the node asks for this replica to be placed again
+}
+
+// ReplicaMTLS is what a node observed about one replica's workload proxy.
+message ReplicaMTLS {
+  bool   proxy_running  = 1;
+  bool   isolated       = 2;
+  bool   requires_tls   = 3;
+  string applied        = 4;
+  string wanted         = 5;
+  string cert_serial    = 6;
+  int64  cert_not_after = 7; // unix seconds; 0 if none
+  string renewal_error  = 8;
+  string error          = 9;
+  string proxy_ip       = 10;
 }
 
 message ActualStack {

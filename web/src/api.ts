@@ -137,6 +137,53 @@ export interface MutationResult {
   error?: string;
 }
 
+export interface MTLSReplica {
+  workload_id: string;
+  name: string;
+  node_id: string;
+  enforcement: "enforced" | "permissive" | "opted-out" | "not-enforced" | "unsupported";
+  reason: string;
+  cert_serial: string;
+  cert_not_after: string; // unix seconds; "0" without a certificate
+  renewal_error: string;
+}
+export interface MTLSService {
+  service: string;
+  inbound_opt_out: boolean;
+  opt_out_effective: boolean;
+  restrict_callers: boolean;
+  allowed_callers: string[];
+  proxy_protocol: boolean;
+  updated_by: string;
+  updated_at: string;
+  ports: number[];
+  replicas: MTLSReplica[];
+}
+export interface MTLSReport {
+  mode: "off" | "permissive" | "strict";
+  prohibit_opt_out: boolean;
+  default_callers: "any" | "none";
+  cert_ttl_seconds: string;
+  renew_before_seconds: string;
+  cas: { id: string; signing: boolean; created_at: string; not_after: string }[];
+  services: MTLSService[];
+  audit: { at: string; actor: string; service: string; detail: string }[];
+}
+export interface MTLSSettingsRequest {
+  mode: string;
+  prohibit_opt_out: boolean;
+  default_callers: string;
+  cert_ttl_seconds: number;
+  renew_before_seconds: number;
+}
+export interface MTLSPolicyRequest {
+  service: string;
+  inbound_opt_out?: boolean;
+  restrict_callers?: boolean;
+  allowed_callers?: string[];
+  proxy_protocol?: boolean;
+}
+
 export type SecretScope = "workload" | "global";
 
 export interface SecretDeclarations {
@@ -948,6 +995,12 @@ export const api = {
     request<Domain>("POST", `/api/domains/${id}/acme`, config),
   renewDomainOpenBao: (id: string) =>
     request<Domain>("POST", `/api/domains/${id}/renew`, {}),
+  getMTLS: (service?: string) =>
+    request<MTLSReport>("GET", "/api/mtls" + (service ? `?service=${encodeURIComponent(service)}` : "")),
+  setMTLSSettings: (req: Partial<MTLSSettingsRequest>) => request<MTLSReport>("POST", "/api/mtls/settings", req),
+  setMTLSPolicy: (req: MTLSPolicyRequest) => request<MTLSReport>("POST", "/api/mtls/policy", req),
+  rotateMTLSCA: (action: "add" | "activate" | "retire", ca_id?: string) =>
+    request<MTLSReport>("POST", "/api/mtls/ca", { action, ca_id }),
   getIngressTLSPolicy: () => request<IngressTLSPolicy>("GET", "/api/ingress-tls-policy"),
   setIngressTLSPolicy: (policy: IngressTLSPolicy) =>
     request<IngressTLSPolicy>("POST", "/api/ingress-tls-policy", policy),

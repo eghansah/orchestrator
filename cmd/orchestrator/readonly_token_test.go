@@ -52,6 +52,7 @@ func TestReadOnlyTokenCanOnlyRead(t *testing.T) {
 		"ListService": true, "ListSecrets": true, "ListDeletedItems": true, "ListConfigValues": true,
 		"ListCronJobs": true, "ListCronFirings": true, "GetBaoSealStatus": true,
 		"ListApps": true, "ListReleases": true, "GetRelease": true, "ListRegistries": true,
+		"GetMTLS":         true, // policy and certificate expiry, never keys
 		"InspectWorkload": true, // GetWorkloadLogs is not: container output is whatever the app printed
 	}
 	// Every method in the service, so a new one is checked too.

@@ -54,6 +54,7 @@ import (
 	"github.com/eghansah/orchestrator/internal/systemservices"
 	"github.com/eghansah/orchestrator/internal/tlsutil"
 	"github.com/eghansah/orchestrator/internal/webui"
+	"github.com/eghansah/orchestrator/internal/wlmtls"
 	"github.com/eghansah/orchestrator/pkg/types"
 )
 
@@ -111,6 +112,7 @@ type config struct {
 	mesh           bool   // enable the WireGuard mesh overlay
 	meshListenPort int    // local UDP port for WireGuard (>= 1024)
 	meshEndpoint   string // externally reachable WireGuard endpoint (host:port); default dataAddr:meshListenPort
+	meshRoaming    bool   // take peers' addresses from their packets instead of keeping the configured ones
 	meshBackend    string // "container" (default) or "netstack"
 	meshCIDR       string // mesh address range for a new cluster; "" = meshcidr.Default
 	checkMeshCIDR  string // --check-mesh-cidr: report overlaps with this host and exit
@@ -128,6 +130,9 @@ type config struct {
 	nettestImageDigest     string // manifest digest of the embedded nettest image
 	fetcherImageTag        string // repo:tag for the secret-fetcher image
 	fetcherImageDigest     string // manifest digest of the embedded secret-fetcher image
+	mtlsImageTag           string // repo:tag for the workload proxy image
+	mtlsImageDigest        string // manifest digest of the embedded proxy image
+	mtlsCIDR               string // private replica subnets are carved from this
 }
 
 func parseFlags() config {
@@ -167,7 +172,9 @@ func parseFlags() config {
 	flag.BoolVar(&cfg.mesh, "mesh", false, "enable the userland WireGuard mesh overlay (see docs/mesh-network.md)")
 	flag.IntVar(&cfg.meshListenPort, "mesh-listen-port", 51820, "local UDP port for the mesh WireGuard device (must be ≥1024)")
 	flag.StringVar(&cfg.meshEndpoint, "mesh-endpoint", "", "externally reachable WireGuard endpoint host:port (default: data-addr:mesh-listen-port)")
+	flag.BoolVar(&cfg.meshRoaming, "mesh-roaming", false, "let this node take a mesh peer's address from the packets it sends; only for peers whose --mesh-endpoint cannot be reached, such as behind NAT")
 	flag.DurationVar(&cfg.nodeDeadAfter, "node-dead-after", 0, "let workloads move off a node that has sent no state report for this long, e.g. 10m (0 = never; drain or remove the node instead)")
+	flag.StringVar(&cfg.mtlsCIDR, "mtls-cidr", "10.231.0.0/16", "range for the per-replica private networks of workload mTLS; node-local, never routed between nodes. It must not overlap any network this node's containers reach")
 	flag.StringVar(&cfg.meshCIDR, "mesh-cidr", "", "mesh address range for a NEW cluster (default "+meshcidr.Default+"); ignored once any node has a mesh subnet. It must not overlap any network this node's containers reach")
 	flag.StringVar(&cfg.checkMeshCIDR, "check-mesh-cidr", "", "check a mesh range against this host's networks, print any overlap, and exit (used by install.sh)")
 	flag.StringVar(&cfg.meshBackend, "mesh-backend", "container", `WireGuard device backend: "container" (meshrouterd, default) or "netstack" (in-process userland)`)
@@ -337,6 +344,14 @@ func main() {
 			cfg.fetcherImageTag = fetcherTag
 			cfg.fetcherImageDigest = dig
 		}
+		// The workload proxy image (HAProxy plus mtlsproxy).
+		proxyTag := "mtlsproxy:" + sanitizeImageTag(version)
+		if dig, err := reg.Load(localregistry.MtlsProxyTar, proxyTag); err != nil {
+			slog.Warn("local registry: failed to load the workload proxy image", "err", err)
+		} else if dig != "" {
+			cfg.mtlsImageTag = proxyTag
+			cfg.mtlsImageDigest = dig
+		}
 		regSrv := newHTTPServer(cfg.registryAddr, reg.Handler())
 		go func() {
 			slog.Info("local registry listening", "addr", cfg.registryAddr, "images", reg.ImageCount())
@@ -399,6 +414,13 @@ func main() {
 	if grpcAdvertise != cfg.grpcAddr {
 		ctrl.DialSelfAt(loopbackAddr(cfg.grpcAddr))
 	}
+
+	// Workload mTLS: one proxy per replica. It does nothing until the cluster
+	// sets a mode. See docs/workload-mtls.md.
+	mtlsMgr, err := newMTLSManager(cfg, peer, nc, observations, ctrl, tlsCert)
+	dieOnErr(err, "set up workload mTLS")
+	ag.SetMTLS(mtlsMgr)
+	ns.ctrl = ctrl
 
 	// 5b. Web console (optional) ----------------------------------------------
 	if cfg.webAddr != "" {
@@ -493,7 +515,7 @@ func main() {
 		switch cfg.meshBackend {
 		case "netstack":
 			deviceFactory = func(meshAddr string) (meshd.Device, error) {
-				return meshd.NewNetstackDevice(meshAddr, meshd.DefaultMTU)
+				return meshd.NewNetstackDevice(meshAddr, meshd.DefaultMTU, cfg.meshRoaming)
 			}
 		default: // "container"
 			deviceFactory = meshd.NewContainerDeviceFactory(cfg.dataDir)
@@ -563,7 +585,8 @@ func main() {
 	go acmeCertificateLoop(ctx, peer)
 
 	// Once we are leader, register this node in the cluster state.
-	go selfRegisterLoop(ctx, peer, cfg.nodeID, grpcAdvertise, cfg.dataAddr, ownCertDER, meshPubKey, meshEndpoint, cfg.meshCIDR)
+	go selfRegisterLoop(ctx, peer, cfg.nodeID, grpcAdvertise, cfg.dataAddr, ownCertDER, meshPubKey, meshEndpoint, cfg.meshCIDR, cfg.mtlsImageTag != "")
+	go mtlsMgr.Run(ctx)
 
 	// Keep the local WireGuard peer set in sync with cluster state, and ensure the
 	// per-node mesh0 nerdctl network exists so managed containers get mesh IPs.
@@ -654,6 +677,8 @@ func newGRPCServerWithTokens(cert tls.Certificate, isPinned func([]byte) bool, a
 
 // nodeServer wraps agent.Agent and overrides Heartbeat with Raft membership logic.
 type nodeServer struct {
+	ctrl *control.Server
+
 	*agent.Agent
 	peer       *internraft.Peer
 	observed   *observed.Store // what every node reports
@@ -961,7 +986,7 @@ func nodeResources() types.NodeResources {
 // record into the Raft state once so the cluster knows its gRPC address and
 // cert, then keeps its mesh identity current (followers do the same through
 // their heartbeats).
-func selfRegisterLoop(ctx context.Context, peer *internraft.Peer, nodeID, grpcAddr, dataIP string, ownCertDER []byte, meshPubKey, meshEndpoint, meshRange string) {
+func selfRegisterLoop(ctx context.Context, peer *internraft.Peer, nodeID, grpcAddr, dataIP string, ownCertDER []byte, meshPubKey, meshEndpoint, meshRange string, strictByDefault bool) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
@@ -1001,6 +1026,14 @@ func selfRegisterLoop(ctx context.Context, peer *internraft.Peer, nodeID, grpcAd
 						slog.Warn("could not set the mesh range yet; retrying", "err", err)
 						continue
 					}
+				}
+			}
+			// A new cluster starts strict. An existing one stays off until an
+			// administrator migrates it.
+			if strictByDefault {
+				if err := defaultStrictMTLS(peer); err != nil {
+					slog.Warn("could not enable workload mTLS for the new cluster yet; retrying", "err", err)
+					continue
 				}
 			}
 			n := types.Node{
@@ -1485,6 +1518,7 @@ func logConfig(cfg config) {
 		"mesh", cfg.mesh,
 		"mesh-listen-port", cfg.meshListenPort,
 		"mesh-endpoint", cfg.meshEndpoint,
+		"mesh-roaming", cfg.meshRoaming,
 		"ldap-addr", cfg.ldapAddr,
 		"ldap-tls", cfg.ldapTLS,
 		"ldap-insecure", cfg.ldapInsecure,
@@ -1852,6 +1886,7 @@ type meshrouterdState struct {
 	MeshBridgeDev string `json:"mesh_bridge_dev"`
 	ListenPort    int    `json:"listen_port"`
 	ImageDigest   string `json:"image_digest"`
+	Roaming       bool   `json:"roaming,omitempty"`
 	RlkPortID     int    `json:"rlk_port_id"` // rootlesskit port-mapping ID; 0 if not registered
 	DNS           bool   `json:"dns"`
 }
@@ -1910,6 +1945,7 @@ func reconcileMeshRouter(ctx context.Context, cfg config, meshAddr, meshSubnet, 
 		prev.MeshBridgeDev != meshBridgeDev ||
 		prev.ListenPort != cfg.meshListenPort ||
 		prev.DNS != (cfg.dnsAddr != "") ||
+		prev.Roaming != cfg.meshRoaming ||
 		prev.ImageDigest != cfg.meshrouterdImageDigest
 
 	state, exists, err := inspectSystemContainer(ctx, cfg, name)
@@ -2011,6 +2047,10 @@ func reconcileMeshRouter(ctx context.Context, cfg config, meshAddr, meshSubnet, 
 	if cfg.dnsAddr != "" {
 		args = append(args, "--dns-config", "/data/proxy/config.json")
 	}
+	// Passed only when set, so that an image from before the flag still starts.
+	if cfg.meshRoaming {
+		args = append(args, "--roaming")
+	}
 
 	out, err := startSystemContainer(ctx, cfg, name, args...)
 	if err != nil {
@@ -2037,6 +2077,7 @@ func reconcileMeshRouter(ctx context.Context, cfg config, meshAddr, meshSubnet, 
 		MeshBridgeDev: meshBridgeDev,
 		ListenPort:    cfg.meshListenPort,
 		ImageDigest:   cfg.meshrouterdImageDigest,
+		Roaming:       cfg.meshRoaming,
 		RlkPortID:     portID,
 		DNS:           cfg.dnsAddr != "",
 	})
@@ -2193,7 +2234,8 @@ func ingresscfgWriteLoop(ctx context.Context, peer *internraft.Peer, observation
 		case <-ticker.C:
 			state := peer.State()
 			meshEntries := meshidx.BuildMeshEntries(observations.AllStates(), state)
-			h := ingressStateHash(state) ^ meshEntriesHash(meshEntries)
+			h := ingressStateHash(state) ^ meshEntriesHash(meshEntries) ^
+				fnvStr(string(wlmtls.Settings(state).Mode)+ingresscfg.ClientCertFingerprint(dataDir))
 			if h == lastHash {
 				continue
 			}

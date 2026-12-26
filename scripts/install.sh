@@ -57,6 +57,7 @@ NO_LDAP=false
 MESH=false
 MESH_LISTEN_PORT=51820
 MESH_ENDPOINT=""
+MESH_ROAMING=false
 MESH_BACKEND="container"
 MESH_CIDR=""
 # The range a new cluster starts on; keep in step with meshcidr.Default (a test checks).
@@ -117,6 +118,8 @@ Cluster topology (passed through to the orchestrator systemd unit):
   --mesh                   Enable the WireGuard mesh overlay
   --mesh-listen-port PORT  Mesh UDP listen port (default: 51820)
   --mesh-endpoint ADDR     Public mesh endpoint (default: data address:port)
+  --mesh-roaming           Learn mesh peers' addresses from their packets; only
+                           for peers whose endpoint cannot be reached (NAT)
   --mesh-backend BACKEND   Mesh backend: container or netstack (default: container)
   --mesh-cidr CIDR         Mesh address range for a NEW cluster (default: 172.29.0.0/16).
                            It must not overlap any network containers reach; it is
@@ -178,6 +181,7 @@ while [ $# -gt 0 ]; do
 	--mesh) MESH=true; shift ;;
 	--mesh-listen-port) MESH_LISTEN_PORT="$2"; shift 2 ;;
 	--mesh-endpoint) MESH_ENDPOINT="$2"; shift 2 ;;
+	--mesh-roaming) MESH_ROAMING=true; shift ;;
 	--mesh-backend) MESH_BACKEND="$2"; shift 2 ;;
 	--mesh-cidr) MESH_CIDR="$2"; shift 2 ;;
 	--web-tls) WEB_TLS=true; shift ;;
@@ -1025,6 +1029,10 @@ RUNTIME_FLAGS="$RUNTIME_FLAGS$(ldap_flags)"
 $MESH && RUNTIME_FLAGS="$RUNTIME_FLAGS --mesh --mesh-listen-port $MESH_LISTEN_PORT"
 $MESH && [ -n "$MESH_CIDR" ] && RUNTIME_FLAGS="$RUNTIME_FLAGS --mesh-cidr $MESH_CIDR"
 [ -n "$MESH_ENDPOINT" ] && RUNTIME_FLAGS="$RUNTIME_FLAGS --mesh-endpoint $MESH_ENDPOINT"
+# Kept across re-runs: losing it would cut off a peer behind NAT.
+if $MESH && { $MESH_ROAMING || grep -qs -- ' --mesh-roaming' "$UNIT_FILE"; }; then
+	RUNTIME_FLAGS="$RUNTIME_FLAGS --mesh-roaming"
+fi
 RUNTIME_FLAGS="$RUNTIME_FLAGS --mesh-backend $MESH_BACKEND"
 $WEB_TLS && RUNTIME_FLAGS="$RUNTIME_FLAGS --web-tls"
 [ -n "$WEB_TLS_CERT" ] && RUNTIME_FLAGS="$RUNTIME_FLAGS --web-tls-cert $WEB_TLS_CERT"

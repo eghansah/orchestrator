@@ -297,3 +297,30 @@ func TestGenerateHAProxyCfgDropsMalformedACMEChallenge(t *testing.T) {
 		t.Fatalf("malformed challenge reached the HAProxy config:\n%s", got)
 	}
 }
+
+func TestGenerateHAProxyCfgWorkloadTLS(t *testing.T) {
+	d := newTestDaemon()
+	backend := ingresscfg.Backend{ID: "shop", NodeDataIP: "10.0.0.5", SystemPort: 43000, ContainerPort: 8080,
+		MeshIPs: []string{"100.64.1.2"}, TLSName: "shop.wl.internal"}
+
+	got := d.generateHAProxyCfg(ingresscfg.Config{ClientCert: "abc", Backends: []ingresscfg.Backend{backend}})
+	for _, want := range []string{"server mesh0 100.64.1.2:8080 check ssl crt ", "mtls/client.pem", "verify required verifyhost shop.wl.internal", "check-sni shop.wl.internal"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+
+	// Without an identity, or with a name that could change the line, the
+	// route is refused rather than dialled in plaintext.
+	bad := backend
+	bad.TLSName = "shop.wl.internal verify none"
+	for name, cfg := range map[string]ingresscfg.Config{
+		"no identity": {Backends: []ingresscfg.Backend{backend}},
+		"bad name":    {ClientCert: "abc", Backends: []ingresscfg.Backend{bad}},
+	} {
+		got := d.generateHAProxyCfg(cfg)
+		if !strings.Contains(got, "http-request deny deny_status 503") || strings.Contains(got, "100.64.1.2") {
+			t.Errorf("%s:\n%s", name, got)
+		}
+	}
+}

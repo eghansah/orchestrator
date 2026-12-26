@@ -22,6 +22,7 @@ const (
 	NodeService_Heartbeat_FullMethodName         = "/orchestrator.NodeService/Heartbeat"
 	NodeService_ReportState_FullMethodName       = "/orchestrator.NodeService/ReportState"
 	NodeService_PrepareWorkload_FullMethodName   = "/orchestrator.NodeService/PrepareWorkload"
+	NodeService_SignWorkloadCert_FullMethodName  = "/orchestrator.NodeService/SignWorkloadCert"
 	NodeService_PlaceWorkload_FullMethodName     = "/orchestrator.NodeService/PlaceWorkload"
 	NodeService_RemoveWorkload_FullMethodName    = "/orchestrator.NodeService/RemoveWorkload"
 	NodeService_ExecuteCronFiring_FullMethodName = "/orchestrator.NodeService/ExecuteCronFiring"
@@ -49,6 +50,9 @@ type NodeServiceClient interface {
 	// pulling images and checking the node can deliver the declared secrets. An
 	// agent without it cannot deliver them.
 	PrepareWorkload(ctx context.Context, in *PrepareWorkloadRequest, opts ...grpc.CallOption) (*PrepareWorkloadResponse, error)
+	// SignWorkloadCert issues a workload certificate to a node. The leader
+	// decides the identity from cluster state and the node's own certificate.
+	SignWorkloadCert(ctx context.Context, in *SignWorkloadCertRequest, opts ...grpc.CallOption) (*SignWorkloadCertResponse, error)
 	// PlaceWorkload instructs the agent to start a workload.
 	PlaceWorkload(ctx context.Context, in *PlaceWorkloadRequest, opts ...grpc.CallOption) (*PlaceWorkloadResponse, error)
 	// RemoveWorkload instructs the agent to stop and remove a workload.
@@ -109,6 +113,16 @@ func (c *nodeServiceClient) PrepareWorkload(ctx context.Context, in *PrepareWork
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(PrepareWorkloadResponse)
 	err := c.cc.Invoke(ctx, NodeService_PrepareWorkload_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeServiceClient) SignWorkloadCert(ctx context.Context, in *SignWorkloadCertRequest, opts ...grpc.CallOption) (*SignWorkloadCertResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SignWorkloadCertResponse)
+	err := c.cc.Invoke(ctx, NodeService_SignWorkloadCert_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -215,6 +229,9 @@ type NodeServiceServer interface {
 	// pulling images and checking the node can deliver the declared secrets. An
 	// agent without it cannot deliver them.
 	PrepareWorkload(context.Context, *PrepareWorkloadRequest) (*PrepareWorkloadResponse, error)
+	// SignWorkloadCert issues a workload certificate to a node. The leader
+	// decides the identity from cluster state and the node's own certificate.
+	SignWorkloadCert(context.Context, *SignWorkloadCertRequest) (*SignWorkloadCertResponse, error)
 	// PlaceWorkload instructs the agent to start a workload.
 	PlaceWorkload(context.Context, *PlaceWorkloadRequest) (*PlaceWorkloadResponse, error)
 	// RemoveWorkload instructs the agent to stop and remove a workload.
@@ -259,6 +276,9 @@ func (UnimplementedNodeServiceServer) ReportState(context.Context, *ReportStateR
 }
 func (UnimplementedNodeServiceServer) PrepareWorkload(context.Context, *PrepareWorkloadRequest) (*PrepareWorkloadResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method PrepareWorkload not implemented")
+}
+func (UnimplementedNodeServiceServer) SignWorkloadCert(context.Context, *SignWorkloadCertRequest) (*SignWorkloadCertResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SignWorkloadCert not implemented")
 }
 func (UnimplementedNodeServiceServer) PlaceWorkload(context.Context, *PlaceWorkloadRequest) (*PlaceWorkloadResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method PlaceWorkload not implemented")
@@ -355,6 +375,24 @@ func _NodeService_PrepareWorkload_Handler(srv interface{}, ctx context.Context, 
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(NodeServiceServer).PrepareWorkload(ctx, req.(*PrepareWorkloadRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeService_SignWorkloadCert_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SignWorkloadCertRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeServiceServer).SignWorkloadCert(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeService_SignWorkloadCert_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeServiceServer).SignWorkloadCert(ctx, req.(*SignWorkloadCertRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -510,6 +548,10 @@ var NodeService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "PrepareWorkload",
 			Handler:    _NodeService_PrepareWorkload_Handler,
+		},
+		{
+			MethodName: "SignWorkloadCert",
+			Handler:    _NodeService_SignWorkloadCert_Handler,
 		},
 		{
 			MethodName: "PlaceWorkload",

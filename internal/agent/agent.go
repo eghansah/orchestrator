@@ -72,6 +72,8 @@ type Agent struct {
 
 	logSync func([]types.ActualContainer) // nil when log forwarding is off
 
+	mtls *MTLSManager // nil until SetMTLS
+
 	// Cron execution journal and in-progress runs (see cron.go).
 	cronDir  string // <data-dir>/cron; empty disables the journal
 	cronMu   sync.Mutex
@@ -97,6 +99,12 @@ func (a *Agent) MeshStatus() *meshd.Status {
 // refreshed on every poll. Call before Run.
 func (a *Agent) SetLogSync(fn func([]types.ActualContainer)) {
 	a.logSync = fn
+}
+
+// SetMTLS installs the node's workload mTLS manager. Call before Run.
+func (a *Agent) SetMTLS(m *MTLSManager) {
+	a.mtls = m
+	a.nc.SetProtector(m)
 }
 
 func New(nc *nerdctl.Client, cfg Config) *Agent {
@@ -145,10 +153,20 @@ func (a *Agent) poll(ctx context.Context) error {
 		return fmt.Errorf("list containers: %w", err)
 	}
 
+	if a.mtls != nil {
+		a.mtls.Annotate(containers)
+	}
 	a.checkHealth(ctx, containers)
 
 	if a.logSync != nil {
-		a.logSync(containers)
+		// Proxy logs carry the verified identities and authorization outcomes.
+		logged := slices.Clone(containers)
+		for _, p := range a.nc.Proxies() {
+			c := p.Container
+			c.WorkloadID = p.WorkloadID
+			logged = append(logged, c)
+		}
+		a.logSync(logged)
 	}
 
 	var stacks []types.ActualStack

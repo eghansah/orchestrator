@@ -543,6 +543,8 @@ func actualContainerToProto(c ActualContainer) *gen.ActualContainer {
 		Release:        c.Release,
 		Health:         c.Health,
 		HealthDetail:   c.HealthDetail,
+		Mtls:           replicaMTLSToProto(c.MTLS),
+		Replace:        c.Replace,
 	}
 }
 
@@ -562,7 +564,39 @@ func actualContainerFromProto(c *gen.ActualContainer) ActualContainer {
 		Release:        c.Release,
 		Health:         c.Health,
 		HealthDetail:   c.HealthDetail,
+		MTLS:           replicaMTLSFromProto(c.Mtls),
+		Replace:        c.Replace,
 	}
+}
+
+func replicaMTLSToProto(m *ReplicaMTLS) *gen.ReplicaMTLS {
+	if m == nil {
+		return nil
+	}
+	out := &gen.ReplicaMTLS{
+		ProxyRunning: m.ProxyRunning, Isolated: m.Isolated, RequiresTls: m.RequiresTLS,
+		Applied: m.Applied, Wanted: m.Wanted, CertSerial: m.CertSerial,
+		RenewalError: m.RenewalError, Error: m.Error, ProxyIp: m.ProxyIP,
+	}
+	if !m.CertNotAfter.IsZero() {
+		out.CertNotAfter = m.CertNotAfter.Unix()
+	}
+	return out
+}
+
+func replicaMTLSFromProto(m *gen.ReplicaMTLS) *ReplicaMTLS {
+	if m == nil {
+		return nil
+	}
+	out := &ReplicaMTLS{
+		ProxyRunning: m.ProxyRunning, Isolated: m.Isolated, RequiresTLS: m.RequiresTls,
+		Applied: m.Applied, Wanted: m.Wanted, CertSerial: m.CertSerial,
+		RenewalError: m.RenewalError, Error: m.Error, ProxyIP: m.ProxyIp,
+	}
+	if m.CertNotAfter != 0 {
+		out.CertNotAfter = time.Unix(m.CertNotAfter, 0)
+	}
+	return out
 }
 
 func ActualWorkloadStateToProto(s ActualWorkloadState) *gen.ActualWorkloadState {

@@ -1425,6 +1425,110 @@ func (x *RestartWorkloadResponse) GetReason() string {
 	return ""
 }
 
+type SignWorkloadCertRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	WorkloadId    string                 `protobuf:"bytes,1,opt,name=workload_id,json=workloadId,proto3" json:"workload_id,omitempty"` // the replica; empty for a node's own identities
+	System        string                 `protobuf:"bytes,2,opt,name=system,proto3" json:"system,omitempty"`                           // "system:ingress" or "system:health" when not a replica
+	CsrPem        string                 `protobuf:"bytes,3,opt,name=csr_pem,json=csrPem,proto3" json:"csr_pem,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SignWorkloadCertRequest) Reset() {
+	*x = SignWorkloadCertRequest{}
+	mi := &file_node_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SignWorkloadCertRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SignWorkloadCertRequest) ProtoMessage() {}
+
+func (x *SignWorkloadCertRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_node_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SignWorkloadCertRequest.ProtoReflect.Descriptor instead.
+func (*SignWorkloadCertRequest) Descriptor() ([]byte, []int) {
+	return file_node_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *SignWorkloadCertRequest) GetWorkloadId() string {
+	if x != nil {
+		return x.WorkloadId
+	}
+	return ""
+}
+
+func (x *SignWorkloadCertRequest) GetSystem() string {
+	if x != nil {
+		return x.System
+	}
+	return ""
+}
+
+func (x *SignWorkloadCertRequest) GetCsrPem() string {
+	if x != nil {
+		return x.CsrPem
+	}
+	return ""
+}
+
+type SignWorkloadCertResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CertPem       string                 `protobuf:"bytes,1,opt,name=cert_pem,json=certPem,proto3" json:"cert_pem,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SignWorkloadCertResponse) Reset() {
+	*x = SignWorkloadCertResponse{}
+	mi := &file_node_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SignWorkloadCertResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SignWorkloadCertResponse) ProtoMessage() {}
+
+func (x *SignWorkloadCertResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_node_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SignWorkloadCertResponse.ProtoReflect.Descriptor instead.
+func (*SignWorkloadCertResponse) Descriptor() ([]byte, []int) {
+	return file_node_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *SignWorkloadCertResponse) GetCertPem() string {
+	if x != nil {
+		return x.CertPem
+	}
+	return ""
+}
+
 var File_node_proto protoreflect.FileDescriptor
 
 const file_node_proto_rawDesc = "" +
@@ -1530,16 +1634,24 @@ const file_node_proto_rawDesc = "" +
 	"workloadId\"M\n" +
 	"\x17RestartWorkloadResponse\x12\x1a\n" +
 	"\baccepted\x18\x01 \x01(\bR\baccepted\x12\x16\n" +
-	"\x06reason\x18\x02 \x01(\tR\x06reason*q\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"k\n" +
+	"\x17SignWorkloadCertRequest\x12\x1f\n" +
+	"\vworkload_id\x18\x01 \x01(\tR\n" +
+	"workloadId\x12\x16\n" +
+	"\x06system\x18\x02 \x01(\tR\x06system\x12\x17\n" +
+	"\acsr_pem\x18\x03 \x01(\tR\x06csrPem\"5\n" +
+	"\x18SignWorkloadCertResponse\x12\x19\n" +
+	"\bcert_pem\x18\x01 \x01(\tR\acertPem*q\n" +
 	"\x12CronFiringRunState\x12\x14\n" +
 	"\x10CRON_RUN_UNKNOWN\x10\x00\x12\x14\n" +
 	"\x10CRON_RUN_RUNNING\x10\x01\x12\x15\n" +
 	"\x11CRON_RUN_FINISHED\x10\x02\x12\x18\n" +
-	"\x14CRON_RUN_INTERRUPTED\x10\x032\xef\a\n" +
+	"\x14CRON_RUN_INTERRUPTED\x10\x032\xd2\b\n" +
 	"\vNodeService\x12L\n" +
 	"\tHeartbeat\x12\x1e.orchestrator.HeartbeatRequest\x1a\x1f.orchestrator.HeartbeatResponse\x12R\n" +
 	"\vReportState\x12 .orchestrator.ReportStateRequest\x1a!.orchestrator.ReportStateResponse\x12^\n" +
-	"\x0fPrepareWorkload\x12$.orchestrator.PrepareWorkloadRequest\x1a%.orchestrator.PrepareWorkloadResponse\x12X\n" +
+	"\x0fPrepareWorkload\x12$.orchestrator.PrepareWorkloadRequest\x1a%.orchestrator.PrepareWorkloadResponse\x12a\n" +
+	"\x10SignWorkloadCert\x12%.orchestrator.SignWorkloadCertRequest\x1a&.orchestrator.SignWorkloadCertResponse\x12X\n" +
 	"\rPlaceWorkload\x12\".orchestrator.PlaceWorkloadRequest\x1a#.orchestrator.PlaceWorkloadResponse\x12[\n" +
 	"\x0eRemoveWorkload\x12#.orchestrator.RemoveWorkloadRequest\x1a$.orchestrator.RemoveWorkloadResponse\x12d\n" +
 	"\x11ExecuteCronFiring\x12&.orchestrator.ExecuteCronFiringRequest\x1a'.orchestrator.ExecuteCronFiringResponse\x12X\n" +
@@ -1563,7 +1675,7 @@ func file_node_proto_rawDescGZIP() []byte {
 }
 
 var file_node_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_node_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
+var file_node_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_node_proto_goTypes = []any{
 	(CronFiringRunState)(0),           // 0: orchestrator.CronFiringRunState
 	(*GetContainerLogsRequest)(nil),   // 1: orchestrator.GetContainerLogsRequest
@@ -1588,48 +1700,52 @@ var file_node_proto_goTypes = []any{
 	(*ForwardTCPChunk)(nil),           // 20: orchestrator.ForwardTCPChunk
 	(*RestartWorkloadRequest)(nil),    // 21: orchestrator.RestartWorkloadRequest
 	(*RestartWorkloadResponse)(nil),   // 22: orchestrator.RestartWorkloadResponse
-	(*NodeResources)(nil),             // 23: orchestrator.NodeResources
-	(*ActualWorkloadState)(nil),       // 24: orchestrator.ActualWorkloadState
-	(*Workload)(nil),                  // 25: orchestrator.Workload
-	(*RegistryLogin)(nil),             // 26: orchestrator.RegistryLogin
-	(*RemoveWorkloadRequest)(nil),     // 27: orchestrator.RemoveWorkloadRequest
-	(*RemoveWorkloadResponse)(nil),    // 28: orchestrator.RemoveWorkloadResponse
+	(*SignWorkloadCertRequest)(nil),   // 23: orchestrator.SignWorkloadCertRequest
+	(*SignWorkloadCertResponse)(nil),  // 24: orchestrator.SignWorkloadCertResponse
+	(*NodeResources)(nil),             // 25: orchestrator.NodeResources
+	(*ActualWorkloadState)(nil),       // 26: orchestrator.ActualWorkloadState
+	(*Workload)(nil),                  // 27: orchestrator.Workload
+	(*RegistryLogin)(nil),             // 28: orchestrator.RegistryLogin
+	(*RemoveWorkloadRequest)(nil),     // 29: orchestrator.RemoveWorkloadRequest
+	(*RemoveWorkloadResponse)(nil),    // 30: orchestrator.RemoveWorkloadResponse
 }
 var file_node_proto_depIdxs = []int32{
 	3,  // 0: orchestrator.GetContainerLogsResponse.containers:type_name -> orchestrator.NodeContainerLogs
 	4,  // 1: orchestrator.ForwardHTTPRequest.headers:type_name -> orchestrator.HttpHeader
 	4,  // 2: orchestrator.ForwardHTTPResponse.headers:type_name -> orchestrator.HttpHeader
-	23, // 3: orchestrator.HeartbeatRequest.resources:type_name -> orchestrator.NodeResources
-	24, // 4: orchestrator.ReportStateRequest.state:type_name -> orchestrator.ActualWorkloadState
-	25, // 5: orchestrator.PrepareWorkloadRequest.workload:type_name -> orchestrator.Workload
-	25, // 6: orchestrator.PlaceWorkloadRequest.workload:type_name -> orchestrator.Workload
-	26, // 7: orchestrator.ExecuteCronFiringRequest.registry_logins:type_name -> orchestrator.RegistryLogin
+	25, // 3: orchestrator.HeartbeatRequest.resources:type_name -> orchestrator.NodeResources
+	26, // 4: orchestrator.ReportStateRequest.state:type_name -> orchestrator.ActualWorkloadState
+	27, // 5: orchestrator.PrepareWorkloadRequest.workload:type_name -> orchestrator.Workload
+	27, // 6: orchestrator.PlaceWorkloadRequest.workload:type_name -> orchestrator.Workload
+	28, // 7: orchestrator.ExecuteCronFiringRequest.registry_logins:type_name -> orchestrator.RegistryLogin
 	0,  // 8: orchestrator.GetCronFiringResponse.state:type_name -> orchestrator.CronFiringRunState
 	16, // 9: orchestrator.GetCronFiringResponse.result:type_name -> orchestrator.ExecuteCronFiringResponse
 	7,  // 10: orchestrator.NodeService.Heartbeat:input_type -> orchestrator.HeartbeatRequest
 	9,  // 11: orchestrator.NodeService.ReportState:input_type -> orchestrator.ReportStateRequest
 	11, // 12: orchestrator.NodeService.PrepareWorkload:input_type -> orchestrator.PrepareWorkloadRequest
-	13, // 13: orchestrator.NodeService.PlaceWorkload:input_type -> orchestrator.PlaceWorkloadRequest
-	27, // 14: orchestrator.NodeService.RemoveWorkload:input_type -> orchestrator.RemoveWorkloadRequest
-	15, // 15: orchestrator.NodeService.ExecuteCronFiring:input_type -> orchestrator.ExecuteCronFiringRequest
-	17, // 16: orchestrator.NodeService.GetCronFiring:input_type -> orchestrator.GetCronFiringRequest
-	5,  // 17: orchestrator.NodeService.ForwardHTTP:input_type -> orchestrator.ForwardHTTPRequest
-	19, // 18: orchestrator.NodeService.ForwardTCP:input_type -> orchestrator.ForwardTCPRequest
-	1,  // 19: orchestrator.NodeService.GetContainerLogs:input_type -> orchestrator.GetContainerLogsRequest
-	21, // 20: orchestrator.NodeService.RestartWorkload:input_type -> orchestrator.RestartWorkloadRequest
-	8,  // 21: orchestrator.NodeService.Heartbeat:output_type -> orchestrator.HeartbeatResponse
-	10, // 22: orchestrator.NodeService.ReportState:output_type -> orchestrator.ReportStateResponse
-	12, // 23: orchestrator.NodeService.PrepareWorkload:output_type -> orchestrator.PrepareWorkloadResponse
-	14, // 24: orchestrator.NodeService.PlaceWorkload:output_type -> orchestrator.PlaceWorkloadResponse
-	28, // 25: orchestrator.NodeService.RemoveWorkload:output_type -> orchestrator.RemoveWorkloadResponse
-	16, // 26: orchestrator.NodeService.ExecuteCronFiring:output_type -> orchestrator.ExecuteCronFiringResponse
-	18, // 27: orchestrator.NodeService.GetCronFiring:output_type -> orchestrator.GetCronFiringResponse
-	6,  // 28: orchestrator.NodeService.ForwardHTTP:output_type -> orchestrator.ForwardHTTPResponse
-	20, // 29: orchestrator.NodeService.ForwardTCP:output_type -> orchestrator.ForwardTCPChunk
-	2,  // 30: orchestrator.NodeService.GetContainerLogs:output_type -> orchestrator.GetContainerLogsResponse
-	22, // 31: orchestrator.NodeService.RestartWorkload:output_type -> orchestrator.RestartWorkloadResponse
-	21, // [21:32] is the sub-list for method output_type
-	10, // [10:21] is the sub-list for method input_type
+	23, // 13: orchestrator.NodeService.SignWorkloadCert:input_type -> orchestrator.SignWorkloadCertRequest
+	13, // 14: orchestrator.NodeService.PlaceWorkload:input_type -> orchestrator.PlaceWorkloadRequest
+	29, // 15: orchestrator.NodeService.RemoveWorkload:input_type -> orchestrator.RemoveWorkloadRequest
+	15, // 16: orchestrator.NodeService.ExecuteCronFiring:input_type -> orchestrator.ExecuteCronFiringRequest
+	17, // 17: orchestrator.NodeService.GetCronFiring:input_type -> orchestrator.GetCronFiringRequest
+	5,  // 18: orchestrator.NodeService.ForwardHTTP:input_type -> orchestrator.ForwardHTTPRequest
+	19, // 19: orchestrator.NodeService.ForwardTCP:input_type -> orchestrator.ForwardTCPRequest
+	1,  // 20: orchestrator.NodeService.GetContainerLogs:input_type -> orchestrator.GetContainerLogsRequest
+	21, // 21: orchestrator.NodeService.RestartWorkload:input_type -> orchestrator.RestartWorkloadRequest
+	8,  // 22: orchestrator.NodeService.Heartbeat:output_type -> orchestrator.HeartbeatResponse
+	10, // 23: orchestrator.NodeService.ReportState:output_type -> orchestrator.ReportStateResponse
+	12, // 24: orchestrator.NodeService.PrepareWorkload:output_type -> orchestrator.PrepareWorkloadResponse
+	24, // 25: orchestrator.NodeService.SignWorkloadCert:output_type -> orchestrator.SignWorkloadCertResponse
+	14, // 26: orchestrator.NodeService.PlaceWorkload:output_type -> orchestrator.PlaceWorkloadResponse
+	30, // 27: orchestrator.NodeService.RemoveWorkload:output_type -> orchestrator.RemoveWorkloadResponse
+	16, // 28: orchestrator.NodeService.ExecuteCronFiring:output_type -> orchestrator.ExecuteCronFiringResponse
+	18, // 29: orchestrator.NodeService.GetCronFiring:output_type -> orchestrator.GetCronFiringResponse
+	6,  // 30: orchestrator.NodeService.ForwardHTTP:output_type -> orchestrator.ForwardHTTPResponse
+	20, // 31: orchestrator.NodeService.ForwardTCP:output_type -> orchestrator.ForwardTCPChunk
+	2,  // 32: orchestrator.NodeService.GetContainerLogs:output_type -> orchestrator.GetContainerLogsResponse
+	22, // 33: orchestrator.NodeService.RestartWorkload:output_type -> orchestrator.RestartWorkloadResponse
+	22, // [22:34] is the sub-list for method output_type
+	10, // [10:22] is the sub-list for method input_type
 	10, // [10:10] is the sub-list for extension type_name
 	10, // [10:10] is the sub-list for extension extendee
 	0,  // [0:10] is the sub-list for field type_name
@@ -1651,7 +1767,7 @@ func file_node_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_node_proto_rawDesc), len(file_node_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   22,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

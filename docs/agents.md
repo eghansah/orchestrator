@@ -117,6 +117,20 @@ Over MCP this is `update_stack` (needs `--allow-writes`).
 remove. The `remove_app` MCP tool likewise removes only with `confirm`. A write
 to something an app owns is refused with exit 5.
 
+## Workload mTLS
+
+`ctl mtls status --json` reports the configured mode and, separately, what is
+enforced for each replica: `enforced`, `permissive`, `opted-out`,
+`not-enforced` or `unsupported`, with a reason. Only `enforced` means a caller
+without an authorized certificate is refused.
+
+`ctl mtls set --mode permissive --wait` and then `--mode strict --wait` enable
+it; `--wait` exits 8 if replicas still do not match at `--timeout`.
+`ctl mtls policy SERVICE --callers a,b` restricts who may call a service. Do not
+opt a service out or lift the prohibition unless the person asked for exactly
+that. MCP offers `mtls_status`, and `restrict_mtls_callers` with
+`--allow-writes`. See [workload-mtls.md](workload-mtls.md).
+
 ## MCP
 
 `ctl mcp` serves the cluster over the Model Context Protocol on stdio. For

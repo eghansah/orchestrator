@@ -185,6 +185,8 @@ doneFlags:
 		tokenCmd(webBase, rest)
 	case "registry":
 		registryCmd(webBase, rest)
+	case "mtls":
+		mtlsCmd(server, rest)
 	case "mesh":
 		meshCmd(webBase, rest)
 	case "version":
@@ -211,6 +213,7 @@ var groupUsage = map[string]string{
 	"domain":   "Usage: ctl domain <list|status|create|cert|renew|csr|import-cert> [flags]",
 	"ingress":  "Usage: ctl ingress <list|create|delete> [flags]",
 	"mesh":     "Usage: ctl mesh <cidr|set-cidr RANGE|status> [flags]",
+	"mtls":     "Usage: ctl mtls <status|set|policy SERVICE|ca add|ca activate ID|ca retire ID> [flags]",
 	"network":  "Usage: ctl network troubleshoot [flags]",
 	"registry": "Usage: ctl registry <list|add|update|rm> [flags]",
 	"secret":   "Usage: ctl secret <list|create|delete|set|unset> [flags]",
@@ -248,6 +251,7 @@ Commands:
   context  List, switch, add or remove saved clusters
   token   List, create or revoke API tokens
   registry  List, add, update or remove the registry logins every node pulls with
+  mtls    Workload mTLS: enforcement status, cluster settings, per-service policy
   mesh    Show or change the cluster's mesh range, and a node's mesh status
   domain  Manage domains and their TLS certificates (including Let's Encrypt)
   deploy  Deploy an app from a Compose file and follow it

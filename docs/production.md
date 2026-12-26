@@ -209,6 +209,7 @@ journalctl --user -u orchestrator -f
 | `--ingress-addr` | `:8080` | HTTP ingress proxy listen address; empty to disable |
 | `--dns-addr` | disabled | DNS listen address for `svc.local` zone, e.g. `:5353` |
 | `--web-addr` | `127.0.0.1:7948` | Web console listen addresses, comma-separated (see [Listening on several interfaces](#listening-on-several-interfaces)); use `0.0.0.0:7948` with `--web-tls` for remote access; empty to disable |
+| `--mtls-cidr` | `10.231.0.0/16` | Node-local range for the private networks of [workload mTLS](workload-mtls.md); must not overlap a network containers reach |
 | `--data-addr` | auto-detected (first IPv4) | This node's IP: the ingress/service backend address, and what other nodes connect to when the node listens on `0.0.0.0`. Set it on a machine with several networks |
 | `--nerdctl` | `nerdctl` | Path to the nerdctl binary |
 | `--namespace` | `orchestrator` | nerdctl namespace for managed containers |
@@ -386,6 +387,16 @@ the connection address; a valid target can be saved while nothing is running.
   its workloads alone. Aliases are included in export/import, referenced by
   workload name and kind.
 - Mixed versions: only upgraded nodes apply alias changes and serve aliases.
+
+### Mesh peer addresses
+
+Each node sends to the other nodes' `--mesh-endpoint` (by default its data
+address and `--mesh-listen-port`) and keeps sending there. WireGuard would
+otherwise switch to the address a peer's packets appear to come from, which
+behind RootlessKit is a port that does not accept the replies, so no traffic
+passes. A node whose peers cannot be reached at their endpoint, such as peers
+behind NAT, needs `--mesh-roaming` to learn their addresses instead. Set it on
+the node doing the learning, not on the node behind NAT.
 
 ### Mesh privileges
 
@@ -578,6 +589,15 @@ The web console has the same options under Domains (create form) and on a domain
 ---
 
 ## Security
+
+### Traffic between workloads
+
+Workload mTLS puts a proxy beside each replica so that only authorized
+workloads can call a service. A new cluster starts with it in `strict` mode; an
+existing one stays `off` until enabled. **Read
+[workload-mtls.md](workload-mtls.md) before relying on it**: it lists the
+configuration, migration and rollback steps, and what is not supported
+(including Compose stacks) or not yet verified.
 
 ### Admin token (ControlService + web console)
 

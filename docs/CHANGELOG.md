@@ -4,6 +4,23 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## Unreleased
+
+- Added: workload mTLS. A proxy beside each replica carries its TCP traffic
+  under mutual TLS, with a certificate per replica, caller lists, per-service
+  opt-out and a cluster-wide prohibition. `ctl mtls`, a console page and MCP
+  tools. See [workload-mtls.md](workload-mtls.md), including what is not yet
+  verified. Compose stacks are not supported.
+- Changed: a **new** cluster starts in `strict` mode. An existing cluster stays
+  `off` until an operator enables it.
+- Changed: the protocol version is 11.
+- Fixed: mesh traffic between nodes did not pass with rootless containerd at its
+  defaults. WireGuard peers now keep their configured endpoint. **If a node's
+  peers are behind NAT and cannot be reached at their `--mesh-endpoint`, start
+  it with the new `--mesh-roaming`.**
+
+---
+
 ## v0.7.1 — The installer checks addresses (2026-12-23)
 
 - Fixed: the installer asks again when an answer to an address question is not
