@@ -42,7 +42,7 @@ header,section{display:block}header{padding:54px 0 0}canvas{display:block;width:
 <nav>
 <a class="brand" href="#"><svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 9 16 2 30 9 16 16Z M2 16 16 23 30 16 M2 23 16 30 30 23"/></svg>Orchestrator</a>
 <a href="#features">Features</a>
-<a href="https://github.com/eghansah/orchestrator/tree/main/docs">Docs</a>
+<a href="overview.html">Docs</a>
 <a class="outline" href="https://github.com/eghansah/orchestrator">GitHub ↗</a>
 </nav>
 <main>
@@ -51,7 +51,7 @@ header,section{display:block}header{padding:54px 0 0}canvas{display:block;width:
 <small>● &nbsp; OPEN SOURCE · LINUX</small>
 <h1>Orchestrate<br>containers.<br><span>Stay rootless.</span></h1>
 <p>Deploy containers and Compose stacks across a Linux cluster. Run the same binary on every node, without root privileges.</p>
-<div class="actions"><button class="primary" onclick="setup.showModal()">Get started &nbsp; →</button><a class="outline" href="https://github.com/eghansah/orchestrator#build-from-source-single-node">Quickstart ↗</a></div>
+<div class="actions"><button class="primary" onclick="setup.showModal()">Get started &nbsp; →</button><a class="outline" href="overview.html#build-from-source-single-node">Quickstart ↗</a></div>
 </div>
 <canvas width="1320" height="1320" aria-label="Three connected servers with workloads on each node and an elected leader"></canvas>
 </header>
@@ -64,7 +64,7 @@ header,section{display:block}header{padding:54px 0 0}canvas{display:block;width:
 <dialog id="setup"><button style="float:right" onclick="setup.close()" aria-label="Close">×</button><h2>Install Orchestrator</h2><p>Linux x86_64 with systemd</p>
 <div class="command"><code>curl -fsSL https://raw.githubusercontent.com/eghansah/orchestrator/main/scripts/get.sh | sudo bash</code><button id="copy">Copy</button></div>
 <p>The installer uses sudo to set up a dedicated runtime user. This install path is still untested on a clean machine.</p><br>
-<a href="https://github.com/eghansah/orchestrator/blob/main/docs/install.md">Installer options ↗</a></dialog>
+<a href="install.html">Installer options ↗</a></dialog>
 <script>
 const command = document.querySelector('code')
 document.querySelector('#copy').onclick = async function(){

@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Overview · Orchestrator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090d10;color:#f5f7fa;font:16px Arial,sans-serif;--mint:#6fffd2;--line:#253036}
+main,nav{width:min(1160px,90%);margin:auto}
+nav,.brand,.actions,nav a,button,.command{display:flex;align-items:center;gap:12px}
+nav{height:86px;border-bottom:1px solid var(--line);gap:34px;font-size:14px}
+a{color:inherit;text-decoration:none}
+a:hover,button:hover{color:var(--mint)}
+.brand{margin-right:auto;font-size:22px;letter-spacing:-1px;font-weight:bold}
+.brand svg{color:var(--mint)}
+.outline,button{background:transparent;border:1px solid #39434a;border-radius:8px;padding:12px 18px;color:white;font:inherit;cursor:pointer}
+header{position:relative;display:grid;grid-template-columns:49% 51%;align-items:center;padding:55px 0 65px}
+small{font:12px monospace;letter-spacing:1.6px;color:var(--mint)}
+h1{font-size:clamp(54px,5.9vw,84px);letter-spacing:-.064em;line-height:1.02;margin:24px 0}
+span{color:var(--mint)}
+p{color:#a5afb9;line-height:1.6;margin:0}
+header p{font-size:19px;max-width:465px}
+.actions{margin-top:34px;font-weight:bold;font-size:15px}
+.actions>*{padding:16px 22px;border-radius:8px}
+.primary{background:var(--mint);color:#071713}
+.primary:hover{background:white;color:black}
+canvas{width:110%;margin-left:-5%;aspect-ratio:1;pointer-events:none}
+section{display:grid;grid-template-columns:repeat(3,1fr);border-block:1px solid var(--line);padding:40px 0}
+article{padding:0 34px;border-left:1px solid var(--line)}
+article:first-child{padding-left:0;border:0}
+article svg{stroke:var(--mint);fill:none;width:30px;height:30px;stroke-width:1.6}
+h2{font-size:22px;letter-spacing:-.7px;margin:18px 0 10px}
+dialog{background:#11191e;color:white;border:1px solid #354149;border-radius:16px;width:min(600px,94%);padding:28px}
+dialog::backdrop{background:#020508cc}
+.command{margin:18px 0;background:#060a0c;padding:14px;overflow-wrap:anywhere}
+dialog a{color:var(--mint)}
+@media(max-width:800px){
+nav{gap:14px;height:72px}nav a:nth-child(2){display:none}.brand{font-size:18px;gap:6px}nav .outline{padding:9px}
+header,section{display:block}header{padding:54px 0 0}canvas{display:block;width:100%;margin:0}article{border:0;padding:16px 0}.actions>*{padding:14px}header p{font-size:17px}
+}
+</style>
+<style>
+nav{width:94%;max-width:1440px}
+main{display:grid;grid-template-columns:240px minmax(0,1fr) 210px;gap:4vw;width:94%;max-width:1440px;margin:0 auto}
+aside{position:sticky;top:0;max-height:100vh;overflow:auto;padding:32px 0;scrollbar-width:thin;scrollbar-color:#354149 transparent}
+aside a{display:block;font-size:14px;line-height:1.45;padding:7px 10px;color:#adb8c0;border-radius:6px}
+aside a:hover,[aria-current]{background:#16332f;color:var(--mint)}
+aside small{display:block;margin:24px 10px 10px;text-transform:uppercase}
+input{width:100%;background:#11191e;color:white;border:1px solid #354149;border-radius:7px;padding:12px}
+.doc{min-width:0;padding:48px 0 100px;line-height:1.7;color:#c3ccd1;overflow-wrap:anywhere}
+.doc h1{font-size:44px;letter-spacing:-.045em;margin:16px 0 28px}
+.doc h2{font-size:28px;margin-top:44px;border-top:1px solid var(--line);padding-top:26px}
+.doc :is(h1,h2,h3,strong){color:white;line-height:1.22}
+.doc p{color:inherit;margin:16px 0}
+.doc a{color:var(--mint);text-decoration:underline;text-underline-offset:3px}
+pre,code{background:#141e24;border-radius:5px;padding:3px 5px;font:14px/1.65 monospace}
+pre,table{overflow:auto;display:block}
+pre{padding:18px;border:1px solid #2a373f;color:#b2f9df}
+pre code{padding:0}
+table{border-collapse:collapse;font-size:14px}
+td,th{padding:10px;border:1px solid #354149;text-align:left}
+blockquote{border-left:3px solid var(--mint);padding-left:18px;margin:0}
+.doc footer{display:flex;justify-content:space-between;margin-top:48px}
+#menu{display:none}
+@media(max-width:1050px){main{grid-template-columns:230px minmax(0,1fr)}aside:last-child{display:none}}
+@media(max-width:800px){main{display:block;width:90%}aside:first-child{display:none;position:static;max-height:none}aside.open:first-child{display:block}#menu{display:block;margin-top:20px}.doc{padding-top:24px}.doc h1{font-size:34px}}
+</style><nav>
+<a class="brand" href="index.html"><svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 9 16 2 30 9 16 16Z M2 16 16 23 30 16 M2 23 16 30 30 23"/></svg>Orchestrator</a>
+<a href="index.html#features">Features</a>
+<a href="overview.html">Docs</a>
+<a class="outline" href="https://github.com/eghansah/orchestrator">GitHub ↗</a>
+</nav><main>
+<button id="menu" onclick="document.querySelector('aside').classList.toggle('open')">☰ Browse & search docs</button>
+<aside><input type="search" placeholder="Search documentation" aria-label="Search documentation">
+<div id="results" aria-live="polite"></div><div id="links"><small>Getting started</small><a aria-current="page" href="overview.html">Overview</a><a  href="install.html">Installation</a><a  href="server-setup.html">Public server</a><a  href="deploy.html">Manual deployment</a><small>Workloads</small><a  href="apps.html">Deploy an app</a><a  href="templates-secrets-config.html">Secrets and config</a><a  href="agents.html">Scripts and AI agents</a><small>Operations</small><a  href="production.html">Production guide</a><a  href="openbao-setup.html">OpenBao setup</a><a  href="mesh-acceptance.html">Mesh testing</a><small>Project</small><a  href="CHANGELOG.html">Changelog</a><a  href="roadmap.html">Roadmap</a><small>Design & development</small><a  href="app-secrets-design.html">App secrets design</a><a  href="claude-implementation-handoff.html">Claude implementation handoff</a><a  href="control-plane-worker-handoff.html">Control plane worker handoff</a><a  href="crond-design.html">Crond design</a><a  href="hardening-designs.html">Hardening designs</a><a  href="linux-workspaces-handoff.html">Linux workspaces handoff</a><a  href="log-forwarding-design.html">Log forwarding design</a><a  href="mesh-egress-fix-plan.html">Mesh egress fix plan</a><a  href="mesh-network.html">Mesh network</a><a  href="mesh-reliability-handoff.html">Mesh reliability handoff</a><a  href="mesh-wg-router.html">Mesh wg router</a><a  href="paas-design.html">Paas design</a><a  href="paas-implementation-plan.html">Paas implementation plan</a><a  href="services-menu-spec.html">Services menu spec</a><a  href="worker-roles-plan.html">Worker roles plan</a><a  href="workload-secrets-design.html">Workload secrets design</a></div></aside>
+<div class="doc"><small>GETTING STARTED</small>
+<h1 id="orchestrator">Orchestrator</h1>
+<p>A usermode-only distributed container runtime for Linux. Every node runs the same binary; a Raft-elected leader owns the control plane while workloads run on any node. No root, no iptables, no privileged daemons — only <code>nerdctl</code> in rootless mode.</p>
+<p><strong>Features</strong></p>
+<ul>
+<li>Schedule containers and Compose stacks across a cluster, with replicas</li>
+<li>CPU and memory limits, with placement that only uses nodes that have room</li>
+<li>Raft consensus — cluster survives leader failover automatically</li>
+<li>Restarts exited containers, and ones that keep failing their health check</li>
+<li>HAProxy-backed ingress with host/path routing, TLS termination, and HTTPS</li>
+<li>Internal service discovery: <code>api.svc.local</code> DNS + TCP proxy (<code>proxyd</code>)</li>
+<li>mTLS between all nodes, bearer-token auth for operators</li>
+<li>Web console on <code>127.0.0.1:7948</code> (local only unless you say otherwise)</li>
+<li>Deploy an app from a Compose file, with releases, health checks and rollback</li>
+</ul>
+<h2 id="install">Install</h2>
+<p>On Linux x86_64 with systemd:</p>
+<pre><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/eghansah/orchestrator/main/scripts/get.sh | sudo bash
+</code></pre>
+<p>This downloads the <a href="https://github.com/eghansah/orchestrator/releases/latest">latest release</a>,
+and nerdctl and OpenBao from their own projects, checks them, and installs for a
+dedicated user. The orchestrator itself does not run as root. It is early
+software: the <code>sudo</code> path has not been tested on a clean machine.</p>
+<p>To drive a cluster from a laptop, install only the client (Linux or macOS, no
+root, no runtime), then <code>ctl login --server HOST:PORT</code>:</p>
+<pre><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/eghansah/orchestrator/main/scripts/get-ctl.sh | bash
+</code></pre>
+<ul>
+<li><a href="server-setup.html">Setting up a public server</a>: port 443, Tailscale, HAProxy</li>
+<li><a href="install.html">Installer options and offline installs</a></li>
+</ul>
+<h2 id="companion-daemons">Companion daemons</h2>
+<p>Two lightweight sidecar processes run alongside the orchestrator on each node:</p>
+<table>
+<thead>
+<tr>
+<th>Binary</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>proxyd</code></td>
+<td>TCP proxy for named services + <code>svc.local</code> DNS resolver. Reads <code>&lt;data-dir&gt;/proxy/config.json</code> written by the orchestrator.</td>
+</tr>
+<tr>
+<td><code>ingressd</code></td>
+<td>HAProxy supervisor for L7 HTTP/HTTPS ingress. Reads <code>&lt;data-dir&gt;/ingress/config.json</code> and drives a real HAProxy process inside a container.</td>
+</tr>
+</tbody>
+</table>
+<p>Both are file-watching daemons — the orchestrator writes their config files and they reload automatically with zero downtime.</p>
+<h2 id="build-from-source-single-node">Build from source (single node)</h2>
+<pre><code class="language-bash"># Build
+go build -o bin/orchestrator ./cmd/orchestrator
+go build -o bin/ctl         ./cmd/ctl
+go build -o bin/proxyd      ./cmd/proxyd
+go build -o bin/ingressd    ./cmd/ingressd
+
+# Bootstrap a single-node cluster
+./bin/orchestrator \
+  --bootstrap \
+  --data-dir ~/.local/share/orchestrator \
+  --grpc-addr 0.0.0.0:7946 \
+  --raft-addr 127.0.0.1:7947 \
+  --ingress-addr 0.0.0.0:8080 \
+  --registry-addr "" \
+  --ingressd-http "" \
+  --dns-addr :5353 \
+  --web-addr 127.0.0.1:7948
+</code></pre>
+<p>On first boot it generates three secrets and saves them in the data directory
+(<code>~/.local/share/orchestrator/</code>). They are not printed, so they do not end up in the system journal:</p>
+<pre><code>join-token     ← needed when adding nodes
+admin-token    ← CLI / API authentication
+web-password   ← browser login (username: admin)
+</code></pre>
+<p>Verify:</p>
+<pre><code class="language-bash">export ORCHESTRATOR_TOKEN=$(cat ~/.local/share/orchestrator/admin-token)
+./bin/ctl status
+</code></pre>
+<h2 id="multi-node-cluster">Multi-node cluster</h2>
+<p>With the installer, see the multi-node walkthrough in <strong><a href="install.html">docs/install.md</a></strong>. To set nodes up by hand, see <strong><a href="deploy.html">docs/deploy.md</a></strong>.</p>
+<h2 id="cli-quick-reference">CLI quick reference</h2>
+<pre><code class="language-bash"># Workloads
+ctl run   --name nginx nginx:alpine -p 80
+ctl run   --name api myimage --cpus 0.5 --memory 256m
+ctl stack --name myapp -f docker-compose.yml
+ctl stack --update --name myapp -f docker-compose.yml   # change it in place
+ctl ps
+ctl rm &lt;id&gt;
+
+# When something is not working
+ctl inspect &lt;name-or-id&gt;        # why it is not running
+ctl logs &lt;name-or-id&gt;           # what its containers printed
+ctl doctor --image ghcr.io/acme/app:v1 --domain app.example.com   # prerequisites
+
+# Nodes
+ctl nodes
+ctl drain --wait &lt;node-id&gt;   # move its workloads elsewhere
+ctl undrain &lt;node-id&gt;        # let it take workloads again
+
+# HTTP ingress
+ctl ingress create --fqdn &lt;workload&gt; --port 80 --host app.example.com
+ctl ingress list
+
+# Internal services (DNS + TCP)
+ctl service create --name db --fqdn &lt;workload&gt; --port 5432
+ctl service list
+</code></pre>
+<h2 id="documentation">Documentation</h2>
+<table>
+<thead>
+<tr>
+<th>Document</th>
+<th>Contents</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="server-setup.html">docs/server-setup.md</a></td>
+<td>A public server: firewall, Tailscale, port 443, certificates</td>
+</tr>
+<tr>
+<td><a href="install.html">docs/install.md</a></td>
+<td>One-command and offline installs, installer options, multi-node</td>
+</tr>
+<tr>
+<td><a href="deploy.html">docs/deploy.md</a></td>
+<td>Manual cluster deployment including proxyd and ingressd</td>
+</tr>
+<tr>
+<td><a href="apps.html">docs/apps.md</a></td>
+<td>Deploying an app from a Compose file</td>
+</tr>
+<tr>
+<td><a href="agents.html">docs/agents.md</a></td>
+<td>Scripts and AI agents</td>
+</tr>
+<tr>
+<td><a href="production.html">docs/production.md</a></td>
+<td>Full flag reference, security, operations playbook, troubleshooting</td>
+</tr>
+</tbody>
+</table>
+<h2 id="requirements">Requirements</h2>
+<ul>
+<li>Linux kernel ≥ 5.11 (cgroup v2 + user delegation)</li>
+<li><code>nerdctl</code> + <code>containerd</code> in rootless mode</li>
+<li><code>slirp4netns</code> or <code>pasta</code></li>
+<li><code>newuidmap</code> / <code>newgidmap</code> (<code>uidmap</code> package)</li>
+<li>Go 1.27.4+ (build only; the version in <code>go.mod</code>)</li>
+</ul>
+<h2 id="deploying-an-app">Deploying an app</h2>
+<p><code>ctl deploy</code> runs an app from a Compose file: see <a href="apps.html">docs/apps.md</a>.</p>
+<h2 id="scripts-and-ai-agents">Scripts and AI agents</h2>
+<p>Read-only tokens, <code>--json</code>, <code>--wait</code>, diagnosing failures with <code>ctl inspect</code>, <code>ctl logs</code> and <code>ctl doctor</code>, and an MCP server: see <a href="agents.html">docs/agents.md</a>.</p>
+<h2 id="license">License</h2>
+<p>Apache License 2.0. See <a href="https://github.com/eghansah/orchestrator/blob/main/LICENSE">LICENSE</a>.</p><footer><b></b><a href="install.html">Installation →</a></footer></div>
+<aside><small>ON THIS PAGE</small><a href="#install">Install</a><a href="#companion-daemons">Companion daemons</a><a href="#build-from-source-single-node">Build from source (single node)</a><a href="#multi-node-cluster">Multi-node cluster</a><a href="#cli-quick-reference">CLI quick reference</a><a href="#documentation">Documentation</a><a href="#requirements">Requirements</a><a href="#deploying-an-app">Deploying an app</a><a href="#scripts-and-ai-agents">Scripts and AI agents</a><a href="#license">License</a></aside></main>
+<script src="search.js"></script></html>

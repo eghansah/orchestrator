@@ -1,0 +1,594 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Manual deployment · Orchestrator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090d10;color:#f5f7fa;font:16px Arial,sans-serif;--mint:#6fffd2;--line:#253036}
+main,nav{width:min(1160px,90%);margin:auto}
+nav,.brand,.actions,nav a,button,.command{display:flex;align-items:center;gap:12px}
+nav{height:86px;border-bottom:1px solid var(--line);gap:34px;font-size:14px}
+a{color:inherit;text-decoration:none}
+a:hover,button:hover{color:var(--mint)}
+.brand{margin-right:auto;font-size:22px;letter-spacing:-1px;font-weight:bold}
+.brand svg{color:var(--mint)}
+.outline,button{background:transparent;border:1px solid #39434a;border-radius:8px;padding:12px 18px;color:white;font:inherit;cursor:pointer}
+header{position:relative;display:grid;grid-template-columns:49% 51%;align-items:center;padding:55px 0 65px}
+small{font:12px monospace;letter-spacing:1.6px;color:var(--mint)}
+h1{font-size:clamp(54px,5.9vw,84px);letter-spacing:-.064em;line-height:1.02;margin:24px 0}
+span{color:var(--mint)}
+p{color:#a5afb9;line-height:1.6;margin:0}
+header p{font-size:19px;max-width:465px}
+.actions{margin-top:34px;font-weight:bold;font-size:15px}
+.actions>*{padding:16px 22px;border-radius:8px}
+.primary{background:var(--mint);color:#071713}
+.primary:hover{background:white;color:black}
+canvas{width:110%;margin-left:-5%;aspect-ratio:1;pointer-events:none}
+section{display:grid;grid-template-columns:repeat(3,1fr);border-block:1px solid var(--line);padding:40px 0}
+article{padding:0 34px;border-left:1px solid var(--line)}
+article:first-child{padding-left:0;border:0}
+article svg{stroke:var(--mint);fill:none;width:30px;height:30px;stroke-width:1.6}
+h2{font-size:22px;letter-spacing:-.7px;margin:18px 0 10px}
+dialog{background:#11191e;color:white;border:1px solid #354149;border-radius:16px;width:min(600px,94%);padding:28px}
+dialog::backdrop{background:#020508cc}
+.command{margin:18px 0;background:#060a0c;padding:14px;overflow-wrap:anywhere}
+dialog a{color:var(--mint)}
+@media(max-width:800px){
+nav{gap:14px;height:72px}nav a:nth-child(2){display:none}.brand{font-size:18px;gap:6px}nav .outline{padding:9px}
+header,section{display:block}header{padding:54px 0 0}canvas{display:block;width:100%;margin:0}article{border:0;padding:16px 0}.actions>*{padding:14px}header p{font-size:17px}
+}
+</style>
+<style>
+nav{width:94%;max-width:1440px}
+main{display:grid;grid-template-columns:240px minmax(0,1fr) 210px;gap:4vw;width:94%;max-width:1440px;margin:0 auto}
+aside{position:sticky;top:0;max-height:100vh;overflow:auto;padding:32px 0;scrollbar-width:thin;scrollbar-color:#354149 transparent}
+aside a{display:block;font-size:14px;line-height:1.45;padding:7px 10px;color:#adb8c0;border-radius:6px}
+aside a:hover,[aria-current]{background:#16332f;color:var(--mint)}
+aside small{display:block;margin:24px 10px 10px;text-transform:uppercase}
+input{width:100%;background:#11191e;color:white;border:1px solid #354149;border-radius:7px;padding:12px}
+.doc{min-width:0;padding:48px 0 100px;line-height:1.7;color:#c3ccd1;overflow-wrap:anywhere}
+.doc h1{font-size:44px;letter-spacing:-.045em;margin:16px 0 28px}
+.doc h2{font-size:28px;margin-top:44px;border-top:1px solid var(--line);padding-top:26px}
+.doc :is(h1,h2,h3,strong){color:white;line-height:1.22}
+.doc p{color:inherit;margin:16px 0}
+.doc a{color:var(--mint);text-decoration:underline;text-underline-offset:3px}
+pre,code{background:#141e24;border-radius:5px;padding:3px 5px;font:14px/1.65 monospace}
+pre,table{overflow:auto;display:block}
+pre{padding:18px;border:1px solid #2a373f;color:#b2f9df}
+pre code{padding:0}
+table{border-collapse:collapse;font-size:14px}
+td,th{padding:10px;border:1px solid #354149;text-align:left}
+blockquote{border-left:3px solid var(--mint);padding-left:18px;margin:0}
+.doc footer{display:flex;justify-content:space-between;margin-top:48px}
+#menu{display:none}
+@media(max-width:1050px){main{grid-template-columns:230px minmax(0,1fr)}aside:last-child{display:none}}
+@media(max-width:800px){main{display:block;width:90%}aside:first-child{display:none;position:static;max-height:none}aside.open:first-child{display:block}#menu{display:block;margin-top:20px}.doc{padding-top:24px}.doc h1{font-size:34px}}
+</style><nav>
+<a class="brand" href="index.html"><svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 9 16 2 30 9 16 16Z M2 16 16 23 30 16 M2 23 16 30 30 23"/></svg>Orchestrator</a>
+<a href="index.html#features">Features</a>
+<a href="overview.html">Docs</a>
+<a class="outline" href="https://github.com/eghansah/orchestrator">GitHub ↗</a>
+</nav><main>
+<button id="menu" onclick="document.querySelector('aside').classList.toggle('open')">☰ Browse & search docs</button>
+<aside><input type="search" placeholder="Search documentation" aria-label="Search documentation">
+<div id="results" aria-live="polite"></div><div id="links"><small>Getting started</small><a  href="overview.html">Overview</a><a  href="install.html">Installation</a><a  href="server-setup.html">Public server</a><a aria-current="page" href="deploy.html">Manual deployment</a><small>Workloads</small><a  href="apps.html">Deploy an app</a><a  href="templates-secrets-config.html">Secrets and config</a><a  href="agents.html">Scripts and AI agents</a><small>Operations</small><a  href="production.html">Production guide</a><a  href="openbao-setup.html">OpenBao setup</a><a  href="mesh-acceptance.html">Mesh testing</a><small>Project</small><a  href="CHANGELOG.html">Changelog</a><a  href="roadmap.html">Roadmap</a><small>Design & development</small><a  href="app-secrets-design.html">App secrets design</a><a  href="claude-implementation-handoff.html">Claude implementation handoff</a><a  href="control-plane-worker-handoff.html">Control plane worker handoff</a><a  href="crond-design.html">Crond design</a><a  href="hardening-designs.html">Hardening designs</a><a  href="linux-workspaces-handoff.html">Linux workspaces handoff</a><a  href="log-forwarding-design.html">Log forwarding design</a><a  href="mesh-egress-fix-plan.html">Mesh egress fix plan</a><a  href="mesh-network.html">Mesh network</a><a  href="mesh-reliability-handoff.html">Mesh reliability handoff</a><a  href="mesh-wg-router.html">Mesh wg router</a><a  href="paas-design.html">Paas design</a><a  href="paas-implementation-plan.html">Paas implementation plan</a><a  href="services-menu-spec.html">Services menu spec</a><a  href="worker-roles-plan.html">Worker roles plan</a><a  href="workload-secrets-design.html">Workload secrets design</a></div></aside>
+<div class="doc"><small>GETTING STARTED</small>
+<h1 id="deployment-guide">Deployment Guide</h1>
+<p>This guide walks through deploying a production orchestrator cluster on Linux servers. The example uses three nodes — adjust for your topology.</p>
+<blockquote>
+<p>On x86_64 servers with systemd, <a href="install.html">the installer</a> does all of this for
+you. Follow this guide to set nodes up by hand.</p>
+<p>For a full flag reference, security details, and operations playbook see <a href="production.html">production.md</a>.</p>
+</blockquote>
+<hr/>
+<h2 id="1-prepare-each-node">1. Prepare each node</h2>
+<h3 id="os-and-kernel">OS and kernel</h3>
+<p>Requires Linux kernel ≥ 5.11 with cgroup v2 and user namespace delegation enabled. Verify:</p>
+<pre><code class="language-bash"># cgroup v2
+test -f /sys/fs/cgroup/cgroup.controllers &amp;&amp; echo "cgroup v2 active"
+
+# User namespace delegation (Fedora/RHEL — path may differ on Ubuntu)
+cat /sys/fs/cgroup/user.slice/user-$(id -u).slice/cgroup.controllers
+# Should include: cpu memory pids
+</code></pre>
+<p>If delegation is missing, add it as root (once, survives reboots):</p>
+<pre><code class="language-bash">mkdir -p /etc/systemd/system/user@.service.d
+cat &gt; /etc/systemd/system/user@.service.d/delegate.conf &lt;&lt;'EOF'
+[Service]
+Delegate=cpu cpuset io memory pids
+EOF
+systemctl daemon-reload
+</code></pre>
+<h3 id="install-rootless-nerdctl-run-as-the-service-user-not-root">Install rootless nerdctl (run as the service user, not root)</h3>
+<pre><code class="language-bash"># Install uidmap (provides newuidmap/newgidmap)
+# Fedora/RHEL:
+sudo dnf install -y shadow-utils slirp4netns
+# Ubuntu/Debian:
+sudo apt-get install -y uidmap slirp4netns
+
+# Enable lingering so the user's systemd session survives logout
+sudo loginctl enable-linger $USER
+
+# Install containerd rootless + nerdctl
+curl -sSL https://raw.githubusercontent.com/containerd/nerdctl/main/extras/rootless/containerd-rootless-setuptool.sh | bash
+
+# Verify
+nerdctl run --rm hello-world
+</code></pre>
+<hr/>
+<h2 id="2-build-and-distribute-binaries">2. Build and distribute binaries</h2>
+<p>On any machine with Go 1.21+:</p>
+<pre><code class="language-bash">git clone https://github.com/eghansah/orchestrator
+cd orchestrator
+go build -o bin/orchestrator ./cmd/orchestrator
+go build -o bin/ctl         ./cmd/ctl
+go build -o bin/proxyd      ./cmd/proxyd
+go build -o bin/ingressd    ./cmd/ingressd
+</code></pre>
+<p>Copy to each node:</p>
+<pre><code class="language-bash">for NODE in node1 node2 node3; do
+  ssh $NODE mkdir -p ~/bin
+  scp bin/orchestrator bin/ctl bin/proxyd bin/ingressd $NODE:~/bin/
+done
+</code></pre>
+<p>Build the <code>ingressd</code> container image on each node (requires nerdctl and an internet connection for the base image):</p>
+<pre><code class="language-bash"># On each node — the image embeds the ingressd binary and haproxy
+nerdctl build -t ingressd:latest -f cmd/ingressd/Dockerfile .
+</code></pre>
+<hr/>
+<h2 id="3-configure-firewall">3. Configure firewall</h2>
+<p>Open these ports between all cluster nodes (and from operator machines to node1):</p>
+<table>
+<thead>
+<tr>
+<th>Port</th>
+<th>Protocol</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>7946</td>
+<td>TCP</td>
+<td>gRPC — ctl and node-to-node RPC</td>
+</tr>
+<tr>
+<td>7947</td>
+<td>TCP</td>
+<td>Raft consensus</td>
+</tr>
+<tr>
+<td>7948</td>
+<td>TCP</td>
+<td>Web console (only if <code>--web-addr</code> is not loopback; restrict to trusted networks)</td>
+</tr>
+<tr>
+<td>8080</td>
+<td>TCP</td>
+<td>ingressd container HTTP (host HAProxy forwards here)</td>
+</tr>
+<tr>
+<td>8443</td>
+<td>TCP</td>
+<td>ingressd container HTTPS (host HAProxy forwards here)</td>
+</tr>
+</tbody>
+</table>
+<p>Ports 80 and 443 are handled by the <strong>host HAProxy</strong> (see section 9). That process runs as root and is not managed by the orchestrator.</p>
+<p>Example with <code>firewall-cmd</code> (Fedora/RHEL):</p>
+<pre><code class="language-bash">sudo firewall-cmd --permanent --add-port=7946-7947/tcp
+sudo firewall-cmd --permanent --add-port=8080/tcp
+sudo firewall-cmd --permanent --add-port=8443/tcp
+sudo firewall-cmd --reload
+</code></pre>
+<p>Example with <code>ufw</code> (Ubuntu):</p>
+<pre><code class="language-bash">sudo ufw allow 7946:7947/tcp
+sudo ufw allow 8080/tcp
+sudo ufw allow 8443/tcp
+</code></pre>
+<hr/>
+<h2 id="4-bootstrap-the-first-node">4. Bootstrap the first node</h2>
+<p>On <strong>node1</strong> (replace <code>192.168.1.10</code> with node1's actual IP):</p>
+<pre><code class="language-bash">~/bin/orchestrator \
+  --bootstrap \
+  --node-id node1 \
+  --grpc-addr 192.168.1.10:7946 \
+  --raft-addr 192.168.1.10:7947 \
+  --data-dir ~/.local/share/orchestrator \
+  --ingress-addr "" \
+  --ingress-tls-addr "" \
+  --registry-addr "" \
+  --ingressd-http "" \
+  --dns-addr :5353 \
+  --web-addr 127.0.0.1:7948
+</code></pre>
+<p>It generates three secrets on first boot and writes them to <code>~/.local/share/orchestrator/</code>. They are
+not printed, so they do not end up in the system journal:</p>
+<pre><code>join-token       ← share with operators adding new nodes
+admin-token      ← distribute to operators using ctl
+web-password     ← browser login (username: admin)
+</code></pre>
+<p>Verify node1 is healthy:</p>
+<pre><code class="language-bash">export ORCHESTRATOR_TOKEN=$(cat ~/.local/share/orchestrator/admin-token)
+~/bin/ctl --server 192.168.1.10:7946 status
+</code></pre>
+<hr/>
+<h2 id="5-join-additional-nodes">5. Join additional nodes</h2>
+<p>On <strong>node2</strong> (replace addresses and token with your values):</p>
+<pre><code class="language-bash">~/bin/orchestrator \
+  --node-id node2 \
+  --grpc-addr 192.168.1.11:7946 \
+  --raft-addr 192.168.1.11:7947 \
+  --data-dir ~/.local/share/orchestrator \
+  --join 192.168.1.10:7946 \
+  --join-token a3f9c2d1e4b8071f \
+  --admin-token 1b4fe11674167f1a9c72a78dfb374b \
+  --ingress-addr "" \
+  --ingress-tls-addr "" \
+  --registry-addr "" \
+  --ingressd-http "" \
+  --dns-addr :5353 \
+  --web-addr 127.0.0.1:7948
+</code></pre>
+<p>Repeat for node3 (with <code>--node-id node3</code>, <code>--grpc-addr 192.168.1.12:7946</code>, <code>--raft-addr 192.168.1.12:7947</code>).</p>
+<p>Verify all nodes appear:</p>
+<pre><code class="language-bash">~/bin/ctl --server 192.168.1.10:7946 nodes
+</code></pre>
+<p>Expected output:</p>
+<pre><code>ID      ADDRESS               STATUS   CPUS
+node1   192.168.1.10:7946     healthy  4
+node2   192.168.1.11:7946     healthy  4
+node3   192.168.1.12:7946     healthy  4
+</code></pre>
+<hr/>
+<h2 id="6-run-as-a-systemd-user-service">6. Run as a systemd user service</h2>
+<p>Create <code>~/.config/systemd/user/orchestrator.service</code> on <strong>each node</strong>. The bootstrap node needs <code>--bootstrap</code> only on the very first start — remove it after the Raft log is seeded.</p>
+<p><strong>node1</strong> (first start with <code>--bootstrap</code>; remove it after):</p>
+<pre><code class="language-ini">[Unit]
+Description=Orchestrator node daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=%h/bin/orchestrator \
+  --node-id node1 \
+  --grpc-addr 192.168.1.10:7946 \
+  --raft-addr 192.168.1.10:7947 \
+  --data-dir %h/.local/share/orchestrator \
+  --ingress-addr "" \
+  --ingress-tls-addr "" \
+  --registry-addr "" \
+  --ingressd-http "" \
+  --dns-addr :5353 \
+  --web-addr 127.0.0.1:7948
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=default.target
+</code></pre>
+<p><strong>node2 and node3</strong> (replace addresses):</p>
+<pre><code class="language-ini">[Unit]
+Description=Orchestrator node daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=%h/bin/orchestrator \
+  --node-id node2 \
+  --grpc-addr 192.168.1.11:7946 \
+  --raft-addr 192.168.1.11:7947 \
+  --data-dir %h/.local/share/orchestrator \
+  --join 192.168.1.10:7946 \
+  --join-token &lt;join-token&gt; \
+  --admin-token &lt;admin-token&gt; \
+  --ingress-addr "" \
+  --ingress-tls-addr "" \
+  --registry-addr "" \
+  --ingressd-http "" \
+  --dns-addr :5353 \
+  --web-addr 127.0.0.1:7948
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=default.target
+</code></pre>
+<blockquote>
+<p><strong>Note:</strong> Keep both <code>--join-token</code> and <code>--admin-token</code> in the unit, or remove them only after the corresponding credential files have been provisioned in the node's data directory. The daemon persists explicit values supplied during the initial join.</p>
+</blockquote>
+<p>Enable and start on each node:</p>
+<pre><code class="language-bash">systemctl --user daemon-reload
+systemctl --user enable --now orchestrator
+
+# Follow logs
+journalctl --user -u orchestrator -f
+</code></pre>
+<hr/>
+<h2 id="7-configure-ctl-on-operator-machines">7. Configure ctl on operator machines</h2>
+<pre><code class="language-bash"># Save the admin token (picked up automatically)
+mkdir -p ~/.config/orchestrator
+scp node1:~/.local/share/orchestrator/admin-token ~/.config/orchestrator/token
+chmod 600 ~/.config/orchestrator/token
+
+# Point ctl at the cluster (any node works; leader is discovered automatically)
+export ORCHESTRATOR_SERVER=192.168.1.10:7946
+
+# Verify
+ctl --server $ORCHESTRATOR_SERVER status
+</code></pre>
+<hr/>
+<h2 id="8-smoke-test">8. Smoke test</h2>
+<pre><code class="language-bash">SERVER=192.168.1.10:7946
+
+# Run a test container (publish port 80)
+ctl --server $SERVER run --name smoke nginx:alpine -p 80
+
+# Wait for running phase
+ctl --server $SERVER ps
+
+# Create a TCP service
+ctl --server $SERVER service create --name smoke-tcp --fqdn smoke --port 80
+# → created TCP service &lt;id&gt; (system port 40000)
+
+# Hit the TCP service directly on any node
+curl -s -o /dev/null -w "%{http_code}" http://192.168.1.10:40000/
+# → 200
+
+# Clean up
+ctl --server $SERVER service delete &lt;id&gt;
+ctl --server $SERVER rm smoke
+</code></pre>
+<hr/>
+<h2 id="9-deploy-proxyd-and-ingressd">9. Deploy proxyd and ingressd</h2>
+<h3 id="proxyd-tcp-service-proxy-and-dns">proxyd — TCP service proxy and DNS</h3>
+<p><code>proxyd</code> provides DNS resolution for <code>*.svc.local</code> names and TCP-proxies named service traffic to the container that currently holds the workload. It reads <code>&lt;data-dir&gt;/proxy/config.json</code>, which the orchestrator rewrites automatically every 2 seconds when cluster state changes.</p>
+<p>Run it as a systemd user service on <strong>each node</strong>:</p>
+<pre><code class="language-ini"># ~/.config/systemd/user/proxyd.service
+[Unit]
+Description=Orchestrator service proxy and DNS
+After=orchestrator.service
+Requires=orchestrator.service
+
+[Service]
+ExecStart=%h/bin/proxyd \
+  --config %h/.local/share/orchestrator/proxy/config.json \
+  --node-id NODE_ID
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=default.target
+</code></pre>
+<p>Replace <code>NODE_ID</code> with this node's <code>--node-id</code> value. Enable:</p>
+<pre><code class="language-bash">systemctl --user daemon-reload
+systemctl --user enable --now proxyd
+</code></pre>
+<p>proxyd starts even if the config file does not exist yet — it waits and applies the config once the orchestrator writes it.</p>
+<h3 id="ingressd-haproxy-backed-httphttps-ingress">ingressd — HAProxy-backed HTTP/HTTPS ingress</h3>
+<p><code>ingressd</code> watches <code>&lt;data-dir&gt;/ingress/config.json</code> (written by the orchestrator) and drives an HAProxy process inside a container. HAProxy terminates TLS using certs stored in cluster state and routes requests to backends via their service system ports.</p>
+<h4 id="architecture">Architecture</h4>
+<pre><code>                ┌─────────────────────────────────────┐
+  client ──────▶│  host HAProxy  :80 / :443  (root)   │
+                │  TCP passthrough → 127.0.0.1:8080/8443│
+                └──────────────┬──────────────────────┘
+                               │  (PROXY protocol optional)
+                ┌──────────────▼──────────────────────┐
+                │  ingressd container                  │
+                │  HAProxy :80 / :443                  │
+                │  ├── TLS termination (per-domain cert)│
+                │  └── host/path routing → backends    │
+                └─────────────────────────────────────┘
+</code></pre>
+<p>The host HAProxy binds the privileged ports 80 and 443 and forwards raw TCP to the container. The container HAProxy handles SSL termination and L7 routing. This keeps all cert management and routing logic inside the orchestrator cluster without requiring root for the container.</p>
+<h4 id="run-the-ingressd-container">Run the ingressd container</h4>
+<p>The orchestrator starts and maintains <code>ingressd</code> itself (see <code>--ingressd-http</code> / <code>--ingressd-https</code>). It requires the PROXY protocol by default, which the configuration below sends with <code>send-proxy</code>.</p>
+<p>To run it by hand instead, start the orchestrator with <code>--ingressd-http ""</code> and then, on <strong>each node</strong> that should receive public ingress traffic:</p>
+<pre><code class="language-bash">nerdctl run -d \
+  --name ingressd \
+  --restart always \
+  -v ~/.local/share/orchestrator/ingress:/data/ingress \
+  -p 127.0.0.1:8080:80 \
+  -p 127.0.0.1:8443:443 \
+  ingressd:latest \
+  --proxy-protocol   # add this flag when using PROXY protocol on the host HAProxy
+</code></pre>
+<p>The container binds ports 80 and 443 internally and publishes them on <code>127.0.0.1:8080</code> and <code>127.0.0.1:8443</code> on the host. The volume mount gives the container access to the config and cert files written by the orchestrator.</p>
+<h4 id="configure-the-host-haproxy">Configure the host HAProxy</h4>
+<p>Install HAProxy on the host (runs as root to bind privileged ports):</p>
+<pre><code class="language-bash"># Fedora/RHEL
+sudo dnf install -y haproxy
+
+# Ubuntu/Debian
+sudo apt-get install -y haproxy
+</code></pre>
+<p>Write <code>/etc/haproxy/haproxy.cfg</code>:</p>
+<pre><code class="language-haproxy">global
+    log /dev/log local0
+    maxconn 4096
+
+defaults
+    mode tcp
+    timeout connect 5s
+    timeout client  86405s
+    timeout server  86405s
+    log global
+
+# Forward plain HTTP to the ingressd container
+frontend fe_http
+    bind :80
+    default_backend be_ingressd_http
+
+# Forward HTTPS (TLS terminated inside the container)
+frontend fe_https
+    bind :443
+    default_backend be_ingressd_https
+
+backend be_ingressd_http
+    server ingressd 127.0.0.1:8080 send-proxy
+
+backend be_ingressd_https
+    server ingressd 127.0.0.1:8443 send-proxy
+</code></pre>
+<p>The host proxy forwards TCP without knowing which ingress rule will handle a request. Its idle timeouts must exceed the maximum per-rule response timeout (86400 seconds); ingressd enforces each rule's actual timeout. Update an existing host HAProxy configuration and reload it if you use response timeouts above its current limit.</p>
+<blockquote>
+<p>Remove <code>send-proxy</code> from both backend lines if <code>ingressd</code> runs <strong>without</strong> the PROXY protocol (<code>--ingressd-proxy-protocol=false</code> on the orchestrator, or no <code>--proxy-protocol</code> on a hand-run container). The <code>send-proxy</code> / <code>accept-proxy</code> pair preserves the real client IP for logging and X-Forwarded-For.</p>
+</blockquote>
+<p>Enable and start:</p>
+<pre><code class="language-bash">sudo systemctl enable --now haproxy
+</code></pre>
+<hr/>
+<h2 id="10-tcp-services">10. TCP Services</h2>
+<p>A <strong>TCP service</strong> exposes a container as a named, stable TCP endpoint. The cluster auto-assigns a <strong>system port</strong> in the range 40000–42767. proxyd listens on that port on every node's data IP and forwards connections to the container, regardless of which node the container is running on.</p>
+<h3 id="prerequisites">Prerequisites</h3>
+<ul>
+<li>The workload must be running and the container must publish the target port in its spec (e.g. <code>-p 8080</code> in <code>ctl run</code>).</li>
+<li>proxyd must be running on each node (see section 9).</li>
+</ul>
+<h3 id="container-fqdn-format">Container FQDN format</h3>
+<p>The FQDN identifies which container to route traffic to:</p>
+<table>
+<thead>
+<tr>
+<th>Workload type</th>
+<th>FQDN format</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Single container named <code>api</code></td>
+<td><code>api</code></td>
+<td><code>api</code></td>
+</tr>
+<tr>
+<td>Compose stack <code>myapp</code>, service <code>backend</code></td>
+<td><code>backend.myapp</code></td>
+<td><code>backend.myapp</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="create-a-tcp-service">Create a TCP service</h3>
+<pre><code class="language-bash">ctl --server $SERVER service create \
+  --name api \
+  --fqdn ecouniversal \
+  --port 8080
+# → created TCP service abc123 (system port 40000)
+</code></pre>
+<p><code>--name</code> is the short DNS label used to reach the service within the cluster.
+<code>--fqdn</code> is the container FQDN.
+<code>--port</code> is the port the container listens on.</p>
+<h3 id="list-and-delete">List and delete</h3>
+<pre><code class="language-bash">ctl --server $SERVER service list
+# ID        NAME   SYSTEM PORT   CONTAINER FQDN   CONTAINER PORT   AGE
+# abc123    api    40000         ecouniversal      8080             2m
+
+ctl --server $SERVER service delete abc123
+</code></pre>
+<h3 id="reaching-the-service">Reaching the service</h3>
+<table>
+<thead>
+<tr>
+<th>From</th>
+<th>Address</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Any cluster container (via DNS)</td>
+<td><code>api.svc.local:40000</code></td>
+</tr>
+<tr>
+<td>Any node externally</td>
+<td><code>&lt;node-data-ip&gt;:40000</code></td>
+</tr>
+</tbody>
+</table>
+<p>The DNS name (<code>api.svc.local</code>) resolves to the node's data IP via proxyd. The system port is the same on every node, so any node's IP reaches the container regardless of placement.</p>
+<hr/>
+<h2 id="11-web-services">11. Web Services</h2>
+<p>A <strong>web service</strong> routes inbound HTTP/HTTPS traffic to a container based on the <code>Host</code> header and an optional URL path prefix. Each web service gets its own <strong>system port</strong> in the range 43000–45767, managed independently — no TCP service is required first.</p>
+<p>ingressd's HAProxy matches the request, strips the path prefix if configured, and forwards to the container via proxyd.</p>
+<h3 id="prerequisites_1">Prerequisites</h3>
+<ul>
+<li>A <strong>domain</strong> must be registered in the cluster with a valid TLS certificate (see the Domains section in the web console or <code>ctl domain</code> commands).</li>
+<li>ingressd must be running (see section 9).</li>
+<li>The workload must be running and publish the target port.</li>
+</ul>
+<h3 id="create-a-web-service">Create a web service</h3>
+<pre><code class="language-bash">ctl --server $SERVER ingress create \
+  --host myapp.example.com \
+  --fqdn ecouniversal \
+  --port 8080
+# → created web service def456 (system port 43000)
+</code></pre>
+<p>With a path prefix (multiple apps on one domain):</p>
+<pre><code class="language-bash">ctl --server $SERVER ingress create \
+  --host myapp.example.com \
+  --path /api \
+  --fqdn backend.myapp \
+  --port 3000
+
+ctl --server $SERVER ingress create \
+  --host myapp.example.com \
+  --path / \
+  --fqdn frontend.myapp \
+  --port 80
+</code></pre>
+<p>Longest path prefix wins — <code>/api</code> is matched before <code>/</code>.</p>
+<p>The path prefix is <strong>stripped</strong> before the request reaches the container. A request for <code>GET /api/users</code> arrives at the container as <code>GET /users</code>.</p>
+<h3 id="list-and-delete_1">List and delete</h3>
+<pre><code class="language-bash">ctl --server $SERVER ingress list
+# ID        HOST                PATH   CONTAINER FQDN     PORT   SYSTEM PORT   AGE
+# def456    myapp.example.com   /      ecouniversal        8080   43000         5m
+
+ctl --server $SERVER ingress delete def456
+</code></pre>
+<h3 id="via-the-web-console">Via the web console</h3>
+<p>Web services can also be managed from the <strong>Web Services</strong> page in the console, or from the <strong>Domains</strong> page where you can add routes directly to a domain by clicking <strong>Add route</strong>.</p>
+<h3 id="tls">TLS</h3>
+<p>TLS is terminated by ingressd using the certificate stored against the domain. The container receives plain HTTP — no TLS configuration is needed on the container side. Upload or generate a certificate in the <strong>Domains</strong> page before creating the web service.</p>
+<hr/>
+<h2 id="12-access-the-web-console">12. Access the web console</h2>
+<p>The console listens on <code>127.0.0.1</code> only. From your own machine, open a tunnel:</p>
+<pre><code class="language-bash">ssh -L 7948:127.0.0.1:7948 user@192.168.1.10
+</code></pre>
+<p>Then open <code>http://127.0.0.1:7948</code> in a browser. To serve it on the network
+instead, start the node with <code>--web-addr 0.0.0.0:7948 --web-tls</code>. Log in with:</p>
+<ul>
+<li><strong>Username:</strong> <code>admin</code></li>
+<li><strong>Password:</strong> contents of <code>~/.local/share/orchestrator/web-password</code> on node1</li>
+</ul>
+<p>To serve the console over HTTPS, pass <code>--web-tls</code>. With no other flags this reuses the node's own self-signed identity cert (<code>~/.local/share/orchestrator/node.crt</code>), so browsers will show an untrusted-certificate warning on first visit. To use a real certificate instead, pass <code>--web-tls-cert</code>/<code>--web-tls-key</code> with a PEM cert (chain) and key:</p>
+<pre><code>--web-tls --web-tls-cert /path/to/fullchain.pem --web-tls-key /path/to/privkey.pem
+</code></pre>
+<blockquote>
+<p>Recommend enabling <code>--web-tls</code> (or placing the web console and gRPC port (7948, 7946) behind a TLS-terminating reverse proxy) or restricting them to a management VLAN. The ingress proxy (8080) is the only port that needs to be publicly reachable.</p>
+</blockquote>
+<hr/>
+<h2 id="13-upgrading">13. Upgrading</h2>
+<p>Rolling upgrade — no downtime:</p>
+<pre><code class="language-bash"># Rebuild on your build machine
+go build -o bin/orchestrator ./cmd/orchestrator
+go build -o bin/ctl         ./cmd/ctl
+
+# Update each non-leader node first
+for NODE in node2 node3; do
+  scp bin/orchestrator bin/ingressd $NODE:~/bin/
+  ssh $NODE systemctl --user restart orchestrator proxyd
+  # Rebuild and reload ingressd container
+  ssh $NODE "nerdctl build -t ingressd:latest -f orchestrator/cmd/ingressd/Dockerfile orchestrator/ &amp;&amp; nerdctl restart ingressd"
+  sleep 5
+done
+
+# Then the leader (triggers re-election, usually &lt; 2 s)
+scp bin/orchestrator bin/ingressd node1:~/bin/
+ssh node1 systemctl --user restart orchestrator proxyd
+ssh node1 "nerdctl build -t ingressd:latest -f orchestrator/cmd/ingressd/Dockerfile orchestrator/ &amp;&amp; nerdctl restart ingressd"
+
+# Verify
+ctl --server $SERVER status
+</code></pre><footer><a href="server-setup.html">← Public server</a><a href="apps.html">Deploy an app →</a></footer></div>
+<aside><small>ON THIS PAGE</small><a href="#1-prepare-each-node">1. Prepare each node</a><a href="#2-build-and-distribute-binaries">2. Build and distribute binaries</a><a href="#3-configure-firewall">3. Configure firewall</a><a href="#4-bootstrap-the-first-node">4. Bootstrap the first node</a><a href="#5-join-additional-nodes">5. Join additional nodes</a><a href="#6-run-as-a-systemd-user-service">6. Run as a systemd user service</a><a href="#7-configure-ctl-on-operator-machines">7. Configure ctl on operator machines</a><a href="#8-smoke-test">8. Smoke test</a><a href="#9-deploy-proxyd-and-ingressd">9. Deploy proxyd and ingressd</a><a href="#10-tcp-services">10. TCP Services</a><a href="#11-web-services">11. Web Services</a><a href="#12-access-the-web-console">12. Access the web console</a><a href="#13-upgrading">13. Upgrading</a></aside></main>
+<script src="search.js"></script></html>

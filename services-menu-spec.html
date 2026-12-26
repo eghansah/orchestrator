@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Services menu spec · Orchestrator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090d10;color:#f5f7fa;font:16px Arial,sans-serif;--mint:#6fffd2;--line:#253036}
+main,nav{width:min(1160px,90%);margin:auto}
+nav,.brand,.actions,nav a,button,.command{display:flex;align-items:center;gap:12px}
+nav{height:86px;border-bottom:1px solid var(--line);gap:34px;font-size:14px}
+a{color:inherit;text-decoration:none}
+a:hover,button:hover{color:var(--mint)}
+.brand{margin-right:auto;font-size:22px;letter-spacing:-1px;font-weight:bold}
+.brand svg{color:var(--mint)}
+.outline,button{background:transparent;border:1px solid #39434a;border-radius:8px;padding:12px 18px;color:white;font:inherit;cursor:pointer}
+header{position:relative;display:grid;grid-template-columns:49% 51%;align-items:center;padding:55px 0 65px}
+small{font:12px monospace;letter-spacing:1.6px;color:var(--mint)}
+h1{font-size:clamp(54px,5.9vw,84px);letter-spacing:-.064em;line-height:1.02;margin:24px 0}
+span{color:var(--mint)}
+p{color:#a5afb9;line-height:1.6;margin:0}
+header p{font-size:19px;max-width:465px}
+.actions{margin-top:34px;font-weight:bold;font-size:15px}
+.actions>*{padding:16px 22px;border-radius:8px}
+.primary{background:var(--mint);color:#071713}
+.primary:hover{background:white;color:black}
+canvas{width:110%;margin-left:-5%;aspect-ratio:1;pointer-events:none}
+section{display:grid;grid-template-columns:repeat(3,1fr);border-block:1px solid var(--line);padding:40px 0}
+article{padding:0 34px;border-left:1px solid var(--line)}
+article:first-child{padding-left:0;border:0}
+article svg{stroke:var(--mint);fill:none;width:30px;height:30px;stroke-width:1.6}
+h2{font-size:22px;letter-spacing:-.7px;margin:18px 0 10px}
+dialog{background:#11191e;color:white;border:1px solid #354149;border-radius:16px;width:min(600px,94%);padding:28px}
+dialog::backdrop{background:#020508cc}
+.command{margin:18px 0;background:#060a0c;padding:14px;overflow-wrap:anywhere}
+dialog a{color:var(--mint)}
+@media(max-width:800px){
+nav{gap:14px;height:72px}nav a:nth-child(2){display:none}.brand{font-size:18px;gap:6px}nav .outline{padding:9px}
+header,section{display:block}header{padding:54px 0 0}canvas{display:block;width:100%;margin:0}article{border:0;padding:16px 0}.actions>*{padding:14px}header p{font-size:17px}
+}
+</style>
+<style>
+nav{width:94%;max-width:1440px}
+main{display:grid;grid-template-columns:240px minmax(0,1fr) 210px;gap:4vw;width:94%;max-width:1440px;margin:0 auto}
+aside{position:sticky;top:0;max-height:100vh;overflow:auto;padding:32px 0;scrollbar-width:thin;scrollbar-color:#354149 transparent}
+aside a{display:block;font-size:14px;line-height:1.45;padding:7px 10px;color:#adb8c0;border-radius:6px}
+aside a:hover,[aria-current]{background:#16332f;color:var(--mint)}
+aside small{display:block;margin:24px 10px 10px;text-transform:uppercase}
+input{width:100%;background:#11191e;color:white;border:1px solid #354149;border-radius:7px;padding:12px}
+.doc{min-width:0;padding:48px 0 100px;line-height:1.7;color:#c3ccd1;overflow-wrap:anywhere}
+.doc h1{font-size:44px;letter-spacing:-.045em;margin:16px 0 28px}
+.doc h2{font-size:28px;margin-top:44px;border-top:1px solid var(--line);padding-top:26px}
+.doc :is(h1,h2,h3,strong){color:white;line-height:1.22}
+.doc p{color:inherit;margin:16px 0}
+.doc a{color:var(--mint);text-decoration:underline;text-underline-offset:3px}
+pre,code{background:#141e24;border-radius:5px;padding:3px 5px;font:14px/1.65 monospace}
+pre,table{overflow:auto;display:block}
+pre{padding:18px;border:1px solid #2a373f;color:#b2f9df}
+pre code{padding:0}
+table{border-collapse:collapse;font-size:14px}
+td,th{padding:10px;border:1px solid #354149;text-align:left}
+blockquote{border-left:3px solid var(--mint);padding-left:18px;margin:0}
+.doc footer{display:flex;justify-content:space-between;margin-top:48px}
+#menu{display:none}
+@media(max-width:1050px){main{grid-template-columns:230px minmax(0,1fr)}aside:last-child{display:none}}
+@media(max-width:800px){main{display:block;width:90%}aside:first-child{display:none;position:static;max-height:none}aside.open:first-child{display:block}#menu{display:block;margin-top:20px}.doc{padding-top:24px}.doc h1{font-size:34px}}
+</style><nav>
+<a class="brand" href="index.html"><svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 9 16 2 30 9 16 16Z M2 16 16 23 30 16 M2 23 16 30 30 23"/></svg>Orchestrator</a>
+<a href="index.html#features">Features</a>
+<a href="overview.html">Docs</a>
+<a class="outline" href="https://github.com/eghansah/orchestrator">GitHub ↗</a>
+</nav><main>
+<button id="menu" onclick="document.querySelector('aside').classList.toggle('open')">☰ Browse & search docs</button>
+<aside><input type="search" placeholder="Search documentation" aria-label="Search documentation">
+<div id="results" aria-live="polite"></div><div id="links"><small>Getting started</small><a  href="overview.html">Overview</a><a  href="install.html">Installation</a><a  href="server-setup.html">Public server</a><a  href="deploy.html">Manual deployment</a><small>Workloads</small><a  href="apps.html">Deploy an app</a><a  href="templates-secrets-config.html">Secrets and config</a><a  href="agents.html">Scripts and AI agents</a><small>Operations</small><a  href="production.html">Production guide</a><a  href="openbao-setup.html">OpenBao setup</a><a  href="mesh-acceptance.html">Mesh testing</a><small>Project</small><a  href="CHANGELOG.html">Changelog</a><a  href="roadmap.html">Roadmap</a><small>Design & development</small><a  href="app-secrets-design.html">App secrets design</a><a  href="claude-implementation-handoff.html">Claude implementation handoff</a><a  href="control-plane-worker-handoff.html">Control plane worker handoff</a><a  href="crond-design.html">Crond design</a><a  href="hardening-designs.html">Hardening designs</a><a  href="linux-workspaces-handoff.html">Linux workspaces handoff</a><a  href="log-forwarding-design.html">Log forwarding design</a><a  href="mesh-egress-fix-plan.html">Mesh egress fix plan</a><a  href="mesh-network.html">Mesh network</a><a  href="mesh-reliability-handoff.html">Mesh reliability handoff</a><a  href="mesh-wg-router.html">Mesh wg router</a><a  href="paas-design.html">Paas design</a><a  href="paas-implementation-plan.html">Paas implementation plan</a><a aria-current="page" href="services-menu-spec.html">Services menu spec</a><a  href="worker-roles-plan.html">Worker roles plan</a><a  href="workload-secrets-design.html">Workload secrets design</a></div></aside>
+<div class="doc"><small>DESIGN & DEVELOPMENT</small>
+<h1 id="services-menu-and-headless-service-targets">Services menu and headless-service targets</h1>
+<p>Status: implemented 2026-10-23 with automated tests (see "Implementation
+status" at the end); live two-node acceptance pending.
+Complements <a href="mesh-reliability-handoff.html">mesh-reliability-handoff.md</a>.</p>
+<h2 id="scope-and-navigation">Scope and navigation</h2>
+<p>Add a <strong>Services</strong> menu group containing:</p>
+<table>
+<thead>
+<tr>
+<th>Page</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Headless Services</td>
+<td>Persistent internal DNS aliases for selected mesh endpoints</td>
+</tr>
+<tr>
+<td>NodePorts</td>
+<td>Existing TCP Services, exposing a stable TCP port across nodes</td>
+</tr>
+<tr>
+<td>Ingress</td>
+<td>Existing Web Services, routing HTTP/HTTPS by domain and path</td>
+</tr>
+</tbody>
+</table>
+<p>Keep Domains and Networks under Networking, and System Services under
+Administration. Do not add ClusterIP yet: allocating and routing virtual service
+IPs requires a separate design and implementation.</p>
+<p>Rename page titles and create/edit actions consistently. Preserve existing TCP
+Service and Ingress IDs, ports, API contracts and saved configuration. Retain old
+<code>#tcp-services</code> and <code>#web-services</code> links as aliases if routes are renamed.</p>
+<h2 id="creating-a-headless-service">Creating a Headless Service</h2>
+<p>The form has these fields:</p>
+<ol>
+<li><strong>Name:</strong> a unique alias, for example <code>payments-internal</code>. Show its full DNS
+   name, <code>payments-internal.mesh</code>, before saving.</li>
+<li><strong>Workload:</strong> select the logical standalone workload or Compose stack.</li>
+<li><strong>Compose service:</strong> required for a stack, for example <code>api</code>. Never combine
+   unrelated services from the stack under one alias.</li>
+<li><strong>Target:</strong> choose <strong>Replica group</strong> or <strong>Specific replica</strong>.</li>
+<li><strong>Replica:</strong> shown for Specific replica; select the logical replica, such as
+   <code>payments-2</code>. Show its index and current node/status to help identification.
+   A singleton workload has one logical instance.</li>
+<li><strong>Container port:</strong> the port clients should use, such as <code>8080</code>. This is
+   endpoint metadata; it does not create a listener or translate ports.</li>
+</ol>
+<p>For replicated Compose stacks, a specific target selects the stack replica and
+the service instance ordinal within it. For a non-replicated stack, only the
+service ordinal is needed. Replica group selects all eligible instances of the
+chosen service across the logical stack group. Selecting all instances within
+just one stack replica is deferred.</p>
+<p>Show a target preview with resolved endpoint IPs, current availability, and the
+connection address. Save valid targets even when no container is currently
+running. Offer <strong>Edit target</strong> so the alias can be deliberately repointed later.</p>
+<table>
+<thead>
+<tr>
+<th>Selection</th>
+<th>Example alias</th>
+<th>Resolved endpoints</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Replica group <code>payments</code></td>
+<td><code>payments-internal.mesh</code></td>
+<td>Eligible IPs for payments-0, payments-1, payments-2</td>
+</tr>
+<tr>
+<td>Specific replica <code>payments-2</code></td>
+<td><code>payments-pinned.mesh</code></td>
+<td>Current eligible IP of payments-2 only</td>
+</tr>
+<tr>
+<td>Compose group <code>shop</code>, service <code>api</code></td>
+<td><code>shop-api.mesh</code></td>
+<td>Eligible API instance IPs across that stack group</td>
+</tr>
+<tr>
+<td>Stack replica <code>shop-0</code>, service <code>api</code>, ordinal 1</td>
+<td><code>shop-api-pinned.mesh</code></td>
+<td>Current eligible IP of that one API instance</td>
+</tr>
+</tbody>
+</table>
+<h2 id="target-semantics-and-persistence">Target semantics and persistence</h2>
+<ul>
+<li>Persist the service ID, alias, container port, and a typed target in Raft.
+  The target stores a stable logical workload/group reference, selection mode,
+  and, where applicable, replica index, Compose service name and instance ordinal.
+  Define a persistent group ID if the existing state model lacks one; do not
+  persist only a display name or runtime container ID as the target identity.</li>
+<li>Derive current addresses from inspected actual state and authoritative workload
+  assignments. A specific replica follows recreation and movement between nodes.
+  Never expand a specific target into its group through <code>GroupNameForWorkload</code>.</li>
+<li>If a pinned replica disappears or is scaled away, keep its alias configured
+  and show Unavailable. Do not select a different replica or automatically bind
+  to an unrelated workload recreated under the same display name.</li>
+<li>A group includes eligible current replicas as it scales. Initially eligibility
+  means running, valid mesh IP, assigned reporting node healthy/draining, and a
+  non-expired report; it does not imply an application readiness probe passed.</li>
+<li>Headless aliases use the container's mesh IP and container port. They allocate
+  no SystemPort, NodePort, virtual IP or HTTP route. DNS cannot translate ports.
+  Headless discovery applies to both TCP and UDP; do not imply a TCP proxy exists.</li>
+<li>Share typed target resolution with future Ingress/NodePort target selection.
+  Preserve existing exposure behavior during this delivery; migrate legacy
+  <code>ContainerFQDN</code> targets explicitly before using the new model there. Do not
+  require a headless-service object to create an Ingress or NodePort.</li>
+</ul>
+<h2 id="dns-compatibility-and-presentation">DNS, compatibility and presentation</h2>
+<ul>
+<li>Return direct A records for the selected eligible mesh IPs, deduplicated and
+  deterministic, with the mesh zone's existing TTL of 5 seconds. Group answers
+  provide discovery; clients determine connection distribution and retries.</li>
+<li>Keep automatic workload, replica and Compose mesh names working. Reject alias
+  collisions with those names and other aliases, including future conflicting
+  workload submissions. Reuse mesh DNS name validation and ownership checks;
+  treat names case-insensitively and never overwrite another record silently.</li>
+<li>A configured alias with no eligible target returns NOERROR with no A records.
+  An unknown alias returns NXDOMAIN. Preserve known-name unsupported-type behavior.
+  Changing/deleting an alias updates each node's DNS snapshot without listener
+  restarts. Existing <code>.svc.local</code> names keep their current semantics.</li>
+<li>Require existing authenticated mutation permissions. Export/import the new
+  desired state. Add protobuf fields/Raft commands compatibly and regenerate
+  bindings when needed; preserve existing field and command numbers.</li>
+<li>List Name, DNS Name, Target, Selection, Container Port, Available Endpoints and
+  Status. Sort by name using the existing table wrapper. Delete requires a
+  confirmation naming the alias; deleting it leaves its workloads intact.</li>
+<li>An internal HTTPS client must still use a hostname covered by the backend's
+  certificate. Creating a headless alias does not add TLS termination or issue
+  certificates; those remain Ingress/application concerns.</li>
+</ul>
+<h2 id="acceptance">Acceptance</h2>
+<ol>
+<li>Navigation labels and actions match the spec; old links and existing NodePort
+   and Ingress configurations continue to work without port reassignment.</li>
+<li>Group DNS returns exactly the eligible group IPs; pinned DNS returns exactly
+   the chosen replica's eligible IP. No group expansion occurs for pinned targets.</li>
+<li>Recreate/reschedule a pinned replica: the alias follows its new IP. Remove or
+   scale it away: the alias becomes unavailable and never redirects elsewhere.</li>
+<li>Compose targeting isolates the selected service and, when pinned, the exact
+   stack replica/service ordinal. Verify both standalone and Compose targets.</li>
+<li>Alias collisions fail clearly in both service and workload submission paths.
+   Editing, deleting, export/import and daemon restart preserve intended identity.</li>
+<li>Test DNS over UDP and TCP, expiry and unavailable-target behavior. On two live
+   nodes, connect through group and pinned aliases using the container port,
+   without creating a NodePort or Ingress. Follow the
+   <a href="mesh-acceptance.html">mesh acceptance runbook</a>.</li>
+</ol>
+<p>Add focused state, target-resolution, DNS and API regression tests. Run relevant
+Go tests and the frontend build. Record implementation and live-test status
+separately; writing this specification does not complete those checks.</p>
+<h2 id="implementation-status-2026-10-23">Implementation status (2026-10-23)</h2>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Where</th>
+<th>Tests</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Typed target + Raft state (commands 28/29 appended)</td>
+<td><code>pkg/types</code> <code>HeadlessService</code>/<code>HeadlessTarget</code>, <code>internal/raft</code></td>
+<td><code>raft/headless_test.go</code></td>
+</tr>
+<tr>
+<td>Shared target resolution, validation, alias/workload collisions</td>
+<td><code>internal/meshidx</code> <code>EligibleInstances</code>, <code>ResolveTarget</code>, <code>ValidateHeadless</code>, <code>NameConflict</code></td>
+<td><code>meshidx/headless_test.go</code></td>
+</tr>
+<tr>
+<td>DNS records, empty-alias NOERROR, config rewrite on alias changes</td>
+<td><code>meshidx.Build</code>, <code>meshEntriesHash</code></td>
+<td><code>TestConfiguredAliasWithoutEndpoints</code>, <code>TestMeshEntriesHashIncludesEmptyAliases</code></td>
+</tr>
+<tr>
+<td>Leader mutation path sharing the workload submission lock</td>
+<td><code>internal/control/headless.go</code></td>
+<td><code>control/headless_test.go</code></td>
+</tr>
+<tr>
+<td>Web API, preview, targets, export/import</td>
+<td><code>internal/webui/headless.go</code>, <code>pkg/export</code></td>
+<td><code>webui/headless_test.go</code></td>
+</tr>
+<tr>
+<td>Services menu, renames, old-route aliases, Headless Services page</td>
+<td><code>web/src/App.tsx</code>, <code>pages/HeadlessServices.tsx</code></td>
+<td>frontend build</td>
+</tr>
+</tbody>
+</table>
+<p>Notes:</p>
+<ul>
+<li><strong>Deviation (decided 2026-10-23):</strong> targets bind to the top-level workload
+  by kind and name (<code>HeadlessTarget.WorkloadKind</code>/<code>WorkloadName</code>), not by
+  workload ID. Workloads are updated by remove-and-redeploy, which changes
+  the ID, so ID binding broke every alias on each redeploy. Names are unique
+  per kind on the leader, so at most one workload matches; duplicates that
+  predate that check leave the alias unbound. The accepted trade-off: an
+  unrelated workload deployed under a removed workload's name inherits its
+  aliases. Replica group membership still uses the bound parent's
+  <code>types.ReplicaChildID</code> children, so pinned targets never expand.</li>
+<li>Legacy ID-bound aliases still resolve, and the leader's reconciler
+  (<code>control.MigrateHeadlessTargets</code>) rewrites them to name binding while
+  their workload exists.</li>
+<li>Collision checks against automatic names run on the leader under the same
+  lock as workload submission (see the mesh handoff for why not in the FSM);
+  alias-to-alias uniqueness is also enforced by the FSM, which is safe for a
+  new command. Aliases are single DNS labels, so they cannot collide with
+  dotted Compose names.</li>
+<li>No gRPC/<code>ctl</code> surface was added; the console API is authenticated like the
+  rest of <code>/api</code>. Ingress and NodePort targets still use <code>ContainerFQDN</code>.</li>
+<li>Pending: live connection through group and pinned aliases on two nodes, as
+  part of <a href="mesh-acceptance.html">mesh-acceptance.md</a>.</li>
+</ul><footer><a href="paas-implementation-plan.html">← Paas implementation plan</a><a href="worker-roles-plan.html">Worker roles plan →</a></footer></div>
+<aside><small>ON THIS PAGE</small><a href="#scope-and-navigation">Scope and navigation</a><a href="#creating-a-headless-service">Creating a Headless Service</a><a href="#target-semantics-and-persistence">Target semantics and persistence</a><a href="#dns-compatibility-and-presentation">DNS, compatibility and presentation</a><a href="#acceptance">Acceptance</a><a href="#implementation-status-2026-10-23">Implementation status (2026-10-23)</a></aside></main>
+<script src="search.js"></script></html>

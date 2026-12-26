@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scripts and AI agents · Orchestrator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090d10;color:#f5f7fa;font:16px Arial,sans-serif;--mint:#6fffd2;--line:#253036}
+main,nav{width:min(1160px,90%);margin:auto}
+nav,.brand,.actions,nav a,button,.command{display:flex;align-items:center;gap:12px}
+nav{height:86px;border-bottom:1px solid var(--line);gap:34px;font-size:14px}
+a{color:inherit;text-decoration:none}
+a:hover,button:hover{color:var(--mint)}
+.brand{margin-right:auto;font-size:22px;letter-spacing:-1px;font-weight:bold}
+.brand svg{color:var(--mint)}
+.outline,button{background:transparent;border:1px solid #39434a;border-radius:8px;padding:12px 18px;color:white;font:inherit;cursor:pointer}
+header{position:relative;display:grid;grid-template-columns:49% 51%;align-items:center;padding:55px 0 65px}
+small{font:12px monospace;letter-spacing:1.6px;color:var(--mint)}
+h1{font-size:clamp(54px,5.9vw,84px);letter-spacing:-.064em;line-height:1.02;margin:24px 0}
+span{color:var(--mint)}
+p{color:#a5afb9;line-height:1.6;margin:0}
+header p{font-size:19px;max-width:465px}
+.actions{margin-top:34px;font-weight:bold;font-size:15px}
+.actions>*{padding:16px 22px;border-radius:8px}
+.primary{background:var(--mint);color:#071713}
+.primary:hover{background:white;color:black}
+canvas{width:110%;margin-left:-5%;aspect-ratio:1;pointer-events:none}
+section{display:grid;grid-template-columns:repeat(3,1fr);border-block:1px solid var(--line);padding:40px 0}
+article{padding:0 34px;border-left:1px solid var(--line)}
+article:first-child{padding-left:0;border:0}
+article svg{stroke:var(--mint);fill:none;width:30px;height:30px;stroke-width:1.6}
+h2{font-size:22px;letter-spacing:-.7px;margin:18px 0 10px}
+dialog{background:#11191e;color:white;border:1px solid #354149;border-radius:16px;width:min(600px,94%);padding:28px}
+dialog::backdrop{background:#020508cc}
+.command{margin:18px 0;background:#060a0c;padding:14px;overflow-wrap:anywhere}
+dialog a{color:var(--mint)}
+@media(max-width:800px){
+nav{gap:14px;height:72px}nav a:nth-child(2){display:none}.brand{font-size:18px;gap:6px}nav .outline{padding:9px}
+header,section{display:block}header{padding:54px 0 0}canvas{display:block;width:100%;margin:0}article{border:0;padding:16px 0}.actions>*{padding:14px}header p{font-size:17px}
+}
+</style>
+<style>
+nav{width:94%;max-width:1440px}
+main{display:grid;grid-template-columns:240px minmax(0,1fr) 210px;gap:4vw;width:94%;max-width:1440px;margin:0 auto}
+aside{position:sticky;top:0;max-height:100vh;overflow:auto;padding:32px 0;scrollbar-width:thin;scrollbar-color:#354149 transparent}
+aside a{display:block;font-size:14px;line-height:1.45;padding:7px 10px;color:#adb8c0;border-radius:6px}
+aside a:hover,[aria-current]{background:#16332f;color:var(--mint)}
+aside small{display:block;margin:24px 10px 10px;text-transform:uppercase}
+input{width:100%;background:#11191e;color:white;border:1px solid #354149;border-radius:7px;padding:12px}
+.doc{min-width:0;padding:48px 0 100px;line-height:1.7;color:#c3ccd1;overflow-wrap:anywhere}
+.doc h1{font-size:44px;letter-spacing:-.045em;margin:16px 0 28px}
+.doc h2{font-size:28px;margin-top:44px;border-top:1px solid var(--line);padding-top:26px}
+.doc :is(h1,h2,h3,strong){color:white;line-height:1.22}
+.doc p{color:inherit;margin:16px 0}
+.doc a{color:var(--mint);text-decoration:underline;text-underline-offset:3px}
+pre,code{background:#141e24;border-radius:5px;padding:3px 5px;font:14px/1.65 monospace}
+pre,table{overflow:auto;display:block}
+pre{padding:18px;border:1px solid #2a373f;color:#b2f9df}
+pre code{padding:0}
+table{border-collapse:collapse;font-size:14px}
+td,th{padding:10px;border:1px solid #354149;text-align:left}
+blockquote{border-left:3px solid var(--mint);padding-left:18px;margin:0}
+.doc footer{display:flex;justify-content:space-between;margin-top:48px}
+#menu{display:none}
+@media(max-width:1050px){main{grid-template-columns:230px minmax(0,1fr)}aside:last-child{display:none}}
+@media(max-width:800px){main{display:block;width:90%}aside:first-child{display:none;position:static;max-height:none}aside.open:first-child{display:block}#menu{display:block;margin-top:20px}.doc{padding-top:24px}.doc h1{font-size:34px}}
+</style><nav>
+<a class="brand" href="index.html"><svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 9 16 2 30 9 16 16Z M2 16 16 23 30 16 M2 23 16 30 30 23"/></svg>Orchestrator</a>
+<a href="index.html#features">Features</a>
+<a href="overview.html">Docs</a>
+<a class="outline" href="https://github.com/eghansah/orchestrator">GitHub ↗</a>
+</nav><main>
+<button id="menu" onclick="document.querySelector('aside').classList.toggle('open')">☰ Browse & search docs</button>
+<aside><input type="search" placeholder="Search documentation" aria-label="Search documentation">
+<div id="results" aria-live="polite"></div><div id="links"><small>Getting started</small><a  href="overview.html">Overview</a><a  href="install.html">Installation</a><a  href="server-setup.html">Public server</a><a  href="deploy.html">Manual deployment</a><small>Workloads</small><a  href="apps.html">Deploy an app</a><a  href="templates-secrets-config.html">Secrets and config</a><a aria-current="page" href="agents.html">Scripts and AI agents</a><small>Operations</small><a  href="production.html">Production guide</a><a  href="openbao-setup.html">OpenBao setup</a><a  href="mesh-acceptance.html">Mesh testing</a><small>Project</small><a  href="CHANGELOG.html">Changelog</a><a  href="roadmap.html">Roadmap</a><small>Design & development</small><a  href="app-secrets-design.html">App secrets design</a><a  href="claude-implementation-handoff.html">Claude implementation handoff</a><a  href="control-plane-worker-handoff.html">Control plane worker handoff</a><a  href="crond-design.html">Crond design</a><a  href="hardening-designs.html">Hardening designs</a><a  href="linux-workspaces-handoff.html">Linux workspaces handoff</a><a  href="log-forwarding-design.html">Log forwarding design</a><a  href="mesh-egress-fix-plan.html">Mesh egress fix plan</a><a  href="mesh-network.html">Mesh network</a><a  href="mesh-reliability-handoff.html">Mesh reliability handoff</a><a  href="mesh-wg-router.html">Mesh wg router</a><a  href="paas-design.html">Paas design</a><a  href="paas-implementation-plan.html">Paas implementation plan</a><a  href="services-menu-spec.html">Services menu spec</a><a  href="worker-roles-plan.html">Worker roles plan</a><a  href="workload-secrets-design.html">Workload secrets design</a></div></aside>
+<div class="doc"><small>WORKLOADS</small>
+<h1 id="using-the-orchestrator-from-scripts-and-ai-agents">Using the orchestrator from scripts and AI agents</h1>
+<h2 id="give-it-as-little-access-as-it-needs">Give it as little access as it needs</h2>
+<p>The admin token is equivalent to shell access on every node. For anything that
+only needs to look, create a read-only token. It is optional, never generated for
+you, and <strong>must be the same file on every node</strong>:</p>
+<pre><code class="language-bash">openssl rand -hex 32 &gt; ~/.local/share/orchestrator/readonly-token
+chmod 600 ~/.local/share/orchestrator/readonly-token
+# copy it to the other nodes, then restart each orchestrator
+</code></pre>
+<p>Use it with <code>ctl</code> as <code>ORCHESTRATOR_TOKEN</code>. It works on the gRPC API only, not the
+web console. It can list the cluster's state, which includes workload
+environment variables, compose files and config values. Keep credentials in
+secrets, not in those.</p>
+<h2 id="json-output-and-exit-codes">JSON output and exit codes</h2>
+<p><code>ctl --json ...</code> prints results to stdout and errors to stderr as JSON:</p>
+<pre><code class="language-json">{"error":{"code":"rejected","message":"..."}}
+</code></pre>
+<p><code>--json</code> may also follow the command, except for <code>run</code> and <code>cron</code>, where put it
+first. Errors in the flags themselves are reported as plain text.</p>
+<table>
+<thead>
+<tr>
+<th>Exit</th>
+<th>Code</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td></td>
+<td>success</td>
+</tr>
+<tr>
+<td>1</td>
+<td><code>error</code></td>
+<td>anything else</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>usage</code></td>
+<td>bad flags or arguments</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>auth</code></td>
+<td>token missing, wrong, or read-only</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>not_found</code></td>
+<td></td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>rejected</code></td>
+<td>the cluster refused; change the request</td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>retryable</code></td>
+<td>no leader, unreachable or timed out; try again</td>
+</tr>
+<tr>
+<td>7</td>
+<td><code>failed</code></td>
+<td>the workload was created but failed (it stays and is retried until removed), a stack update failed, or <code>ctl doctor</code> found a failing check</td>
+</tr>
+<tr>
+<td>8</td>
+<td><code>timeout</code></td>
+<td>still not running when <code>--timeout</code> ran out</td>
+</tr>
+</tbody>
+</table>
+<h2 id="waiting">Waiting</h2>
+<p><code>ctl run --wait</code> and <code>ctl stack --wait</code> return once the workload is running or has
+failed. <code>ctl wait ID</code> does the same for an existing workload. <code>--timeout</code> defaults
+to 5 minutes. "Running" means the containers started; there is no health check.
+When a workload fails, the error includes the reason the leader has for it and the
+commands to look closer: <code>ctl inspect ID</code> and <code>ctl logs ID</code>.</p>
+<h2 id="finding-out-why-something-is-not-working">Finding out why something is not working</h2>
+<p>None of these need SSH. Go from the cheapest to the most detailed:</p>
+<table>
+<thead>
+<tr>
+<th>Question</th>
+<th>Command</th>
+<th>MCP tool</th>
+<th>Token</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Why is this workload not running?</td>
+<td><code>ctl inspect NAME_OR_ID</code></td>
+<td><code>inspect_workload</code></td>
+<td>read-only is enough</td>
+</tr>
+<tr>
+<td>What did its containers print?</td>
+<td><code>ctl logs NAME_OR_ID [--service S] [--tail N]</code></td>
+<td><code>workload_logs</code></td>
+<td>admin</td>
+</tr>
+<tr>
+<td>Is what a deployment needs in place (registry login, OpenBao, DNS, ingress, certificates)?</td>
+<td><code>ctl doctor [--image REF] [-f FILE] [--domain D] [--secrets]</code></td>
+<td><code>run_doctor</code></td>
+<td>admin</td>
+</tr>
+</tbody>
+</table>
+<p>Start with <code>inspect</code>. Its <code>summary</code> field is one sentence naming the cause (a
+service that exited with code 1, a failing health check, a silent node, the last
+placement error), and <code>services</code> lists every service with its <code>state</code>,
+<code>exit_code</code> and <code>health</code>. It never contains environment values, secrets or the
+compose file. <code>ctl logs</code> returns at most 5000 lines per container; an entry's
+<code>error</code> says why one could not be read (not placed yet, node unreachable, node too
+old), and the others are still returned.</p>
+<p><code>ctl doctor</code> runs from the node you are connected to and changes nothing. Each
+check in its <code>--json</code> output has <code>id</code>, <code>subject</code>, <code>status</code> (<code>pass</code>, <code>warn</code>, <code>fail</code>
+or <code>skip</code>), <code>scope</code> and <code>next</code>. Read <code>scope</code> before acting: <code>cluster</code> faults can
+be fixed with the commands in <code>next</code>; <code>external</code> ones (public DNS, a provider
+firewall, the host HAProxy) need the person who owns that system, and the tool
+says only what it saw from the node, never that it inspected a firewall. It exits
+7 when any check fails, so <code>ctl doctor &amp;&amp; ctl deploy ...</code> works in a script. Run
+it again after fixing something to confirm.</p>
+<h2 id="limits-and-placement">Limits and placement</h2>
+<p>Set <code>cpus</code> and <code>memory</code> on <code>run_container</code> (or <code>ctl run --cpus 0.5 --memory 256m</code>);
+stacks and apps use <code>deploy.resources.limits</code> in the compose file. The amount is
+reserved on one node. "no node has room for ..." (exit 5) means ask for less,
+remove something or add a node; the message gives what each node has free.
+<code>ctl nodes --json</code> has <code>memory_bytes</code>, <code>cpu_millis_reserved</code> and
+<code>memory_bytes_reserved</code> per node, and <code>inspect_workload</code> shows a workload's limits.</p>
+<h2 id="node-maintenance">Node maintenance</h2>
+<p><code>ctl drain --wait NODE</code> moves the node's workloads elsewhere and returns when
+they run there; exit 8 names what has not moved, and <code>ctl inspect ID</code> says why.
+Do the maintenance, then <code>ctl undrain NODE</code>. Over MCP: <code>drain_node</code> and
+<code>undrain_node</code> (need <code>--allow-writes</code>).</p>
+<h2 id="changing-a-stack">Changing a stack</h2>
+<p><code>ctl stack --update --name NAME -f FILE</code> replaces the compose file of an existing
+stack in place. Without <code>--update</code>, submitting an existing name is refused.</p>
+<ul>
+<li>The file is checked first; a refusal changes nothing (exit 5).</li>
+<li>It keeps the workload ID, node, secrets and volumes. Secret and config flags you
+  leave out keep their current values.</li>
+<li>If the new definition fails to start, the previous one is started again. The
+  command exits 7, and with <code>--json</code> the error object has <code>rolled_back: true</code> and the <code>workload_id</code> when that
+  worked. If it did not, the message says the cluster keeps retrying the previous
+  definition, so run <code>ctl inspect NAME</code>.</li>
+<li>Containers are recreated even when the file is unchanged. Put data in named
+  volumes: anonymous volumes are kept but not reused by the new containers.</li>
+</ul>
+<p>Over MCP this is <code>update_stack</code> (needs <code>--allow-writes</code>).</p>
+<h2 id="apps">Apps</h2>
+<p><code>ctl deploy</code> and <code>ctl rollback</code> follow a release until it finishes, and exits 0 (live), 5
+(cancelled), 7 (failed) or 8 (still deploying at <code>--timeout</code>). See <a href="apps.html">apps.md</a>.</p>
+<p><code>ctl app rm NAME</code> only lists what would be removed and exits 2; add <code>--yes</code> to
+remove. The <code>remove_app</code> MCP tool likewise removes only with <code>confirm</code>. A write
+to something an app owns is refused with exit 5.</p>
+<h2 id="mcp">MCP</h2>
+<p><code>ctl mcp</code> serves the cluster over the Model Context Protocol on stdio. For
+example, with a read-only token:</p>
+<pre><code class="language-json">{
+  "mcpServers": {
+    "orchestrator": {
+      "command": "ctl",
+      "args": ["--server", "node1:7946", "mcp"],
+      "env": {"ORCHESTRATOR_TOKEN": "&lt;read-only token&gt;"}
+    }
+  }
+}
+</code></pre>
+<p>Run <code>ctl --server node1:7946 login</code> first so that <code>ctl</code> can verify the server.</p>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Available</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>cluster_status</code>, <code>inspect_workload</code>, <code>workload_logs</code>, <code>run_doctor</code>, <code>export_app</code>, <code>list_apps</code>, <code>list_releases</code>, <code>wait_for_release</code>, <code>list_services</code>, <code>list_ingress</code>, <code>list_config</code>, <code>list_cron_jobs</code>, <code>list_registries</code>, <code>wait_for_workload</code></td>
+<td>always</td>
+</tr>
+<tr>
+<td><code>deploy_app</code>, <code>update_stack</code>, <code>remove_app</code>, <code>detach_app</code>, <code>rollback_app</code>, <code>cancel_deploy</code>, <code>run_container</code>, <code>remove_workload</code>, <code>drain_node</code>, <code>undrain_node</code>, <code>add_registry</code>, <code>update_registry</code>, <code>remove_registry</code></td>
+<td>with <code>ctl mcp --allow-writes</code> and the admin token</td>
+</tr>
+</tbody>
+</table>
+<p><code>workload_logs</code> returns whatever the application printed, so it needs the admin
+token: with a read-only token it is refused, and <code>inspect_workload</code> (which holds
+only fields the orchestrator assembles, never environment or secret values)
+still works. Call <code>inspect_workload</code> first; it usually names the failing service
+and the reason without reading any logs.</p>
+<p>The registry tools never take a password as an argument, because anything in a
+tool call passes through the model and its transcript. <code>add_registry</code> and
+<code>update_registry</code> take <code>password_file</code>, the path of a file on the machine running
+<code>ctl mcp</code> that holds the token on its first line. Ask the person to create it, use
+a token that can only read images, and delete the file afterwards. <code>list_registries</code>
+shows where each password is kept but never the password.</p>
+<p><code>export_app</code> writes each environment value as <code>${NAME}</code>, so values do not enter a
+transcript; <code>ctl deploy</code> refuses such a file until they are filled in.</p>
+<p><code>export_app</code>, <code>run_doctor</code> and <code>workload_logs</code> appear in the tool list for every token but are
+refused with a read-only token, because they open connections or return what the
+application printed.</p>
+<p><code>deploy_app</code> accepts <code>secrets</code> in the file, naming only the app's own secrets. A
+person sets their values first with <code>ctl secret set --workload APP --name NAME
+--value-file -</code>; the deploy error says which is missing. It refuses global
+secrets, so that an agent choosing an image cannot read a shared credential.</p>
+<p>The write tools cannot mount host paths, set a container command or create a
+compose stack (<code>update_stack</code> only replaces the compose file of one that exists,
+and cannot attach secrets). That limits the tools, not the token: an agent that can also run
+shell commands can use the admin token directly. An agent can still run any
+image, so only allow writes for one you trust.</p><footer><a href="templates-secrets-config.html">← Secrets and config</a><a href="production.html">Production guide →</a></footer></div>
+<aside><small>ON THIS PAGE</small><a href="#give-it-as-little-access-as-it-needs">Give it as little access as it needs</a><a href="#json-output-and-exit-codes">JSON output and exit codes</a><a href="#waiting">Waiting</a><a href="#finding-out-why-something-is-not-working">Finding out why something is not working</a><a href="#limits-and-placement">Limits and placement</a><a href="#node-maintenance">Node maintenance</a><a href="#changing-a-stack">Changing a stack</a><a href="#apps">Apps</a><a href="#mcp">MCP</a></aside></main>
+<script src="search.js"></script></html>

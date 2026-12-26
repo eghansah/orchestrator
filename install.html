@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Installation · Orchestrator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090d10;color:#f5f7fa;font:16px Arial,sans-serif;--mint:#6fffd2;--line:#253036}
+main,nav{width:min(1160px,90%);margin:auto}
+nav,.brand,.actions,nav a,button,.command{display:flex;align-items:center;gap:12px}
+nav{height:86px;border-bottom:1px solid var(--line);gap:34px;font-size:14px}
+a{color:inherit;text-decoration:none}
+a:hover,button:hover{color:var(--mint)}
+.brand{margin-right:auto;font-size:22px;letter-spacing:-1px;font-weight:bold}
+.brand svg{color:var(--mint)}
+.outline,button{background:transparent;border:1px solid #39434a;border-radius:8px;padding:12px 18px;color:white;font:inherit;cursor:pointer}
+header{position:relative;display:grid;grid-template-columns:49% 51%;align-items:center;padding:55px 0 65px}
+small{font:12px monospace;letter-spacing:1.6px;color:var(--mint)}
+h1{font-size:clamp(54px,5.9vw,84px);letter-spacing:-.064em;line-height:1.02;margin:24px 0}
+span{color:var(--mint)}
+p{color:#a5afb9;line-height:1.6;margin:0}
+header p{font-size:19px;max-width:465px}
+.actions{margin-top:34px;font-weight:bold;font-size:15px}
+.actions>*{padding:16px 22px;border-radius:8px}
+.primary{background:var(--mint);color:#071713}
+.primary:hover{background:white;color:black}
+canvas{width:110%;margin-left:-5%;aspect-ratio:1;pointer-events:none}
+section{display:grid;grid-template-columns:repeat(3,1fr);border-block:1px solid var(--line);padding:40px 0}
+article{padding:0 34px;border-left:1px solid var(--line)}
+article:first-child{padding-left:0;border:0}
+article svg{stroke:var(--mint);fill:none;width:30px;height:30px;stroke-width:1.6}
+h2{font-size:22px;letter-spacing:-.7px;margin:18px 0 10px}
+dialog{background:#11191e;color:white;border:1px solid #354149;border-radius:16px;width:min(600px,94%);padding:28px}
+dialog::backdrop{background:#020508cc}
+.command{margin:18px 0;background:#060a0c;padding:14px;overflow-wrap:anywhere}
+dialog a{color:var(--mint)}
+@media(max-width:800px){
+nav{gap:14px;height:72px}nav a:nth-child(2){display:none}.brand{font-size:18px;gap:6px}nav .outline{padding:9px}
+header,section{display:block}header{padding:54px 0 0}canvas{display:block;width:100%;margin:0}article{border:0;padding:16px 0}.actions>*{padding:14px}header p{font-size:17px}
+}
+</style>
+<style>
+nav{width:94%;max-width:1440px}
+main{display:grid;grid-template-columns:240px minmax(0,1fr) 210px;gap:4vw;width:94%;max-width:1440px;margin:0 auto}
+aside{position:sticky;top:0;max-height:100vh;overflow:auto;padding:32px 0;scrollbar-width:thin;scrollbar-color:#354149 transparent}
+aside a{display:block;font-size:14px;line-height:1.45;padding:7px 10px;color:#adb8c0;border-radius:6px}
+aside a:hover,[aria-current]{background:#16332f;color:var(--mint)}
+aside small{display:block;margin:24px 10px 10px;text-transform:uppercase}
+input{width:100%;background:#11191e;color:white;border:1px solid #354149;border-radius:7px;padding:12px}
+.doc{min-width:0;padding:48px 0 100px;line-height:1.7;color:#c3ccd1;overflow-wrap:anywhere}
+.doc h1{font-size:44px;letter-spacing:-.045em;margin:16px 0 28px}
+.doc h2{font-size:28px;margin-top:44px;border-top:1px solid var(--line);padding-top:26px}
+.doc :is(h1,h2,h3,strong){color:white;line-height:1.22}
+.doc p{color:inherit;margin:16px 0}
+.doc a{color:var(--mint);text-decoration:underline;text-underline-offset:3px}
+pre,code{background:#141e24;border-radius:5px;padding:3px 5px;font:14px/1.65 monospace}
+pre,table{overflow:auto;display:block}
+pre{padding:18px;border:1px solid #2a373f;color:#b2f9df}
+pre code{padding:0}
+table{border-collapse:collapse;font-size:14px}
+td,th{padding:10px;border:1px solid #354149;text-align:left}
+blockquote{border-left:3px solid var(--mint);padding-left:18px;margin:0}
+.doc footer{display:flex;justify-content:space-between;margin-top:48px}
+#menu{display:none}
+@media(max-width:1050px){main{grid-template-columns:230px minmax(0,1fr)}aside:last-child{display:none}}
+@media(max-width:800px){main{display:block;width:90%}aside:first-child{display:none;position:static;max-height:none}aside.open:first-child{display:block}#menu{display:block;margin-top:20px}.doc{padding-top:24px}.doc h1{font-size:34px}}
+</style><nav>
+<a class="brand" href="index.html"><svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 9 16 2 30 9 16 16Z M2 16 16 23 30 16 M2 23 16 30 30 23"/></svg>Orchestrator</a>
+<a href="index.html#features">Features</a>
+<a href="overview.html">Docs</a>
+<a class="outline" href="https://github.com/eghansah/orchestrator">GitHub ↗</a>
+</nav><main>
+<button id="menu" onclick="document.querySelector('aside').classList.toggle('open')">☰ Browse & search docs</button>
+<aside><input type="search" placeholder="Search documentation" aria-label="Search documentation">
+<div id="results" aria-live="polite"></div><div id="links"><small>Getting started</small><a  href="overview.html">Overview</a><a aria-current="page" href="install.html">Installation</a><a  href="server-setup.html">Public server</a><a  href="deploy.html">Manual deployment</a><small>Workloads</small><a  href="apps.html">Deploy an app</a><a  href="templates-secrets-config.html">Secrets and config</a><a  href="agents.html">Scripts and AI agents</a><small>Operations</small><a  href="production.html">Production guide</a><a  href="openbao-setup.html">OpenBao setup</a><a  href="mesh-acceptance.html">Mesh testing</a><small>Project</small><a  href="CHANGELOG.html">Changelog</a><a  href="roadmap.html">Roadmap</a><small>Design & development</small><a  href="app-secrets-design.html">App secrets design</a><a  href="claude-implementation-handoff.html">Claude implementation handoff</a><a  href="control-plane-worker-handoff.html">Control plane worker handoff</a><a  href="crond-design.html">Crond design</a><a  href="hardening-designs.html">Hardening designs</a><a  href="linux-workspaces-handoff.html">Linux workspaces handoff</a><a  href="log-forwarding-design.html">Log forwarding design</a><a  href="mesh-egress-fix-plan.html">Mesh egress fix plan</a><a  href="mesh-network.html">Mesh network</a><a  href="mesh-reliability-handoff.html">Mesh reliability handoff</a><a  href="mesh-wg-router.html">Mesh wg router</a><a  href="paas-design.html">Paas design</a><a  href="paas-implementation-plan.html">Paas implementation plan</a><a  href="services-menu-spec.html">Services menu spec</a><a  href="worker-roles-plan.html">Worker roles plan</a><a  href="workload-secrets-design.html">Workload secrets design</a></div></aside>
+<div class="doc"><small>GETTING STARTED</small>
+<h1 id="air-gapped-install">Air-Gapped Install</h1>
+<p>This guide is for orchestrator nodes with <strong>no internet access at all</strong>. If your target machines can reach the internet and you're comfortable installing rootless nerdctl yourself, follow <a href="deploy.html">deploy.md</a> §1 directly instead — it's simpler and doesn't need the larger offline bundle described here.</p>
+<p>Everything a target node needs — including the rootless container runtime itself (containerd, runc, CNI plugins, RootlessKit) — is fetched once on a machine that <em>does</em> have internet, bundled into a single tarball, and transferred to the air-gapped node. <code>install.sh</code> never makes a network call, and it never runs as root or invokes <code>sudo</code> — it refuses to run at all if launched as root. Everything it does is confined to the invoking user's own home directory and <code>systemd --user</code> scope.</p>
+<h2 id="one-command-x86_64-with-internet-access">One command (x86_64, with internet access)</h2>
+<pre><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/eghansah/orchestrator/main/scripts/get.sh |
+  sudo bash -s -- --ingressd-http 0.0.0.0:8080 --ingressd-https 0.0.0.0:8443 --no-ingressd-proxy-protocol
+</code></pre>
+<p><a href="https://github.com/eghansah/orchestrator/blob/main/scripts/get.sh"><code>get.sh</code></a> downloads the latest release, and nerdctl and
+OpenBao from their own projects, checks each against a checksum, and runs the
+installer: with <code>sudo</code> it prepares the host and installs for a user named <code>orch</code>;
+the orchestrator does not run as root. The two address options make apps
+reachable from other machines; leave them out to keep the ingress on <code>127.0.0.1</code>.
+<code>--no-ingressd-proxy-protocol</code> lets browsers connect directly; leave it out only
+if a proxy in front sends the PROXY protocol. Arguments go to
+<code>install.sh</code>, so pass <code>--join …</code> to add a node, and pass any listen addresses
+again when upgrading. To read the script before running it, download it first.
+<code>ORCHESTRATOR_VERSION</code> picks a release.</p>
+<p>To publish a release for it, attach the <code>make release</code> tarballs, the standalone
+<code>ctl-&lt;version&gt;-&lt;os&gt;-&lt;arch&gt;</code> files and <code>checksums.sha256</code> to the GitHub release.</p>
+<h3 id="client-only">Client only</h3>
+<p>A laptop or workstation that drives a cluster needs <code>ctl</code> and nothing else: no
+runtime, no services, no root.</p>
+<pre><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/eghansah/orchestrator/main/scripts/get-ctl.sh | bash
+ctl login --server HOST:PORT
+</code></pre>
+<p><a href="https://github.com/eghansah/orchestrator/blob/main/scripts/get-ctl.sh"><code>get-ctl.sh</code></a> downloads the single static <code>ctl</code> for Linux
+or macOS (amd64 or arm64), checks it against the release's <code>checksums.sha256</code>,
+and puts it in <code>~/.local/bin</code> (<code>INSTALL_DIR</code> changes that). Run it again to
+upgrade. <code>ORCHESTRATOR_VERSION</code> picks a release. Releases up to v0.4.2 have no
+standalone client; their <code>ctl</code> is inside the node tarball. Windows is not
+packaged, because <code>ctl</code> keeps its token in a file that must be readable by its
+owner only, which Windows does not enforce.</p>
+<h2 id="what-the-installer-asks">What the installer asks</h2>
+<p>Run in a terminal, <code>install.sh</code> asks for anything not given as an option:</p>
+<table>
+<thead>
+<tr>
+<th>Question</th>
+<th>Option</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Data directory, node ID</td>
+<td><code>--data-dir</code>, <code>--node-id</code></td>
+<td></td>
+</tr>
+<tr>
+<td>Cluster role</td>
+<td><code>--bootstrap</code>, <code>--join</code></td>
+<td>Joining also asks for the join token and admin token</td>
+</tr>
+<tr>
+<td>This node's IP</td>
+<td><code>--data-addr</code></td>
+<td>A list, shown when the machine has several addresses</td>
+</tr>
+<tr>
+<td>Where apps are served</td>
+<td><code>--ingressd-http</code>, <code>--ingressd-https</code></td>
+<td><code>127.0.0.1</code> (behind your own proxy), every interface, or one or more addresses (<code>1,3</code>)</td>
+</tr>
+<tr>
+<td>Mesh overlay</td>
+<td><code>--mesh</code></td>
+<td>Needed for replicas to be served across nodes</td>
+</tr>
+<tr>
+<td>Mesh address range</td>
+<td><code>--mesh-cidr</code></td>
+<td>Asked on the first node when the mesh is on; default <code>172.29.0.0/16</code>. Checked against this host's networks and asked again on an overlap. Fixed once the cluster has nodes; see <a href="mesh-network.html#choosing-the-address-range">Choosing the address range</a></td>
+</tr>
+<tr>
+<td>Where the web console listens</td>
+<td><code>--web-addr</code></td>
+<td>This server only (<code>127.0.0.1</code>), every interface, or one or more addresses (<code>1,3</code>). The default is the address other nodes reach this node on (<code>--data-addr</code>), so the console listens where the cluster does; a re-run offers the address already in use</td>
+</tr>
+<tr>
+<td>Web console over HTTPS</td>
+<td><code>--web-tls</code></td>
+<td>Offered as the default when the console is reachable from the network</td>
+</tr>
+<tr>
+<td>LDAP / Active Directory sign-in</td>
+<td><code>--ldap-addr</code> and the other <code>--ldap-*</code></td>
+<td>See below</td>
+</tr>
+<tr>
+<td>OpenBao</td>
+<td><code>--skip-openbao</code></td>
+<td>First node only</td>
+</tr>
+</tbody>
+</table>
+<h3 id="ldap-active-directory">LDAP / Active Directory</h3>
+<pre><code class="language-bash">./install.sh --ldap-addr dc1.corp.example:636 --ldap-tls \
+  --ldap-bind-dn-template '%s@corp.example' \
+  --ldap-group-dn 'CN=Orchestrator,OU=Groups,DC=corp,DC=example' \
+  --ldap-base-dn 'DC=corp,DC=example' --ldap-user-filter '(sAMAccountName=%s)'
+</code></pre>
+<p>The settings are saved in <code>&lt;data-dir&gt;/ldap.conf</code> and kept on a re-run;
+<code>--no-ldap</code> turns LDAP off. Without <code>--ldap-tls</code> the connection uses StartTLS.
+The server's certificate is checked against the operating system's trust store,
+so a corporate CA must be installed there (the console's Trusted CAs list does
+not apply to LDAP). Give every node the same settings.</p>
+<p>Then sign in as <code>admin</code> and add each person on the Users page, by the user name
+they will type. Once an enabled user exists, the local <code>admin</code> password stops
+working and only added users can sign in, with their directory password and a
+one-time code. Test a login before closing your session. The admin token keeps
+working for <code>ctl</code>.</p>
+<h2 id="installer-zip-new-box-with-openbao">Installer zip (new box, with OpenBao)</h2>
+<p>Build on a machine with internet access (amd64 only):</p>
+<pre><code class="language-bash">make installer   # dist/orchestrator-installer-&lt;version&gt;-linux-amd64.zip
+</code></pre>
+<p>On the new box (Debian/Ubuntu or RHEL family, kernel 5.11+; the installer is tested in VMs on Debian 12, Debian 13 and Ubuntu 24.04, see <a href="#testing-the-installer-on-a-vm">Testing the installer</a>):</p>
+<pre><code class="language-bash">unzip orchestrator-installer-*.zip &amp;&amp; cd orchestrator-installer-*/
+sudo bash prepare-host.sh orch      # one-time root setup; creates the user if missing
+# copy the folder somewhere "orch" can read, then log in as orch (ssh, not su)
+bash install.sh --bootstrap         # first node
+</code></pre>
+<p>Run in a terminal, <code>install.sh</code> asks for the data directory, node ID, cluster role, node IP, mesh, web HTTPS, OpenBao and Loki settings that you did not pass as options, then asks to proceed. On a re-run it offers the installed values as defaults. Use <code>--non-interactive</code> to ask nothing. Settings it does not ask about (such as listen ports) must be passed again on a re-run.</p>
+<p><code>prepare-host.sh</code> installs OS packages (uidmap/shadow-utils, iptables, openssl, curl, tar, unzip) from the host's own repositories. They are <strong>not</strong> in the zip, so an air-gapped box needs a mirror or install media.</p>
+<p>On the bootstrap node, <code>install.sh</code> also installs OpenBao as a <code>systemd --user</code> service, shows 5 unseal keys and the root token <strong>once</strong>, and connects the orchestrator to it, including per-service workload secrets (to add them to an older install, see <a href="openbao-setup.html#per-service-workload-secrets">openbao-setup.md</a>). After every reboot OpenBao is sealed: run <code>ctl bao unseal</code> three times, or use the web console. It is a single instance (back up <code>&lt;data-dir&gt;/openbao</code>), and joining nodes must be able to reach it on port 8200. Its server certificate expires after 825 days; to renew, delete <code>&lt;data-dir&gt;/openbao/tls/server.crt</code>, re-run <code>install.sh</code>, then <code>systemctl --user restart openbao</code> and unseal. Managed ingress certificates (PKI) are not set up; see <a href="openbao-setup.html">openbao-setup.md</a>.</p>
+<p>The sections below describe the older <code>make offline-release</code> tarball, which has no OpenBao.</p>
+<h2 id="1-on-a-build-machine-has-internet">1. On a build machine (has internet)</h2>
+<pre><code class="language-bash">make offline-release
+</code></pre>
+<p>This produces <code>dist/orchestrator-offline-&lt;version&gt;-linux-{amd64,arm64}.tar.gz</code> and <code>dist/checksums-offline.sha256</code>. Each tarball bundles:</p>
+<ul>
+<li><code>orchestrator</code>, <code>ctl</code>, <code>proxyd</code> — the same binaries as the regular <code>make release</code> tarball</li>
+<li><code>nerdctl-full-linux-&lt;arch&gt;.tar.gz</code> — a vendored copy of the upstream <a href="https://github.com/containerd/nerdctl/releases">nerdctl-full</a> release (containerd, runc, CNI plugins, RootlessKit, <code>containerd-rootless-setuptool.sh</code>)</li>
+<li><code>install.sh</code> and this doc</li>
+<li><code>README.md</code>, <code>deploy.md</code>, <code>production.md</code></li>
+</ul>
+<p>The vendored nerdctl version and its checksum are pinned in <a href="https://github.com/eghansah/orchestrator/blob/main/mk/nerdctl-checksums.mk"><code>mk/nerdctl-checksums.mk</code></a> — check that file to see exactly what shipped, independent of anything printed at build time. A maintainer bumps <code>NERDCTL_VERSION</code> in the <code>Makefile</code> and updates that checksum file together whenever the vendored version changes.</p>
+<h2 id="2-transfer">2. Transfer</h2>
+<p>Copy the tarball plus <code>checksums-offline.sha256</code> to each target node by whatever offline means you have (USB drive, internal file share, etc). Verify on arrival before extracting:</p>
+<pre><code class="language-bash">sha256sum -c checksums-offline.sha256
+</code></pre>
+<h2 id="3-on-each-air-gapped-node">3. On each air-gapped node</h2>
+<pre><code class="language-bash">tar xzf orchestrator-offline-&lt;version&gt;-linux-&lt;arch&gt;.tar.gz
+cd orchestrator-offline-&lt;version&gt;-linux-&lt;arch&gt;
+./install.sh [flags]
+</code></pre>
+<p><code>install.sh</code> auto-detects that the vendored <code>nerdctl-full-linux-*.tar.gz</code> sits next to it and installs from that bundle — it does not need or attempt any network access.</p>
+<h3 id="flags">Flags</h3>
+<table>
+<thead>
+<tr>
+<th>Flag</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--bootstrap</code></td>
+<td>Bootstrap a brand-new cluster (use once, on the first node)</td>
+</tr>
+<tr>
+<td><code>--join HOST:PORT</code></td>
+<td>Join an existing cluster through this node's gRPC address</td>
+</tr>
+<tr>
+<td><code>--join-token TOKEN</code></td>
+<td>Cluster join secret</td>
+</tr>
+<tr>
+<td><code>--node-id</code>, <code>--grpc-addr</code>, <code>--raft-addr</code>, <code>--web-addr</code>, <code>--ingress-addr</code>, <code>--ingress-tls-addr</code>, <code>--dns-addr</code>, <code>--data-dir</code>, <code>--admin-token</code>, <code>--namespace</code></td>
+<td>Map 1:1 to the orchestrator flags in <a href="production.html#flag-reference">production.md's flag reference</a> — see there for full semantics</td>
+</tr>
+<tr>
+<td><code>--data-addr IP</code></td>
+<td>This node's IP, for traffic between nodes</td>
+</tr>
+<tr>
+<td><code>--ingressd-http ADDR</code>, <code>--ingressd-https ADDR</code></td>
+<td>Where apps are served (default <code>127.0.0.1:8080</code> and <code>:8443</code>); comma-separated for several</td>
+</tr>
+<tr>
+<td><code>--no-ingressd-proxy-protocol</code></td>
+<td>Accept plain HTTP/HTTPS on ingressd. By default it requires the PROXY protocol (HAProxy <code>send-proxy</code>)</td>
+</tr>
+<tr>
+<td><code>--nerdctl PATH</code></td>
+<td>Use this nerdctl binary instead of the vendored/auto-detected one</td>
+</tr>
+<tr>
+<td><code>--dry-run</code></td>
+<td>Print what would happen without doing it</td>
+</tr>
+<tr>
+<td><code>--skip-runtime-setup</code></td>
+<td>Don't touch the container runtime; assume nerdctl already works</td>
+</tr>
+</tbody>
+</table>
+<p>Run <code>./install.sh --help</code> for the full list.</p>
+<h2 id="4-multi-node-walkthrough">4. Multi-node walkthrough</h2>
+<p>Same three-node topology as <a href="deploy.html">deploy.md</a> §4-6, expressed as <code>install.sh</code> invocations instead of manual build+scp+hand-edited-unit-file steps.</p>
+<p><strong>node1</strong> (192.168.1.10):</p>
+<pre><code class="language-bash">./install.sh --bootstrap --node-id node1
+</code></pre>
+<p>The install prints the join token (also saved to <code>&lt;data-dir&gt;/join-token</code>) and, at
+the end, the command to run on the next node.</p>
+<p><strong>node2, node3:</strong></p>
+<pre><code class="language-bash">./install.sh --node-id node2 --join 192.168.1.10:7946
+</code></pre>
+<p>It asks for the join token and the admin token, which node1 keeps in
+<code>&lt;data-dir&gt;/join-string</code> and <code>&lt;data-dir&gt;/admin-token</code>. To run without questions,
+pass <code>--join-token</code> and <code>--admin-token</code>.</p>
+<p>Each node listens on every interface and tells the others to reach it at its IP.
+It detects that IP; on a machine with several, the installer asks which, or set
+<code>--data-addr</code>. The first node's address is recorded when the cluster is created,
+so choose it then.</p>
+<p>Each run is idempotent — re-running <code>install.sh</code> with the same flags is safe. It restarts <code>orchestrator</code> and <code>proxyd</code> only when their binary or unit file actually changed, and only if they were already running (a stopped one is just started). On a cluster, upgrade the non-leader nodes first and the leader last: restarting the leader triggers a re-election, usually in under 2 seconds. Pass <code>--no-restart</code> to install without restarting; the services then keep running the old version until you run <code>systemctl --user restart orchestrator proxyd</code>.</p>
+<h2 id="testing-the-installer-on-a-vm">Testing the installer on a VM</h2>
+<pre><code class="language-bash">make installer         # build dist/orchestrator-installer-&lt;version&gt;-linux-amd64.zip
+make test-installer    # install it on a fresh VM and check that it works
+</code></pre>
+<p><a href="https://github.com/eghansah/orchestrator/blob/main/scripts/vmtest/run.sh"><code>scripts/vmtest/run.sh</code></a> boots a cloud image under
+QEMU/KVM (no root, no libvirt; it needs <code>qemu-system-x86_64</code>, <code>qemu-img</code>,
+<code>genisoimage</code> and <code>/dev/kvm</code>). It runs <code>prepare-host.sh</code> and
+<code>install.sh --bootstrap</code> as <code>orch</code>, checks that <code>orchestrator</code>, <code>containerd</code> and
+<code>proxyd</code> are active, the web console answers and <code>nerdctl info</code> works, then runs
+<code>install.sh</code> again to check that it is safe to repeat. The base image is
+downloaded once, checked against the distribution's checksums, and cached in
+<code>~/.cache/orchestrator-vmtest/</code>; each run uses a throwaway disk.</p>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>DISTRO=debian12</code> (default), <code>debian13</code>, <code>ubuntu2404</code></td>
+<td>Guest image</td>
+</tr>
+<tr>
+<td><code>INSTALL_ARGS='--mesh'</code></td>
+<td>Extra <code>install.sh</code> flags</td>
+</tr>
+<tr>
+<td><code>SCRIPTS_FROM_TREE=0</code></td>
+<td>Use the zip's own scripts. By default <code>install.sh</code>, <code>prepare-host.sh</code> and <code>install-openbao.sh</code> come from your checkout, so a script change is tested without rebuilding the zip</td>
+</tr>
+<tr>
+<td><code>KEEP=1</code>, <code>BOOT_ONLY=1</code></td>
+<td>Leave the VM running and print the ssh command, or only boot it</td>
+</tr>
+</tbody>
+</table>
+<p>On a failed install it prints the orchestrator's journal and any AppArmor
+denials. Not covered: joining a second node, the mesh across hosts, upgrading an
+existing install, and the RHEL family.</p>
+<h2 id="out-of-scope">Out of scope</h2>
+<p><code>install.sh</code> sets up the rootless container runtime and the orchestrator/proxyd systemd services only, and does so entirely as an unprivileged user — it never runs as root and never shells out to <code>sudo</code>. A couple of one-time host settings are still genuinely root-only; <code>install.sh</code> only <em>checks</em> for them and, if missing, fails (or warns) with the exact command an administrator needs to run once, out-of-band:</p>
+<ul>
+<li>Cgroup v2 delegation (<code>cpu</code>, <code>memory</code>, <code>pids</code> controllers on the user slice) — required, <code>install.sh</code> fails with the <code>sudo</code> command to hand to an administrator if missing</li>
+<li>Lingering (<code>loginctl enable-linger</code>) so services survive logout — optional; <code>install.sh</code> warns but continues if it's not enabled</li>
+<li>Firewall rules — <a href="deploy.html#3-configure-firewall">deploy.md §3</a></li>
+<li>Host HAProxy for ports 80/443 — <a href="deploy.html#9-deploy-proxyd-and-ingressd">deploy.md §9</a> (stays root-owned and manual, consistent with this project's usermode-only design)</li>
+<li><code>ingressd</code> running directly on the host instead of as an auto-deployed container — see <a href="https://github.com/eghansah/orchestrator/blob/main/docs/ingressd.service">docs/ingressd.service</a> and <a href="production.html">production.md</a></li>
+</ul>
+<h2 id="recovering-from-a-failed-install">Recovering from a failed install</h2>
+<p><code>install.sh</code> is safe to repeat: it skips what is done and restarts only services
+whose binary or configuration changed. Fix the cause, then run it again with the same
+flags. Answers you gave at the prompts are offered as defaults; settings it never
+asks about (such as <code>--ingressd-http</code>) must be given again. Run it as <code>orch</code>,
+logged in directly (ssh), from the folder you installed from.</p>
+<table>
+<thead>
+<tr>
+<th>Where it stopped</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Preflight (<code>newuidmap</code>, <code>/etc/subuid</code>, cgroup delegation)</td>
+<td>Fix it as described under Troubleshooting, then run it again</td>
+</tr>
+<tr>
+<td>The orchestrator keeps restarting</td>
+<td><code>systemctl --user status orchestrator</code> and <code>journalctl --user -u orchestrator -n 60</code>, fix what they name, run it again. A newer <code>install.sh</code> rewrites out-of-date unit files, so upgrading and running it again also repairs those</td>
+</tr>
+<tr>
+<td>OpenBao, before it showed the keys (for example "needs an interactive terminal")</td>
+<td>Run it again in a terminal</td>
+</tr>
+<tr>
+<td>OpenBao, after it showed the keys, or "initialised but not connected"</td>
+<td>See below</td>
+</tr>
+</tbody>
+</table>
+<h3 id="openbao-is-initialised-but-not-connected">OpenBao is initialised but not connected</h3>
+<p>The keys are shown only once, so a second run cannot show them again. It needs
+the root token you saved, and OpenBao must be unsealed (<code>ctl bao unseal</code>, three
+times). Run <code>install.sh</code> again with the flags you used before. In a terminal it
+asks for the token (typing is hidden, three tries) and checks it before going on.</p>
+<p>Releases up to v0.2.3 do not ask and stop with "initialised but not connected".
+Give them the token in the environment, which is also how to supply it without a
+terminal or with <code>--non-interactive</code>:</p>
+<pre><code class="language-bash">read -rs -p 'OpenBao root token: ' BAO_TOKEN; echo; export BAO_TOKEN
+bash install.sh --bootstrap       # with the flags you used before
+unset BAO_TOKEN
+</code></pre>
+<p>If the root token is lost but you have three of the unseal keys, OpenBao can
+issue a new one (<code>bao operator generate-root</code>; not tested here). If you have
+neither, that OpenBao cannot be recovered, and the only way on is to start over
+as below, which discards what it holds.</p>
+<h3 id="starting-over-on-the-same-machine">Starting over on the same machine</h3>
+<p>There is no uninstall command. These steps tear down one node and leave the
+user, <code>/etc/subuid</code> and lingering as they are, so <code>prepare-host.sh</code> does not
+need to run again. Run them as <code>orch</code>. They move the data aside and do not
+delete it:</p>
+<pre><code class="language-bash">export PATH=$HOME/.local/share/orchestrator/vendor/nerdctl-full/bin:$PATH
+systemctl --user disable --now proxyd.service orchestrator.service openbao.service
+containerd-rootless-setuptool.sh uninstall
+rm -f ~/.config/systemd/user/{orchestrator,proxyd,openbao}.service
+systemctl --user daemon-reload
+stamp=$(date +%Y%m%d-%H%M%S)
+mv ~/.local/share/orchestrator ~/.local/share/orchestrator.old-$stamp
+mv ~/.local/share/containerd   ~/.local/share/containerd.old-$stamp
+mv ~/.local/share/nerdctl      ~/.local/share/nerdctl.old-$stamp
+</code></pre>
+<p>Then run <code>install.sh</code> again for a fresh install. The data directory holds the
+cluster state, the tokens and OpenBao's data, and the other two hold containers
+and images. Delete the <code>.old-*</code> folders only once you are sure you do not need
+them. The vendored nerdctl lives inside the data directory, so run the
+<code>containerd-rootless-setuptool.sh uninstall</code> step before moving it. This tears
+down only this node. In a cluster, the other nodes still know about it; how to
+remove it from the cluster is not covered here and not tested.</p>
+<p>Tested on VMs: on Ubuntu 24.04, an install that failed after OpenBao was
+initialised, run again with and without <code>BAO_TOKEN</code>, and this reset followed by a
+fresh install; on Debian 12, the token prompt with a wrong and then the right
+token, and the same run with <code>--non-interactive</code>. Not tested: <code>bao operator generate-root</code>, a sealed OpenBao, a
+failed join, and the RHEL family.</p>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<p><strong>"newuidmap not found" / "no /etc/subuid entry"</strong></p>
+<p>These must come from your OS's own trusted package (<code>shadow-utils</code> on Fedora/RHEL, <code>uidmap</code> on Debian/Ubuntu) or an existing <code>/etc/subuid</code>/<code>/etc/subgid</code> entry. <code>install.sh</code> deliberately does not install packages — stage the package through your normal air-gapped provisioning process (internal mirror, pre-baked image, etc.) and re-run.</p>
+<p><strong>The orchestrator restarts in a loop; the install fails with "could not register the OpenBao CA ... Connection refused"</strong></p>
+<p><code>journalctl --user -u orchestrator</code> shows <code>nerdctl probe failed ... nsenter:
+... Operation not permitted</code>. The units written by v0.2.2 and earlier set
+<code>PrivateTmp=yes</code>, which on Ubuntu 24.04 and Debian 13 stops the orchestrator
+entering rootlesskit's namespace. v0.2.3 no longer sets it. Run the v0.2.3
+<code>install.sh</code> again: it rewrites the old unit files and restarts the services.
+Then see <a href="#recovering-from-a-failed-install">Recovering from a failed install</a> if
+the OpenBao step still asks for a token. To repair by hand instead, delete the
+<code>PrivateTmp=yes</code> line from <code>~/.config/systemd/user/orchestrator.service</code> and
+<code>proxyd.service</code>, then <code>systemctl --user daemon-reload</code> and
+<code>systemctl --user restart orchestrator proxyd</code>.</p>
+<p><strong>"cgroup controllers ... are not delegated"</strong></p>
+<p><code>install.sh</code> cannot fix this itself — delegating cgroup controllers to a user slice is a root-only, host-wide systemd change. Have an administrator run the <code>sudo</code> commands printed in the error (writes <code>/etc/systemd/system/user@.service.d/delegate.conf</code> and reloads systemd), then re-run <code>install.sh</code>.</p>
+<p><strong><code>containerd-rootless-setuptool.sh install</code> fails</strong></p>
+<p>Check <code>journalctl --user -u containerd -n 50</code>. Common causes: <code>XDG_RUNTIME_DIR</code> not writable (usually means lingering isn't enabled yet, or you're in an <code>su</code>/<code>sudo</code> shell rather than a real login session for the target user), or cgroup v2 delegation missing (see above).</p>
+<p><strong>Which mode did install.sh use?</strong></p>
+<p>It prints <code>mode: offline</code> or <code>mode: online</code> as its first line of output.</p>
+<p><strong>Re-running safely</strong></p>
+<p><code>install.sh</code> is idempotent: preflight checks, the runtime bundle extraction, and systemd unit installation are all skipped or no-ops when already satisfied. Re-run any time with the same or updated flags.</p><footer><a href="overview.html">← Overview</a><a href="server-setup.html">Public server →</a></footer></div>
+<aside><small>ON THIS PAGE</small><a href="#one-command-x86_64-with-internet-access">One command (x86_64, with internet access)</a><a href="#what-the-installer-asks">What the installer asks</a><a href="#installer-zip-new-box-with-openbao">Installer zip (new box, with OpenBao)</a><a href="#1-on-a-build-machine-has-internet">1. On a build machine (has internet)</a><a href="#2-transfer">2. Transfer</a><a href="#3-on-each-air-gapped-node">3. On each air-gapped node</a><a href="#4-multi-node-walkthrough">4. Multi-node walkthrough</a><a href="#testing-the-installer-on-a-vm">Testing the installer on a VM</a><a href="#out-of-scope">Out of scope</a><a href="#recovering-from-a-failed-install">Recovering from a failed install</a><a href="#troubleshooting">Troubleshooting</a></aside></main>
+<script src="search.js"></script></html>

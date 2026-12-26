@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Linux workspaces handoff · Orchestrator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090d10;color:#f5f7fa;font:16px Arial,sans-serif;--mint:#6fffd2;--line:#253036}
+main,nav{width:min(1160px,90%);margin:auto}
+nav,.brand,.actions,nav a,button,.command{display:flex;align-items:center;gap:12px}
+nav{height:86px;border-bottom:1px solid var(--line);gap:34px;font-size:14px}
+a{color:inherit;text-decoration:none}
+a:hover,button:hover{color:var(--mint)}
+.brand{margin-right:auto;font-size:22px;letter-spacing:-1px;font-weight:bold}
+.brand svg{color:var(--mint)}
+.outline,button{background:transparent;border:1px solid #39434a;border-radius:8px;padding:12px 18px;color:white;font:inherit;cursor:pointer}
+header{position:relative;display:grid;grid-template-columns:49% 51%;align-items:center;padding:55px 0 65px}
+small{font:12px monospace;letter-spacing:1.6px;color:var(--mint)}
+h1{font-size:clamp(54px,5.9vw,84px);letter-spacing:-.064em;line-height:1.02;margin:24px 0}
+span{color:var(--mint)}
+p{color:#a5afb9;line-height:1.6;margin:0}
+header p{font-size:19px;max-width:465px}
+.actions{margin-top:34px;font-weight:bold;font-size:15px}
+.actions>*{padding:16px 22px;border-radius:8px}
+.primary{background:var(--mint);color:#071713}
+.primary:hover{background:white;color:black}
+canvas{width:110%;margin-left:-5%;aspect-ratio:1;pointer-events:none}
+section{display:grid;grid-template-columns:repeat(3,1fr);border-block:1px solid var(--line);padding:40px 0}
+article{padding:0 34px;border-left:1px solid var(--line)}
+article:first-child{padding-left:0;border:0}
+article svg{stroke:var(--mint);fill:none;width:30px;height:30px;stroke-width:1.6}
+h2{font-size:22px;letter-spacing:-.7px;margin:18px 0 10px}
+dialog{background:#11191e;color:white;border:1px solid #354149;border-radius:16px;width:min(600px,94%);padding:28px}
+dialog::backdrop{background:#020508cc}
+.command{margin:18px 0;background:#060a0c;padding:14px;overflow-wrap:anywhere}
+dialog a{color:var(--mint)}
+@media(max-width:800px){
+nav{gap:14px;height:72px}nav a:nth-child(2){display:none}.brand{font-size:18px;gap:6px}nav .outline{padding:9px}
+header,section{display:block}header{padding:54px 0 0}canvas{display:block;width:100%;margin:0}article{border:0;padding:16px 0}.actions>*{padding:14px}header p{font-size:17px}
+}
+</style>
+<style>
+nav{width:94%;max-width:1440px}
+main{display:grid;grid-template-columns:240px minmax(0,1fr) 210px;gap:4vw;width:94%;max-width:1440px;margin:0 auto}
+aside{position:sticky;top:0;max-height:100vh;overflow:auto;padding:32px 0;scrollbar-width:thin;scrollbar-color:#354149 transparent}
+aside a{display:block;font-size:14px;line-height:1.45;padding:7px 10px;color:#adb8c0;border-radius:6px}
+aside a:hover,[aria-current]{background:#16332f;color:var(--mint)}
+aside small{display:block;margin:24px 10px 10px;text-transform:uppercase}
+input{width:100%;background:#11191e;color:white;border:1px solid #354149;border-radius:7px;padding:12px}
+.doc{min-width:0;padding:48px 0 100px;line-height:1.7;color:#c3ccd1;overflow-wrap:anywhere}
+.doc h1{font-size:44px;letter-spacing:-.045em;margin:16px 0 28px}
+.doc h2{font-size:28px;margin-top:44px;border-top:1px solid var(--line);padding-top:26px}
+.doc :is(h1,h2,h3,strong){color:white;line-height:1.22}
+.doc p{color:inherit;margin:16px 0}
+.doc a{color:var(--mint);text-decoration:underline;text-underline-offset:3px}
+pre,code{background:#141e24;border-radius:5px;padding:3px 5px;font:14px/1.65 monospace}
+pre,table{overflow:auto;display:block}
+pre{padding:18px;border:1px solid #2a373f;color:#b2f9df}
+pre code{padding:0}
+table{border-collapse:collapse;font-size:14px}
+td,th{padding:10px;border:1px solid #354149;text-align:left}
+blockquote{border-left:3px solid var(--mint);padding-left:18px;margin:0}
+.doc footer{display:flex;justify-content:space-between;margin-top:48px}
+#menu{display:none}
+@media(max-width:1050px){main{grid-template-columns:230px minmax(0,1fr)}aside:last-child{display:none}}
+@media(max-width:800px){main{display:block;width:90%}aside:first-child{display:none;position:static;max-height:none}aside.open:first-child{display:block}#menu{display:block;margin-top:20px}.doc{padding-top:24px}.doc h1{font-size:34px}}
+</style><nav>
+<a class="brand" href="index.html"><svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 9 16 2 30 9 16 16Z M2 16 16 23 30 16 M2 23 16 30 30 23"/></svg>Orchestrator</a>
+<a href="index.html#features">Features</a>
+<a href="overview.html">Docs</a>
+<a class="outline" href="https://github.com/eghansah/orchestrator">GitHub ↗</a>
+</nav><main>
+<button id="menu" onclick="document.querySelector('aside').classList.toggle('open')">☰ Browse & search docs</button>
+<aside><input type="search" placeholder="Search documentation" aria-label="Search documentation">
+<div id="results" aria-live="polite"></div><div id="links"><small>Getting started</small><a  href="overview.html">Overview</a><a  href="install.html">Installation</a><a  href="server-setup.html">Public server</a><a  href="deploy.html">Manual deployment</a><small>Workloads</small><a  href="apps.html">Deploy an app</a><a  href="templates-secrets-config.html">Secrets and config</a><a  href="agents.html">Scripts and AI agents</a><small>Operations</small><a  href="production.html">Production guide</a><a  href="openbao-setup.html">OpenBao setup</a><a  href="mesh-acceptance.html">Mesh testing</a><small>Project</small><a  href="CHANGELOG.html">Changelog</a><a  href="roadmap.html">Roadmap</a><small>Design & development</small><a  href="app-secrets-design.html">App secrets design</a><a  href="claude-implementation-handoff.html">Claude implementation handoff</a><a  href="control-plane-worker-handoff.html">Control plane worker handoff</a><a  href="crond-design.html">Crond design</a><a  href="hardening-designs.html">Hardening designs</a><a aria-current="page" href="linux-workspaces-handoff.html">Linux workspaces handoff</a><a  href="log-forwarding-design.html">Log forwarding design</a><a  href="mesh-egress-fix-plan.html">Mesh egress fix plan</a><a  href="mesh-network.html">Mesh network</a><a  href="mesh-reliability-handoff.html">Mesh reliability handoff</a><a  href="mesh-wg-router.html">Mesh wg router</a><a  href="paas-design.html">Paas design</a><a  href="paas-implementation-plan.html">Paas implementation plan</a><a  href="services-menu-spec.html">Services menu spec</a><a  href="worker-roles-plan.html">Worker roles plan</a><a  href="workload-secrets-design.html">Workload secrets design</a></div></aside>
+<div class="doc"><small>DESIGN & DEVELOPMENT</small>
+<h1 id="linux-workspaces-and-image-capture-handoff">Linux workspaces and image capture handoff</h1>
+<p>Date: 2026-10-24. Status: proposed; not implemented or live-verified.</p>
+<h2 id="user-workflow">User workflow</h2>
+<p>Create a lightweight Linux container, connect to it, install/configure a legacy
+application interactively, test it through custom ports, then create a reusable
+container image from the finished filesystem.</p>
+<p>Confirmed access preference: <strong>browser terminal with optional SSH</strong>. Whether the
+applications need systemd or a full set of OS services is unknown. Qualify a
+representative application before promising that compatibility; do not silently
+turn this feature into privileged containers or virtual machines.</p>
+<p>Proposed UI: <strong>Workloads → Linux Workspaces</strong>, with Create Workspace, Terminal,
+SSH Connection Details, Ports, Stop/Start, and Create Image actions. Images are
+ordinary OCI/container images that can later back existing standalone or Compose
+workloads. “Workspace” is this product's term, not a Kubernetes resource type;
+retain the established Services, Headless Services, NodePorts and Ingress names.</p>
+<h2 id="workspace-creation-and-lifetime">Workspace creation and lifetime</h2>
+<ul>
+<li>Choose a base image by reference/digest, workspace name, worker node or placement
+  constraints, optional environment, data volumes and container ports. Record the
+  base digest and architecture for later capture provenance.</li>
+<li>Run a persistent container with a suitable long-lived PID 1. Exiting a browser
+  terminal must not stop it. Root inside the container remains mapped to an
+  unprivileged host user through the existing rootless nerdctl runtime.</li>
+<li>Ordinary Linux processes are the initial profile. A minimal init can forward
+  signals and reap children; it does not provide systemd compatibility. Test
+  applications needing init scripts, multiple daemons or host/kernel facilities
+  separately and report actual support. No host privilege expansion is implied.</li>
+<li>Editable workspaces have one owner node and one live instance. Their writable
+  root filesystem contains the installations being prepared. Preserve it across
+  terminal disconnects, Stop/Start and orchestrator restart.</li>
+<li>Do not use the current <code>RunContainer</code> stop/remove/recreate path to reconcile a
+  workspace. Use inspect/adopt and start-existing semantics, plus durable local
+  ownership. Replaying an assignment must not discard installed files.</li>
+<li>No automatic replica fan-out, replacement from the original image, migration
+  during rebalance or network reconstruction by deleting workspace containers.
+  A workspace pins its mutable rootfs to its node. Cordon retains it; Drain must
+  report it as a blocker until the user captures/discards it or a supported
+  transfer completes. Rebuild networking without losing the writable layer.</li>
+<li>Node loss is not recovery of an editable filesystem. Mark the workspace
+  unavailable; describe the latest published image as a recovery point, not as
+  a continuously synchronized copy. Deletion/discard names the workspace and
+  explains that changes since capture will be lost; volumes have separate lifecycle.</li>
+<li>Add real CPU/memory limits where rootless runtime support permits. Do not label
+  a requested disk size as enforced unless the snapshotter can enforce it.</li>
+</ul>
+<h2 id="browser-terminal-and-optional-ssh">Browser terminal and optional SSH</h2>
+<p>The browser terminal is an authenticated, authorized PTY session implemented
+through worker-side <code>nerdctl exec</code>, tunneled through the control plane. Support
+input/output, terminal resize, exit status, disconnect and cancellation. The
+control plane never runs the application's shell locally. Use argument arrays
+and the managed container identity, not an assembled host shell command.</p>
+<p>Authorize each session against its user and workspace. Bound idle sessions and
+buffering, validate browser origin/session credentials, and terminate the exec
+session on disconnect without killing the workspace. Audit who opened/closed a
+terminal, without recording secret-bearing terminal contents by default.</p>
+<p>SSH is opt-in. Use an SSH-capable workspace profile with a supervised sshd and
+explicit authorized public keys; do not assume arbitrary distro images contain
+an SSH server. No default shared passwords. Show the endpoint, username and
+host-key fingerprint. Keep injected access material separate from the app image;
+fresh deployments must not inherit a shared host identity or workspace access keys.</p>
+<h2 id="custom-ports-and-discovery">Custom ports and discovery</h2>
+<ul>
+<li>Let users declare container port/protocol and exposure: mesh-only, TCP NodePort,
+  or HTTP/HTTPS Ingress. Browser terminal access requires no application NodePort.</li>
+<li>Mesh clients use the workspace's internal name and container port. NodePorts
+  show the external TCP port and target container port explicitly, for example
+  <code>node:40222 → workspace:22</code> for optional SSH.</li>
+<li>Allow a requested external port within the configured permitted range, or
+  allocate one when omitted. Reserve/check it through the authoritative port
+  allocator, including collisions across Nodes/Services. Host-bound ports obey
+  the rootless &gt;=1024 restriction; container ports may include 22/80.</li>
+<li>Existing NodePorts are TCP. Do not display UDP external publication as working
+  until implemented and tested; direct mesh UDP is a separate capability.</li>
+<li>Adding a port after installation must not recreate the mutable container.
+  Use a non-destructive exposure path/relay when the runtime cannot add a port
+  binding to an existing container. This needs an implementation design and live
+  test; editing desired port metadata alone is not sufficient.</li>
+<li>Reuse typed service targets for a specific workspace instance. Publish its
+  currently valid endpoints without expanding it to a replica group.</li>
+</ul>
+<h2 id="create-image-operation">Create Image operation</h2>
+<ol>
+<li>Select repository/tag, destination registry, description and application
+   startup command/entrypoint. Preview source workspace, mounted paths, platform
+   and the resulting deployment command. Keep workspace hold-open commands out
+   of the final application's default startup unless explicitly requested.</li>
+<li>Serialize capture with source deletion, restart, migration and conflicting
+   lifecycle changes. Coordinate reconciliation so a deliberate pause is not
+   treated as a failed container to replace.</li>
+<li>Quiesce application writes as required, then use worker-side <code>nerdctl commit</code>
+   with supported pause behavior. Pausing reduces filesystem races; it does not
+   make an active database transaction-consistent. Runtime capability checks
+   must handle rootless pause failures without deleting the workspace.</li>
+<li>Record the local immutable image result before publishing. Push to a durable
+   configured registry, or offer a streamed image archive export. A completed
+   local commit is not a completed registry push; expose separate statuses and
+   retry publication without repeating capture unnecessarily.</li>
+<li>Verify the published manifest digest/platform, then launch a fresh test
+   container from that digest. Verify the application starts with the selected
+   command and connects using newly supplied runtime configuration and secrets.</li>
+<li>Offer Deploy Image using the existing workload/template flow. Preserve the
+   source workspace until the user explicitly deletes it.</li>
+</ol>
+<p>Persist operation ID, source node/container identity, capture state, output
+digest and publication progress. Resume safely after process restart and reject
+retries aimed at a different source container generation. Handle disk-full,
+registry failures, cancellation and lost responses without orphaning a paused
+source. Report cleanup failures; never announce success merely because a tag
+string was allocated. Tag replacement must be explicit; record immutable digest
+and provenance even when a human-readable tag is used.</p>
+<h2 id="what-an-image-contains">What an image contains</h2>
+<p>Capture the container's root filesystem changes and explicitly supported image
+configuration. The result is not a VM snapshot: it does not capture running
+process memory, a separate kernel, node networking, NodePort allocations or an
+application's external services.</p>
+<p>Mounted volume/bind data needs its own backup/export plan and is excluded from
+the image workflow. Show excluded mount paths before capture. Files installed
+under a mounted application directory therefore need deliberate packaging into
+the image filesystem; do not silently claim they were captured.</p>
+<p>Keep runtime secrets and workspace SSH access material in protected external
+mounts where possible. Inspect image configuration and managed access paths
+before publication. Do not promise automatic removal of arbitrary credentials
+written manually into application files, nor assume deleting a file scrubs
+secrets already present in inherited image layers. Keep credentials out of
+operation logs and provenance. Document the exact sanitation mechanism that the
+supported nerdctl version allows; do not invent unsupported commit flags.</p>
+<p>The pinned nerdctl 2.3.4 documentation supports commit <code>--change</code> for CMD and
+ENTRYPOINT, not the entire Docker commit directive set. Feature-detect versions
+and test the selected packaging path. BuildKit-based image rebuilding can be a
+later reproducibility feature; capturing shell history is not a reliable Dockerfile.</p>
+<p>The embedded <code>internal/localregistry</code> is an in-memory bootstrap image source.
+It is not durable application-image storage. Use a persistent registry reachable
+from other nodes; a node-local image/tag or loopback registry address cannot by
+itself make an image deployable throughout the cluster.</p>
+<h2 id="relationship-to-control-plane-worker-roles">Relationship to control-plane / worker roles</h2>
+<p>Keep the <a href="control-plane-worker-handoff.html">single-binary role plan</a>. The control
+plane owns workspace desired state, placement, user authorization, capture intents
+and artifact metadata. The owning worker hosts the mutable rootfs, executes PTY
+sessions and commits/pushes through nerdctl. Image bytes do not go into Raft.
+Workers need scoped registry credentials; pure control-plane nodes need no local
+container runtime to support this workflow.</p>
+<p>Workspaces may be implemented on today's combined nodes before role separation,
+provided interfaces and persistence support both. Do not make an unsafe editable
+workspace depend on completing the entire topology migration first.</p>
+<h2 id="implementation-and-acceptance">Implementation and acceptance</h2>
+<p>Primary entry points: <code>pkg/types</code>, protobuf/control/node RPCs, Raft desired-state
+commands, <code>internal/agent</code>, <code>internal/nerdctl</code>, authenticated web session handling,
+new workspace UI, service targeting and registry publication. Inspect existing
+runtime locks and recovery behavior before adding capture/lifecycle coordination.
+Append protocol/command numbers and preserve current ordinary workload behavior.</p>
+<p>Delivery order: (1) non-destructive workspace lifetime and recovery, (2) browser
+terminal, (3) non-destructive custom port access and optional SSH profile,
+(4) durable image capture/publication, (5) fresh-image deployment verification.</p>
+<p>Required tests include lifecycle replay, agent restart with retained edits, safe
+Stop/Start, terminal resize/disconnect/authorization, port changes preserving the
+source container, capture/pause failure recovery, interrupted push retry, excluded
+mount contents and source-generation mismatch. Test durable metadata and secret
+redaction with fake nerdctl and local servers, then run the following live flow:</p>
+<ol>
+<li>Create a Linux workspace on worker A and install a representative legacy app
+   using the browser terminal. Confirm optional SSH key access when enabled.</li>
+<li>Reach its app through a custom NodePort and internal mesh name; add another
+   port without changing container identity or losing installed files.</li>
+<li>Restart the terminal session, workspace and agent separately; verify files
+   remain and the workspace is not silently replaced or migrated.</li>
+<li>Capture/publish an image and verify failure paths leave the source usable.</li>
+<li>Pull the image onto worker B and start a clean instance with the intended
+   app startup and fresh credentials. Verify the app works without worker A,
+   its workspace filesystem, or accidentally inherited SSH identity.</li>
+</ol>
+<p>Document the representative app's init/systemd requirements and actual outcome.
+If those requirements are unsupported, report that gap rather than claiming all
+legacy Linux software is compatible. Run relevant Go/race tests and frontend
+build; keep live runtime and architecture coverage explicit.</p>
+<p>References:</p>
+<ul>
+<li><a href="https://github.com/containerd/nerdctl/blob/v2.3.4/docs/command-reference.md">nerdctl 2.3.4 command reference</a>
+  for exec, commit, push and save capabilities.</li>
+<li><a href="https://docs.docker.com/reference/cli/docker/container/commit/">Container commit behavior</a>
+  for filesystem capture, mounted-volume exclusion and pause limitations; verify
+  nerdctl behavior rather than assuming every Docker flag is implemented.</li>
+</ul><footer><a href="hardening-designs.html">← Hardening designs</a><a href="log-forwarding-design.html">Log forwarding design →</a></footer></div>
+<aside><small>ON THIS PAGE</small><a href="#user-workflow">User workflow</a><a href="#workspace-creation-and-lifetime">Workspace creation and lifetime</a><a href="#browser-terminal-and-optional-ssh">Browser terminal and optional SSH</a><a href="#custom-ports-and-discovery">Custom ports and discovery</a><a href="#create-image-operation">Create Image operation</a><a href="#what-an-image-contains">What an image contains</a><a href="#relationship-to-control-plane-worker-roles">Relationship to control-plane / worker roles</a><a href="#implementation-and-acceptance">Implementation and acceptance</a></aside></main>
+<script src="search.js"></script></html>

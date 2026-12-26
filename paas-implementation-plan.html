@@ -1,0 +1,688 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Paas implementation plan · Orchestrator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090d10;color:#f5f7fa;font:16px Arial,sans-serif;--mint:#6fffd2;--line:#253036}
+main,nav{width:min(1160px,90%);margin:auto}
+nav,.brand,.actions,nav a,button,.command{display:flex;align-items:center;gap:12px}
+nav{height:86px;border-bottom:1px solid var(--line);gap:34px;font-size:14px}
+a{color:inherit;text-decoration:none}
+a:hover,button:hover{color:var(--mint)}
+.brand{margin-right:auto;font-size:22px;letter-spacing:-1px;font-weight:bold}
+.brand svg{color:var(--mint)}
+.outline,button{background:transparent;border:1px solid #39434a;border-radius:8px;padding:12px 18px;color:white;font:inherit;cursor:pointer}
+header{position:relative;display:grid;grid-template-columns:49% 51%;align-items:center;padding:55px 0 65px}
+small{font:12px monospace;letter-spacing:1.6px;color:var(--mint)}
+h1{font-size:clamp(54px,5.9vw,84px);letter-spacing:-.064em;line-height:1.02;margin:24px 0}
+span{color:var(--mint)}
+p{color:#a5afb9;line-height:1.6;margin:0}
+header p{font-size:19px;max-width:465px}
+.actions{margin-top:34px;font-weight:bold;font-size:15px}
+.actions>*{padding:16px 22px;border-radius:8px}
+.primary{background:var(--mint);color:#071713}
+.primary:hover{background:white;color:black}
+canvas{width:110%;margin-left:-5%;aspect-ratio:1;pointer-events:none}
+section{display:grid;grid-template-columns:repeat(3,1fr);border-block:1px solid var(--line);padding:40px 0}
+article{padding:0 34px;border-left:1px solid var(--line)}
+article:first-child{padding-left:0;border:0}
+article svg{stroke:var(--mint);fill:none;width:30px;height:30px;stroke-width:1.6}
+h2{font-size:22px;letter-spacing:-.7px;margin:18px 0 10px}
+dialog{background:#11191e;color:white;border:1px solid #354149;border-radius:16px;width:min(600px,94%);padding:28px}
+dialog::backdrop{background:#020508cc}
+.command{margin:18px 0;background:#060a0c;padding:14px;overflow-wrap:anywhere}
+dialog a{color:var(--mint)}
+@media(max-width:800px){
+nav{gap:14px;height:72px}nav a:nth-child(2){display:none}.brand{font-size:18px;gap:6px}nav .outline{padding:9px}
+header,section{display:block}header{padding:54px 0 0}canvas{display:block;width:100%;margin:0}article{border:0;padding:16px 0}.actions>*{padding:14px}header p{font-size:17px}
+}
+</style>
+<style>
+nav{width:94%;max-width:1440px}
+main{display:grid;grid-template-columns:240px minmax(0,1fr) 210px;gap:4vw;width:94%;max-width:1440px;margin:0 auto}
+aside{position:sticky;top:0;max-height:100vh;overflow:auto;padding:32px 0;scrollbar-width:thin;scrollbar-color:#354149 transparent}
+aside a{display:block;font-size:14px;line-height:1.45;padding:7px 10px;color:#adb8c0;border-radius:6px}
+aside a:hover,[aria-current]{background:#16332f;color:var(--mint)}
+aside small{display:block;margin:24px 10px 10px;text-transform:uppercase}
+input{width:100%;background:#11191e;color:white;border:1px solid #354149;border-radius:7px;padding:12px}
+.doc{min-width:0;padding:48px 0 100px;line-height:1.7;color:#c3ccd1;overflow-wrap:anywhere}
+.doc h1{font-size:44px;letter-spacing:-.045em;margin:16px 0 28px}
+.doc h2{font-size:28px;margin-top:44px;border-top:1px solid var(--line);padding-top:26px}
+.doc :is(h1,h2,h3,strong){color:white;line-height:1.22}
+.doc p{color:inherit;margin:16px 0}
+.doc a{color:var(--mint);text-decoration:underline;text-underline-offset:3px}
+pre,code{background:#141e24;border-radius:5px;padding:3px 5px;font:14px/1.65 monospace}
+pre,table{overflow:auto;display:block}
+pre{padding:18px;border:1px solid #2a373f;color:#b2f9df}
+pre code{padding:0}
+table{border-collapse:collapse;font-size:14px}
+td,th{padding:10px;border:1px solid #354149;text-align:left}
+blockquote{border-left:3px solid var(--mint);padding-left:18px;margin:0}
+.doc footer{display:flex;justify-content:space-between;margin-top:48px}
+#menu{display:none}
+@media(max-width:1050px){main{grid-template-columns:230px minmax(0,1fr)}aside:last-child{display:none}}
+@media(max-width:800px){main{display:block;width:90%}aside:first-child{display:none;position:static;max-height:none}aside.open:first-child{display:block}#menu{display:block;margin-top:20px}.doc{padding-top:24px}.doc h1{font-size:34px}}
+</style><nav>
+<a class="brand" href="index.html"><svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 9 16 2 30 9 16 16Z M2 16 16 23 30 16 M2 23 16 30 30 23"/></svg>Orchestrator</a>
+<a href="index.html#features">Features</a>
+<a href="overview.html">Docs</a>
+<a class="outline" href="https://github.com/eghansah/orchestrator">GitHub ↗</a>
+</nav><main>
+<button id="menu" onclick="document.querySelector('aside').classList.toggle('open')">☰ Browse & search docs</button>
+<aside><input type="search" placeholder="Search documentation" aria-label="Search documentation">
+<div id="results" aria-live="polite"></div><div id="links"><small>Getting started</small><a  href="overview.html">Overview</a><a  href="install.html">Installation</a><a  href="server-setup.html">Public server</a><a  href="deploy.html">Manual deployment</a><small>Workloads</small><a  href="apps.html">Deploy an app</a><a  href="templates-secrets-config.html">Secrets and config</a><a  href="agents.html">Scripts and AI agents</a><small>Operations</small><a  href="production.html">Production guide</a><a  href="openbao-setup.html">OpenBao setup</a><a  href="mesh-acceptance.html">Mesh testing</a><small>Project</small><a  href="CHANGELOG.html">Changelog</a><a  href="roadmap.html">Roadmap</a><small>Design & development</small><a  href="app-secrets-design.html">App secrets design</a><a  href="claude-implementation-handoff.html">Claude implementation handoff</a><a  href="control-plane-worker-handoff.html">Control plane worker handoff</a><a  href="crond-design.html">Crond design</a><a  href="hardening-designs.html">Hardening designs</a><a  href="linux-workspaces-handoff.html">Linux workspaces handoff</a><a  href="log-forwarding-design.html">Log forwarding design</a><a  href="mesh-egress-fix-plan.html">Mesh egress fix plan</a><a  href="mesh-network.html">Mesh network</a><a  href="mesh-reliability-handoff.html">Mesh reliability handoff</a><a  href="mesh-wg-router.html">Mesh wg router</a><a  href="paas-design.html">Paas design</a><a aria-current="page" href="paas-implementation-plan.html">Paas implementation plan</a><a  href="services-menu-spec.html">Services menu spec</a><a  href="worker-roles-plan.html">Worker roles plan</a><a  href="workload-secrets-design.html">Workload secrets design</a></div></aside>
+<div class="doc"><small>DESIGN & DEVELOPMENT</small>
+<h1 id="paas-deployment-implementation-plan">PaaS deployment: implementation plan</h1>
+<p>Date: 2026-12-17. Status: phases 0 to 5 implemented; the rest is proposed.
+Design: <a href="paas-design.html"><code>paas-design.md</code></a>.</p>
+<p>The design's build order is mostly sound, but several things in the current code
+need fixing before releases can be safe. Findings come from reading the code on
+<code>feature/workload-secrets</code>, not from a live cluster. Line numbers will drift.</p>
+<h2 id="fix-these-first">Fix these first</h2>
+<ol>
+<li><strong>(Fixed by phase 1.) A slow placement can overwrite a newer spec.</strong> <code>tryPlace</code> and
+   <code>scheduleAndPlace</code> hold a workload copy across the placement RPC, then write
+   all of it back (<code>internal/control/reconciler.go</code>, <code>server.go</code>). The state
+   machine only protects the <code>removing</code> phase. A deploy landing during an image
+   pull could be silently reverted.</li>
+<li><strong>(Fixed by phase 0.) Older nodes silently ignore new Raft commands.</strong> The switch in
+   <code>internal/raft/fsm.go</code> <code>Apply</code> has no default case, and old nodes drop unknown
+   JSON fields. In a mixed cluster their state diverges, and losses surface if one
+   becomes leader.</li>
+<li><strong>(Fixed by phase 1.) Replicas with volumes move without <code>relocatable</code>.</strong> <code>mayRelocate</code> returns
+   true for any replica before it checks volumes (<code>reconciler.go:414-417</code>).
+   <code>production.md</code> says otherwise.</li>
+<li><strong>(Fixed by phase 1.) A drained node can lose a relocatable workload's data from view.</strong> If its
+   container exits while the node is draining, <code>tryPlace</code> can start it elsewhere
+   on an empty volume.</li>
+<li><strong>(Removal added by phase 0; undrain still missing.) Nodes cannot be removed or
+   undrained.</strong> There was no command for either, so
+   "removed from the cluster" in the fencing rules cannot happen.</li>
+</ol>
+<h2 id="what-already-exists">What already exists</h2>
+<table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Existing</th>
+<th>Missing</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Workloads</td>
+<td>Submit, remove, self-heal, restart policy (<code>control/server.go</code>, <code>reconciler.go</code>)</td>
+<td>Update in place; only replicated redeploy does it (<code>webui/server.go:2734</code>)</td>
+</tr>
+<tr>
+<td>Rolling updates</td>
+<td>One replica at a time (<code>reconcileReplicas</code>, <code>Workload.Rollout</code>)</td>
+<td>Timeout, rollback, releases</td>
+</tr>
+<tr>
+<td>Health</td>
+<td>"Running" and compose service state (<code>observedHealthy</code>)</td>
+<td>Any application check</td>
+</tr>
+<tr>
+<td>Images</td>
+<td>Pull by reference; registry browsing (<code>internal/registry/client.go</code>)</td>
+<td>Tag-to-digest lookup; no use of stored registry passwords for node pulls was found</td>
+</tr>
+<tr>
+<td>Domains and ingress</td>
+<td>Domains, rules, HAProxy with TLS (<code>ingresscfg</code>, <code>cmd/ingressd</code>)</td>
+<td>Domain commands in <code>ctl</code>; ownership</td>
+</tr>
+<tr>
+<td>Certificates</td>
+<td>Manual and OpenBao PKI, renewal loop (<code>internal/domaincert</code>, <code>cmd/orchestrator/domain_certificates.go</code>)</td>
+<td>ACME, challenge serving</td>
+</tr>
+<tr>
+<td>Secrets</td>
+<td>Per-service files, Deleted items (<code>control/workload_secrets.go</code>, <code>lifetime.go</code>)</td>
+<td>Not merged or released; needs HTTPS OpenBao on a non-loopback address</td>
+</tr>
+<tr>
+<td>Builds</td>
+<td>None (<code>cmd/build-image</code> builds the embedded images)</td>
+<td>BuildKit, build jobs, durable registry</td>
+</tr>
+<tr>
+<td>Volumes</td>
+<td>List and inspect; removal keeps them (<code>nerdctl/client.go</code>)</td>
+<td>Ownership, copy, backup</td>
+</tr>
+<tr>
+<td>Scheduled jobs</td>
+<td>Cron with an agent journal (<code>internal/agent/cron.go</code>)</td>
+<td>Jobs cannot mount volumes or pin a node, so they can't do backups as is</td>
+</tr>
+<tr>
+<td>Ownership</td>
+<td>Only templates and workloads matched by name</td>
+<td>No owner field anywhere</td>
+</tr>
+</tbody>
+</table>
+<h2 id="decisions-to-make-before-coding">Decisions to make before coding</h2>
+<p>These are recommendations, not settled.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Decision</th>
+<th>Recommendation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>How a release updates a workload</td>
+<td>Update the same workload record, keeping its ID, node and ports. Don't remove and resubmit as the design suggests: that can move nodes and leaves a gap with no desired state.</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>Concurrent writers</td>
+<td>Add a workload <code>Revision</code>. Writes are compare-and-swap, and agents reject an older revision than they have applied.</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>Concurrent deploys</td>
+<td>One in flight per app. Reject a second; offer <code>ctl deploy cancel</code>.</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>Health</td>
+<td>The node agent sends GET to the loopback port. 2xx or 3xx, three times running, within 5 minutes. Without <code>health:</code>, require 30 s running. It gates rollout only and does not restart containers.</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>Automatic rollback</td>
+<td>To the last <code>live</code> release only, once. <strong>For apps with a database, default to manual</strong>, because old code may meet a migrated schema.</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>What rollback restores</td>
+<td>Image digest and manifest. Secret and config values are current ones, not historical. Say so in the output.</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>Ownership</td>
+<td>An <code>Owner{app, role}</code> field on workloads, domains, ingress rules, services and secrets. Direct edit or removal is refused unless detached.</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>Name collisions</td>
+<td>Fail the deploy. Never adopt an existing object or volume.</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>Registry</td>
+<td>An external persistent registry, configured by the admin, with credentials delivered to nodes.</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>Builds</td>
+<td>One designated node, one build at a time, rootless BuildKit, exact commit SHA.</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>Certificates</td>
+<td>ACME HTTP-01 run by the leader; challenge tokens in Raft so every ingress can answer.</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>Postgres</td>
+<td>One instance, major version fixed at creation, image pinned by digest, never relocatable.</td>
+</tr>
+<tr>
+<td>D13</td>
+<td>Backup destination</td>
+<td>External S3-compatible storage. A copy on another cluster node shares too many failures.</td>
+</tr>
+<tr>
+<td>D14</td>
+<td>Volume move scope</td>
+<td>Single-replica containers with named volumes. No bind mounts or compose stacks at first.</td>
+</tr>
+<tr>
+<td>D15</td>
+<td>Raft upgrades</td>
+<td>Nodes advertise a capability version; the leader refuses new commands until every node has it. From then on, an unknown command stops the node loudly.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="phases">Phases</h2>
+<h3 id="first-milestone-deploy-an-existing-image-with-releases-and-rollback-phases-05">First milestone: deploy an existing image, with releases and rollback (phases 0–5)</h3>
+<p>This needs no builds, Postgres, ACME or workload secrets. A domain uses an
+imported or OpenBao certificate.</p>
+<h4 id="0-upgrade-safety">0. Upgrade safety</h4>
+<p><strong>Implemented 2026-12-17; unit-tested only, not checked on a cluster.</strong> The
+leader gates newer commands in <code>Peer.apply</code>, refuses older nodes joining, and
+nodes can be removed (<code>ctl nodes rm</code>). A new command must be listed in
+<code>internal/raft/protocol.go</code>. Still open: undrain, and join-token rotation.</p>
+<ul>
+<li><strong>Packages:</strong> <code>raft</code>, <code>pkg/types</code>, <code>proto</code>, <code>cmd/orchestrator</code>.</li>
+<li><strong>State/API:</strong> node protocol version in state reports, the join heartbeat and
+  the node record; a narrow update for it; an unknown command stops the node.</li>
+<li><strong>CLI:</strong> <code>ctl nodes</code> shows the version.</li>
+<li><strong>Tests:</strong> mixed versions refused; snapshot round trip; unknown command.</li>
+<li><strong>Recovery:</strong> a rolling upgrade is enough for this phase. Back up <code>raft/</code>
+  first; downgrade is unsupported once new commands are written.</li>
+<li><strong>Accept:</strong> a cluster with one old node refuses new features and existing
+  behaviour is unchanged.</li>
+</ul>
+<h4 id="1-safe-workload-updates-and-relocation">1. Safe workload updates and relocation</h4>
+<p><strong>Implemented 2026-12-17.</strong> Unit-tested; upgrade and restart checked on one
+node, not on a multi-node cluster. <code>Workload.Revision</code> is the Raft log index of
+the last checked write (<code>Peer.CreateWorkload</code>/<code>UpdateWorkload</code>, protocol 2).
+Still open:</p>
+<ul>
+<li>
+<p>An agent forgets removals when it restarts, so a very late placement for a
+  removed workload is only refused while the agent has stayed up.</p>
+</li>
+<li>
+<p><strong>Packages:</strong> <code>raft</code>, <code>control</code>, <code>agent</code>, <code>nerdctl</code>.</p>
+</li>
+<li><strong>State/API:</strong> <code>Workload.Revision</code>, compare-and-swap command, revision in
+  placement requests; apply the volume check to replicas.</li>
+<li><strong>CLI:</strong> none.</li>
+<li><strong>Tests:</strong> spec changed during a slow placement; late RPC from a deposed
+  leader; replica with a volume on a lost node; crash on a drained node.</li>
+<li><strong>Recovery:</strong> a rejected write is re-read and reconciled.</li>
+<li><strong>Accept:</strong> none of those scenarios reverts a spec or starts on an empty volume
+  without <code>relocatable</code>.</li>
+</ul>
+<h4 id="2-app-and-release-records">2. App and release records</h4>
+<p><strong>Implemented 2026-12-17</strong>, unit-tested. Records, pruning, digest pinning,
+<code>ctl app list|releases</code> and the MCP equivalents (protocol 3). Moved to later
+phases, so that nothing can leave a release pending with no one to run it:</p>
+<ul>
+<li>The <code>Deploy</code> RPC, <code>GetRelease</code> and <code>ctl deploy cancel</code> go with the controller
+  in phase 3. <code>control.Server.CreateRelease</code> is ready for it.</li>
+<li>
+<p>Export and import of apps goes with ownership in phase 5.</p>
+</li>
+<li>
+<p><strong>Packages:</strong> <code>raft</code>, <code>pkg/types</code>, <code>proto</code>, <code>control</code>, <code>registry</code>,
+  <code>pkg/export</code>.</p>
+</li>
+<li><strong>State/API:</strong> <code>App</code>; <code>Release{number, digest, manifest, status, error,
+  deadline}</code>; keep 20 per app plus the current live one; <code>Deploy</code> returns at
+  once, then <code>GetRelease</code> and <code>ListApps</code>.</li>
+<li><strong>CLI:</strong> <code>ctl app list</code>, <code>ctl app releases NAME</code>.</li>
+<li><strong>Tests:</strong> numbering, pruning, snapshot, one deploy in flight, tag resolved to
+  digest.</li>
+<li><strong>Recovery:</strong> everything needed to resume is in the release record.</li>
+<li><strong>Accept:</strong> records survive leader change and restart.</li>
+</ul>
+<h4 id="3-deploy-controller-and-ctl-deploy-with-image">3. Deploy controller and <code>ctl deploy</code> with <code>image:</code></h4>
+<p><strong>Implemented 2026-12-17.</strong> The app file is Compose, not <code>app.yaml</code> (see
+<a href="apps.html"><code>apps.md</code></a>). Unit-tested, and deployed and updated on one node from
+Docker Hub. The controller (<code>control.Deployer</code>) only writes workloads; the
+reconciler places them. Not checked on a multi-node cluster. Left for later:</p>
+<ul>
+<li>Live means running, with no minimum time (phase 4).</li>
+<li>A failed release is not rolled back and keeps being retried (phase 4).</li>
+<li>Nothing stops direct edits of an app's workload (phase 5).</li>
+<li>
+<p>A slow image pull delays other placements, as it did before.</p>
+</li>
+<li>
+<p><strong>Packages:</strong> <code>control</code>, <code>cmd/ctl</code>.</p>
+</li>
+<li><strong>State/API:</strong> strict Compose parsing (unsupported settings, <code>build</code> and databases
+  rejected for now); release states <code>deploying</code>, <code>live</code>, <code>failed</code>.</li>
+<li><strong>CLI:</strong> <code>ctl deploy [-f compose.yaml]</code>, following progress. Ctrl-C detaches and
+  does not cancel.</li>
+<li><strong>Tests:</strong> first deploy, update, no capacity, leader change at each transition,
+  failed placement.</li>
+<li><strong>Recovery:</strong> the controller is idempotent and runs apart from the 30 s
+  reconcile loop.</li>
+<li><strong>Accept:</strong> two releases deploy in turn with the same workload ID.</li>
+</ul>
+<h4 id="4-health-timeout-and-rollback">4. Health, timeout and rollback</h4>
+<p><strong>Implemented 2026-12-17.</strong> Unit-tested; a failing health check, the automatic
+rollback and a manual one were run on one node. Partial replica rollout is
+covered by unit tests only. The release a container runs, and its health path,
+travel as container labels (protocol 4). Differences from the plan above:</p>
+<ul>
+<li>Without a health check, "30 s running" is counted by the controller, so a new
+  leader starts counting again.</li>
+<li>A release waits, and is not failed, while its only unfinished instances are on
+  silent nodes.</li>
+<li>
+<p>Rollback is automatic for every app. It should default to manual once apps can
+  have a database (D5, phase 6 onwards).</p>
+</li>
+<li>
+<p><strong>Packages:</strong> <code>agent</code>, <code>control</code>, <code>proto</code>, <code>cmd/ctl</code>.</p>
+</li>
+<li><strong>State/API:</strong> agent reports health with the release revision, so stale reports
+  are ignored; deadline stored in the release.</li>
+<li><strong>CLI:</strong> <code>ctl rollback NAME [--to N]</code>, creating a new release.</li>
+<li><strong>Tests:</strong> unhealthy app, crash loop, partial replica rollout, silent node,
+  rollback that also fails.</li>
+<li><strong>Recovery:</strong> a failed rollback stops and reports; no looping. A silent node is
+  "unknown", not proof of failure.</li>
+<li><strong>Accept:</strong> a broken image with two replicas leaves one serving and returns to
+  the previous release. With one replica, downtime is bounded by the deadline
+  plus restart.</li>
+</ul>
+<h4 id="5-domain-wiring-and-ownership">5. Domain wiring and ownership</h4>
+<p><strong>Implemented 2026-12-17.</strong> Ownership is not stored as a field: an app owns the
+workload and ingress rule with the ID <code>app-&lt;name&gt;</code>, until it is detached or
+removed. Domains are referenced, never created or owned. Unit-tested only for
+removal across failing nodes; not checked on a multi-node cluster. Services and
+secrets will need their own ownership when app files can declare them.</p>
+<ul>
+<li><strong>Packages:</strong> <code>control</code>, <code>raft</code>, <code>webui</code>, <code>ingresscfg</code>.</li>
+<li><strong>State/API:</strong> <code>Owner</code> fields; move ingress creation out of the web handler
+  into shared control code.</li>
+<li><strong>CLI:</strong> <code>ctl app rm NAME</code> (lists what will go first), <code>ctl app detach</code>.</li>
+<li><strong>Tests:</strong> collisions, direct edits refused in gRPC, web and import, partial
+  creation, partial removal.</li>
+<li><strong>Recovery:</strong> each owned object has a deterministic ID, so retries create no
+  duplicates. Removal is a resumable state.</li>
+<li><strong>Accept:</strong> the app answers on its domain, and removing it leaves no orphans
+  and touches nothing it didn't create.</li>
+</ul>
+<h3 id="secrets-as-env-vars-phase-s">Secrets as env vars (phase S)</h3>
+<p>Independent of phases 0–5. It needs workload secrets merged and released, and
+must land before app files accept <code>secrets</code>. See
+<a href="workload-secrets-design.html#env-delivery-proposed"><code>workload-secrets-design.md</code></a>.</p>
+<ul>
+<li><strong>Packages:</strong> <code>pkg/types</code>, <code>proto</code>, <code>nerdctl</code>, <code>agent</code>, a new static helper
+  under <code>cmd/</code>, <code>cmd/ctl</code>, <code>webui</code>, <code>pkg/export</code>.</li>
+<li><strong>State/API:</strong> an <code>as: env</code> flag on a secret declaration, omitted from JSON
+  when unset so existing spec hashes do not change. Placement is refused on a
+  node whose agent cannot deliver it.</li>
+<li><strong>CLI:</strong> a flag to mark a declared secret as an env var; <code>as: env</code> in
+  app files.</li>
+<li><strong>Tests:</strong> image with entrypoint only, command only and both; distroless image;
+  compose service; non-root user; multi-line value; reboot; value absent from
+  <code>inspect</code> and logs.</li>
+<li><strong>Recovery:</strong> if the image's command cannot be determined or a file is missing,
+  the container does not start and the error is reported.</li>
+<li><strong>Accept:</strong> an app that only reads <code>DATABASE_URL</code> from the environment starts
+  with it, and file delivery is unchanged.</li>
+</ul>
+<h3 id="later-phases">Later phases</h3>
+<h4 id="6-lets-encrypt">6. Let's Encrypt</h4>
+<p><strong>Built (HTTP-01, named hosts).</strong> <code>internal/acmecert</code>, the leader loop in
+<code>cmd/orchestrator/acme_certificates.go</code>, challenge serving in <code>ingresscfg</code> and
+<code>ingressd</code>, <code>ctl domain</code> and the web console. Differences from the plan below:
+the challenge lives on the <code>Domain</code> record (one order per domain at a time), a
+stored order is not resumed (a new order starts), renewal is 30 days early
+through <code>domaincert.RenewalDueFor</code>, the account key is per domain, and the
+cluster protocol is 6. Still open: wildcard certificates (DNS-01), MCP tools for
+domains, and the acceptance run against Let's Encrypt staging on a real host.
+Operator documentation is in <code>production.md</code>.</p>
+<ul>
+<li><strong>Packages:</strong> <code>domaincert</code>, <code>ingresscfg</code>, <code>cmd/ingressd</code>, <code>cmd/orchestrator</code>.</li>
+<li><strong>State/API:</strong> ACME account, pending order and token; certificate source
+  <code>acme</code>. <code>golang.org/x/crypto</code> is already a dependency.</li>
+<li><strong>CLI:</strong> <code>ctl domain cert NAME --acme --email ...</code>, <code>ctl domain status</code>.</li>
+<li><strong>Tests:</strong> against Pebble; challenge not redirected to HTTPS; leader change
+  mid-order; rate-limit backoff.</li>
+<li><strong>Recovery:</strong> resume the stored order; keep the old certificate on failure.</li>
+<li><strong>Accept:</strong> staging issue and renewal on a real host. Renew 30 days early; the
+  current 7-day window is too short here.</li>
+</ul>
+<h4 id="7-durable-registry-and-build-node">7. Durable registry and build node</h4>
+<p><strong>Partly built (pull side).</strong> Registry credentials are delivered to nodes: the
+existing registry records (<code>types.Registry</code>, <code>ctl registry</code>) are matched to
+images by host, and the leader sends the login with the placement, to that node
+only. The password is kept in OpenBao when it is configured. Unlike Kubernetes
+there is no per-workload <code>imagePullSecrets</code> reference; matching by image host
+gives the same node-level scoping with no new field. The build node, the durable
+registry and pushing are still open.</p>
+<ul>
+<li><strong>Packages:</strong> <code>nerdctl</code>, <code>agent</code>, <code>systemservices</code>, <code>scripts</code>.</li>
+<li><strong>State/API:</strong> build-node designation and readiness; registry credentials on
+  pull and push.</li>
+<li><strong>CLI:</strong> <code>ctl node set-builder</code>.</li>
+<li><strong>Tests:</strong> feature detection, credentials never in arguments or logs, pull from
+  a second node.</li>
+<li><strong>Recovery:</strong> an unready builder rejects builds before a release is created.</li>
+<li><strong>Accept:</strong> a private image pushed on one node runs on another.</li>
+</ul>
+<h4 id="8-build-from-github">8. Build from GitHub</h4>
+<ul>
+<li><strong>Packages:</strong> <code>agent</code>, <code>control</code>, <code>proto</code>, <code>cmd/ctl</code>.</li>
+<li><strong>State/API:</strong> release state <code>building</code>; idempotent <code>StartBuild</code> and
+  <code>GetBuild</code> backed by an agent journal, like cron; token in OpenBao.</li>
+<li><strong>CLI:</strong> clean tree and pushed commit required; streamed logs, stored outside
+  Raft.</li>
+<li><strong>Tests:</strong> leader change mid-build, agent restart, timeout, full disk, archive
+  path traversal.</li>
+<li><strong>Recovery:</strong> an interrupted build fails and can be retried; the live release
+  is untouched.</li>
+<li><strong>Accept:</strong> <code>ctl deploy</code> builds and runs a private repository's commit.</li>
+</ul>
+<h4 id="9-volume-copy-primitive-no-cutover">9. Volume copy primitive (no cutover)</h4>
+<ul>
+<li><strong>Packages:</strong> <code>nerdctl</code>, <code>agent</code>, <code>proto</code>, a new embedded helper image.</li>
+<li><strong>State/API:</strong> target-pulls-from-source stream over pinned mTLS, run by a
+  helper container so subordinate UIDs can be read. Manifest of path, type, mode,
+  numeric owner, size, SHA-256, links and xattrs.</li>
+<li><strong>CLI:</strong> none.</li>
+<li><strong>Tests:</strong> live rootless hosts with different subuid ranges, sparse files,
+  truncation, disk full.</li>
+<li><strong>Recovery:</strong> write only into a new volume tagged with the move ID; discard and
+  restart on failure.</li>
+<li><strong>Accept:</strong> manifests match, and a corrupted byte is detected.</li>
+</ul>
+<h4 id="10-planned-move">10. Planned move</h4>
+<ul>
+<li><strong>Packages:</strong> <code>raft</code>, <code>control</code>, <code>agent</code>, <code>cmd/ctl</code>.</li>
+<li><strong>State/API:</strong> a volume claim <code>{node, epoch}</code> and a move record; see
+  <a href="#volume-migration">Volume migration</a>.</li>
+<li><strong>CLI:</strong> <code>ctl volume move WORKLOAD --to NODE</code>, <code>move status</code>, <code>move abort</code>,
+  <code>volume purge</code>.</li>
+<li><strong>Tests:</strong> kill the leader, source and target at every step.</li>
+<li><strong>Recovery:</strong> the table below.</li>
+<li><strong>Accept:</strong> a written dataset moves intact, and no test ever has two running
+  writers.</li>
+</ul>
+<h4 id="11-postgres-add-on">11. Postgres add-on</h4>
+<ul>
+<li><strong>Packages:</strong> <code>control</code>, <code>pkg/types</code>, <code>cmd/ctl</code>.</li>
+<li><strong>State/API:</strong> database record with its own lifetime, a unique volume name and
+  an owned Service.</li>
+<li><strong>CLI:</strong> <code>databases:</code> under <code>x-orchestrator</code>, <code>ctl db list</code>; destroying data needs its
+  own command.</li>
+<li><strong>Tests:</strong> crash between credential writes and first start, app removal,
+  redeploy, refused major-version change.</li>
+<li><strong>Recovery:</strong> before the first start, regenerate both credentials. After it,
+  never regenerate silently.</li>
+<li><strong>Accept:</strong> the app connects through <code>DATABASE_URL_FILE</code>, and data survives
+  redeploy and app removal. <strong>Don't release this without phases 12 and 13.</strong></li>
+</ul>
+<h4 id="12-backups">12. Backups</h4>
+<ul>
+<li><strong>Packages:</strong> <code>agent</code>, <code>control</code>, <code>proto</code>.</li>
+<li><strong>State/API:</strong> schedule, retention, bounded history; <code>pg_dump -Fc</code> run inside
+  the database container, plus role definitions.</li>
+<li><strong>CLI:</strong> <code>ctl db backup</code>, <code>ctl db backups</code>.</li>
+<li><strong>Tests:</strong> upload failure, leader change, size and checksum verification.</li>
+<li><strong>Recovery:</strong> never prune older backups until a newer one is verified.</li>
+<li><strong>Accept:</strong> a missed or failed backup is visible without reading logs.</li>
+</ul>
+<h4 id="13-restore">13. Restore</h4>
+<ul>
+<li><strong>Packages:</strong> as for phase 12.</li>
+<li><strong>State/API:</strong> restore into a <strong>new</strong> database and volume, then repoint the app.</li>
+<li><strong>CLI:</strong> <code>ctl db restore BACKUP --into NEW</code>, then <code>ctl db attach</code>.</li>
+<li><strong>Tests:</strong> restore on another node, corrupt backup, interrupted restore.</li>
+<li><strong>Recovery:</strong> the original is untouched; discard the partial target.</li>
+<li><strong>Accept:</strong> a drill restores after the database node is powered off.</li>
+</ul>
+<p>Deploy tokens and webhooks come after these, as the design says.</p>
+<h2 id="volume-migration">Volume migration</h2>
+<h3 id="why-relocatable-is-not-enough">Why <code>relocatable</code> is not enough</h3>
+<p>It only permits the scheduler to abandon a volume after failure or drain. It:</p>
+<ul>
+<li>copies and verifies nothing;</li>
+<li>does not confirm the old writer stopped;</li>
+<li>records neither where the data is nor which copy is current;</li>
+<li>lets the target create an empty volume;</li>
+<li>triggers no cleanup of the old container when its node returns (none was
+  found).</li>
+</ul>
+<h3 id="planned-move-both-nodes-healthy">Planned move (both nodes healthy)</h3>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>Action</th>
+<th>If it fails or the leader changes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1. Preflight</td>
+<td>Check space, image, ports and that the target volume is absent</td>
+<td>Abort; nothing changed</td>
+</tr>
+<tr>
+<td>2. Fence source</td>
+<td>Commit a new epoch; source persists the fence, then stops the writer</td>
+<td>Retry. If the stop can't be confirmed, do not copy</td>
+</tr>
+<tr>
+<td>3. Copy</td>
+<td>Into a new target volume</td>
+<td>Discard partial data and recopy</td>
+</tr>
+<tr>
+<td>4. Verify</td>
+<td>Compare manifests</td>
+<td>Stay on source; never cut over</td>
+</tr>
+<tr>
+<td>5. Cut over</td>
+<td>One Raft command moves both claim and workload</td>
+<td>Either committed or not; the new leader reads which</td>
+</tr>
+<tr>
+<td>6. Start target</td>
+<td>Start with the new epoch and check health</td>
+<td>Stay on target and report. No automatic return</td>
+</tr>
+<tr>
+<td>7. Retain</td>
+<td>Keep the source volume, fenced</td>
+<td>Deleted only by explicit purge</td>
+</tr>
+</tbody>
+</table>
+<p>Preventing two writers:</p>
+<ul>
+<li>The fence is a file on the source node that survives restarts.</li>
+<li>Every start path must check it: placement, reuse, and the console's Start and
+  Restart.</li>
+<li>A claim on the volume stops any other workload mounting it.</li>
+<li>The new leader resumes from the move record and asks agents for status. It
+  never assumes a step finished.</li>
+</ul>
+<p>Abort before step 5 removes the partial copy, clears the fence and restarts the
+source. After the target may have written, going back needs a new reverse move,
+or an explicit command that states those writes will be lost.</p>
+<h3 id="recovery-after-node-failure">Recovery after node failure</h3>
+<p>This is not a move. The source cannot be fenced or copied.</p>
+<ul>
+<li>The default is to wait for the node.</li>
+<li>Otherwise restore a backup into a new volume, with an explicit
+  <code>--accept-data-loss</code> that reports the backup's age.</li>
+<li>The operator must confirm the old node is powered off. Silence does not prove
+  that, and <code>--node-dead-after</code> must never apply to databases.</li>
+<li>When the old node returns, its agent stops containers with an old epoch and
+  keeps the volume.</li>
+</ul>
+<h2 id="dependencies-and-risks">Dependencies and risks</h2>
+<h3 id="dependencies">Dependencies</h3>
+<ul>
+<li>0 → 1 → 2 → 3 → 4 → 5.</li>
+<li>6 follows 5.</li>
+<li>7 → 8.</li>
+<li>9 → 10, independent of builds.</li>
+<li>11 needs 1, 5 and released workload secrets; it does not need 10.</li>
+</ul>
+<h3 id="risks">Risks</h3>
+<table>
+<thead>
+<tr>
+<th>Risk</th>
+<th>Detail</th>
+<th>Mitigation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Raft compatibility</td>
+<td>Divergence on mixed versions; command numbers are append-only; <code>feature/workload-secrets</code> already adds some</td>
+<td>Phase 0; release workload secrets first</td>
+</tr>
+<tr>
+<td>Data loss</td>
+<td>Empty-volume starts, name reuse, rollback after migrations, unverified backups</td>
+<td>Phase 1, D5, D8, phase 13 drill</td>
+</tr>
+<tr>
+<td>Secrets at rest</td>
+<td>TLS keys and registry passwords are already plaintext in Raft; ACME keys join them</td>
+<td>Protect and encrypt Raft backups</td>
+</tr>
+<tr>
+<td>Build security</td>
+<td>A Dockerfile is arbitrary code running as the orchestrator's user</td>
+<td>Dedicated build node or separate user; trusted repositories only</td>
+</tr>
+<tr>
+<td>Database exposure</td>
+<td>A Service listens on every node's data IP, without TLS</td>
+<td>Restrict the network, or accept it explicitly</td>
+</tr>
+<tr>
+<td>Downtime</td>
+<td>One replica: stop to healthy. Move: stop, copy, verify, start</td>
+<td>Show it before confirming; report copy progress</td>
+</tr>
+<tr>
+<td>Disk</td>
+<td>Build cache, retained source volumes, images</td>
+<td>Preflight checks and explicit cleanup</td>
+</tr>
+</tbody>
+</table>
+<h2 id="open-questions">Open questions</h2>
+<ol>
+<li>Which registry, and which backup store? These block phases 7 and 12.</li>
+<li>How much data loss and restore time are acceptable? This sets the backup
+   schedule; daily backups can lose a day.</li>
+<li>How will the app reach Postgres across nodes? A TCP Service is suggested,
+   since cross-node mesh verification is still pending. Is LAN exposure
+   acceptable?</li>
+<li>Does public port 80 reach every ingress that DNS points at? HTTP-01 depends on
+   it, through the root-managed host HAProxy.</li>
+<li>Is undrain needed? Node removal was added with phase 0.</li>
+<li>Should <code>health:</code> also restart an app that stops answering later? The plan
+   assumes not.</li>
+</ol>
+<h2 id="assumptions">Assumptions</h2>
+<ul>
+<li>One admin user.</li>
+<li>Images are built for the same architecture they run on.</li>
+<li>Existing non-app workloads keep their current behaviour, except for the replica
+  volume fix.</li>
+<li>The proxy-hash and port-retry changes that were uncommitted on 2026-12-17 get
+  committed first; redeploys benefit from both.</li>
+</ul><footer><a href="paas-design.html">← Paas design</a><a href="services-menu-spec.html">Services menu spec →</a></footer></div>
+<aside><small>ON THIS PAGE</small><a href="#fix-these-first">Fix these first</a><a href="#what-already-exists">What already exists</a><a href="#decisions-to-make-before-coding">Decisions to make before coding</a><a href="#phases">Phases</a><a href="#volume-migration">Volume migration</a><a href="#dependencies-and-risks">Dependencies and risks</a><a href="#open-questions">Open questions</a><a href="#assumptions">Assumptions</a></aside></main>
+<script src="search.js"></script></html>

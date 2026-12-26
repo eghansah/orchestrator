@@ -1,0 +1,527 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Claude implementation handoff · Orchestrator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090d10;color:#f5f7fa;font:16px Arial,sans-serif;--mint:#6fffd2;--line:#253036}
+main,nav{width:min(1160px,90%);margin:auto}
+nav,.brand,.actions,nav a,button,.command{display:flex;align-items:center;gap:12px}
+nav{height:86px;border-bottom:1px solid var(--line);gap:34px;font-size:14px}
+a{color:inherit;text-decoration:none}
+a:hover,button:hover{color:var(--mint)}
+.brand{margin-right:auto;font-size:22px;letter-spacing:-1px;font-weight:bold}
+.brand svg{color:var(--mint)}
+.outline,button{background:transparent;border:1px solid #39434a;border-radius:8px;padding:12px 18px;color:white;font:inherit;cursor:pointer}
+header{position:relative;display:grid;grid-template-columns:49% 51%;align-items:center;padding:55px 0 65px}
+small{font:12px monospace;letter-spacing:1.6px;color:var(--mint)}
+h1{font-size:clamp(54px,5.9vw,84px);letter-spacing:-.064em;line-height:1.02;margin:24px 0}
+span{color:var(--mint)}
+p{color:#a5afb9;line-height:1.6;margin:0}
+header p{font-size:19px;max-width:465px}
+.actions{margin-top:34px;font-weight:bold;font-size:15px}
+.actions>*{padding:16px 22px;border-radius:8px}
+.primary{background:var(--mint);color:#071713}
+.primary:hover{background:white;color:black}
+canvas{width:110%;margin-left:-5%;aspect-ratio:1;pointer-events:none}
+section{display:grid;grid-template-columns:repeat(3,1fr);border-block:1px solid var(--line);padding:40px 0}
+article{padding:0 34px;border-left:1px solid var(--line)}
+article:first-child{padding-left:0;border:0}
+article svg{stroke:var(--mint);fill:none;width:30px;height:30px;stroke-width:1.6}
+h2{font-size:22px;letter-spacing:-.7px;margin:18px 0 10px}
+dialog{background:#11191e;color:white;border:1px solid #354149;border-radius:16px;width:min(600px,94%);padding:28px}
+dialog::backdrop{background:#020508cc}
+.command{margin:18px 0;background:#060a0c;padding:14px;overflow-wrap:anywhere}
+dialog a{color:var(--mint)}
+@media(max-width:800px){
+nav{gap:14px;height:72px}nav a:nth-child(2){display:none}.brand{font-size:18px;gap:6px}nav .outline{padding:9px}
+header,section{display:block}header{padding:54px 0 0}canvas{display:block;width:100%;margin:0}article{border:0;padding:16px 0}.actions>*{padding:14px}header p{font-size:17px}
+}
+</style>
+<style>
+nav{width:94%;max-width:1440px}
+main{display:grid;grid-template-columns:240px minmax(0,1fr) 210px;gap:4vw;width:94%;max-width:1440px;margin:0 auto}
+aside{position:sticky;top:0;max-height:100vh;overflow:auto;padding:32px 0;scrollbar-width:thin;scrollbar-color:#354149 transparent}
+aside a{display:block;font-size:14px;line-height:1.45;padding:7px 10px;color:#adb8c0;border-radius:6px}
+aside a:hover,[aria-current]{background:#16332f;color:var(--mint)}
+aside small{display:block;margin:24px 10px 10px;text-transform:uppercase}
+input{width:100%;background:#11191e;color:white;border:1px solid #354149;border-radius:7px;padding:12px}
+.doc{min-width:0;padding:48px 0 100px;line-height:1.7;color:#c3ccd1;overflow-wrap:anywhere}
+.doc h1{font-size:44px;letter-spacing:-.045em;margin:16px 0 28px}
+.doc h2{font-size:28px;margin-top:44px;border-top:1px solid var(--line);padding-top:26px}
+.doc :is(h1,h2,h3,strong){color:white;line-height:1.22}
+.doc p{color:inherit;margin:16px 0}
+.doc a{color:var(--mint);text-decoration:underline;text-underline-offset:3px}
+pre,code{background:#141e24;border-radius:5px;padding:3px 5px;font:14px/1.65 monospace}
+pre,table{overflow:auto;display:block}
+pre{padding:18px;border:1px solid #2a373f;color:#b2f9df}
+pre code{padding:0}
+table{border-collapse:collapse;font-size:14px}
+td,th{padding:10px;border:1px solid #354149;text-align:left}
+blockquote{border-left:3px solid var(--mint);padding-left:18px;margin:0}
+.doc footer{display:flex;justify-content:space-between;margin-top:48px}
+#menu{display:none}
+@media(max-width:1050px){main{grid-template-columns:230px minmax(0,1fr)}aside:last-child{display:none}}
+@media(max-width:800px){main{display:block;width:90%}aside:first-child{display:none;position:static;max-height:none}aside.open:first-child{display:block}#menu{display:block;margin-top:20px}.doc{padding-top:24px}.doc h1{font-size:34px}}
+</style><nav>
+<a class="brand" href="index.html"><svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 9 16 2 30 9 16 16Z M2 16 16 23 30 16 M2 23 16 30 30 23"/></svg>Orchestrator</a>
+<a href="index.html#features">Features</a>
+<a href="overview.html">Docs</a>
+<a class="outline" href="https://github.com/eghansah/orchestrator">GitHub ↗</a>
+</nav><main>
+<button id="menu" onclick="document.querySelector('aside').classList.toggle('open')">☰ Browse & search docs</button>
+<aside><input type="search" placeholder="Search documentation" aria-label="Search documentation">
+<div id="results" aria-live="polite"></div><div id="links"><small>Getting started</small><a  href="overview.html">Overview</a><a  href="install.html">Installation</a><a  href="server-setup.html">Public server</a><a  href="deploy.html">Manual deployment</a><small>Workloads</small><a  href="apps.html">Deploy an app</a><a  href="templates-secrets-config.html">Secrets and config</a><a  href="agents.html">Scripts and AI agents</a><small>Operations</small><a  href="production.html">Production guide</a><a  href="openbao-setup.html">OpenBao setup</a><a  href="mesh-acceptance.html">Mesh testing</a><small>Project</small><a  href="CHANGELOG.html">Changelog</a><a  href="roadmap.html">Roadmap</a><small>Design & development</small><a  href="app-secrets-design.html">App secrets design</a><a aria-current="page" href="claude-implementation-handoff.html">Claude implementation handoff</a><a  href="control-plane-worker-handoff.html">Control plane worker handoff</a><a  href="crond-design.html">Crond design</a><a  href="hardening-designs.html">Hardening designs</a><a  href="linux-workspaces-handoff.html">Linux workspaces handoff</a><a  href="log-forwarding-design.html">Log forwarding design</a><a  href="mesh-egress-fix-plan.html">Mesh egress fix plan</a><a  href="mesh-network.html">Mesh network</a><a  href="mesh-reliability-handoff.html">Mesh reliability handoff</a><a  href="mesh-wg-router.html">Mesh wg router</a><a  href="paas-design.html">Paas design</a><a  href="paas-implementation-plan.html">Paas implementation plan</a><a  href="services-menu-spec.html">Services menu spec</a><a  href="worker-roles-plan.html">Worker roles plan</a><a  href="workload-secrets-design.html">Workload secrets design</a></div></aside>
+<div class="doc"><small>DESIGN & DEVELOPMENT</small>
+<h1 id="implementation-handoff-for-claude">Implementation handoff for Claude</h1>
+<p>Implement the repository review recommendations below in small, independently
+reviewable changes. Prioritize authentication, Raft correctness, and recovery
+before refactoring or adding features. Recheck each finding against the current
+code before editing: this handoff describes the working tree reviewed on
+2026-10-19, including uncommitted changes.</p>
+<h2 id="progress-branch-hardening">Progress (branch <code>hardening</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>Task</th>
+<th>Status</th>
+<th>Commit</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>In-flight work separated</td>
+<td>done</td>
+<td><code>e3d1036</code></td>
+</tr>
+<tr>
+<td>1. Authenticate every node RPC + join hardening</td>
+<td>done</td>
+<td><code>14fad32</code></td>
+</tr>
+<tr>
+<td>2. Propagate FSM rejections</td>
+<td>done</td>
+<td><code>e404605</code></td>
+</tr>
+<tr>
+<td>3. Immutable state snapshots</td>
+<td>done</td>
+<td><code>6baf501</code></td>
+</tr>
+<tr>
+<td>4. Deterministic cron pruning</td>
+<td>done</td>
+<td><code>1bac125</code></td>
+</tr>
+<tr>
+<td>5. Workload recovery</td>
+<td>done — <a href="hardening-designs.html"><code>hardening-designs.md</code></a> §A, seven steps</td>
+<td><code>2fe47ac</code>…<code>be9af59</code></td>
+</tr>
+<tr>
+<td>6. Replica reconciliation</td>
+<td>done</td>
+<td><code>e6c4c57</code></td>
+</tr>
+<tr>
+<td>7. Cron recovery</td>
+<td>done (agent journal live-verified) — §B</td>
+<td><code>ecb8333</code></td>
+</tr>
+<tr>
+<td>8. Raft/CLI transport security</td>
+<td>done (live-verified on two local nodes) — §C; needs a full-cluster restart to deploy</td>
+<td><code>ab94b19</code></td>
+</tr>
+<tr>
+<td>9. Bounded cron output</td>
+<td>done (live-verified)</td>
+<td><code>1456347</code></td>
+</tr>
+<tr>
+<td>10. Per-arch embedded images</td>
+<td>done (arm64 ingressd image not buildable on the dev host)</td>
+<td><code>772d4dd</code></td>
+</tr>
+<tr>
+<td>11. CI + doc refresh</td>
+<td>done; the webui→control consolidation it deferred until 5/7/8 land is still to do (they have landed)</td>
+<td><code>6310daf</code></td>
+</tr>
+</tbody>
+</table>
+<p>Still needs a live environment: cross-node cluster behavior (join, failover,
+mesh traffic) after Task 1's join changes; <code>make release</code> with an arm64 Docker
+builder; booting the arm64 bundle on arm64 hardware.</p>
+<h2 id="working-constraints">Working constraints</h2>
+<ul>
+<li>Read <a href="https://github.com/eghansah/orchestrator/blob/main/CLAUDE.md">CLAUDE.md</a> first (the repo has no <code>AGENTS.md</code>).</li>
+<li>Preserve existing uncommitted changes and untracked tests. Do not reset or
+  overwrite them. <strong>Before Task 1</strong>, commit the in-flight work (service-name
+  uniqueness, ControlService empty-token rejection, export/import, installer
+  changes) as its own commit on a working branch. It touches the same files as
+  Tasks 1–5 (<code>fsm.go</code>, <code>tlsutil/config.go</code>, <code>cmd/orchestrator/main.go</code>,
+  <code>agent.go</code>, <code>nerdctl/client.go</code>), so per-task diffs are only attributable once
+  it is separated.</li>
+<li>Tasks 5, 7 and 8 are protocol designs, not single changes. Per the repo's
+  convention, write or extend a design document first (<code>docs/crond-design.md</code>
+  for Task 7, a new design doc plus a <code>docs/roadmap.md</code> entry for Tasks 5 and 8)
+  and implement from that design, not directly from this handoff.</li>
+<li>Container operations must continue through rootless <code>nerdctl</code>. Do not add
+  direct containerd/OCI calls, privileged daemons, host networking rules, or
+  privileged host operations. Preserve the existing managed mesh design.</li>
+<li>Desired-state mutations must go through Raft. Do not introduce a second
+  database or coordination service for these fixes.</li>
+<li>Preserve existing persisted command numbers and protobuf field numbers.
+  Append new Raft command types; regenerate protobuf bindings from their source
+  when needed rather than editing generated Go files by hand.</li>
+<li>Add regression tests that exercise observable failures and recovery. Prefer
+  in-memory Raft, fake <code>nerdctl</code> executables, and local test servers where suitable.
+  Keep an explicit list of behavior that still needs a live rootless cluster.</li>
+<li>Finish each change with its relevant checks, documentation updates, and a
+  short explanation of remaining limitations. Do not claim exactly-once external
+  job effects merely because a claim was committed through Raft.</li>
+</ul>
+<h2 id="evidence-and-baseline">Evidence and baseline</h2>
+<p>The existing checks passed during review:</p>
+<pre><code class="language-sh">go test ./...
+go test -race ./...
+go vet ./...
+cd web &amp;&amp; ./node_modules/.bin/tsc -b --noEmit
+</code></pre>
+<p>Passing tests do not cover the failures below. Temporary Go overlay tests,
+outside the repository, reproduced these four issues:</p>
+<ol>
+<li>The node authentication interceptor allowed unauthenticated <code>ForwardHTTP</code>
+   and <code>ExecuteCronFiring</code> requests to reach a handler.</li>
+<li>A previously returned <code>State()</code> changed after a subsequent FSM command;
+   modifying that returned map also changed the FSM without a Raft command.</li>
+<li>With a real in-memory Raft leader, a duplicate service name was rejected by
+   the FSM while <code>Peer.ApplyService</code> returned <code>nil</code>.</li>
+<li>Identical cron history and result commands produced different retained
+   histories when the pruning boundary contained equal scheduled timestamps.</li>
+</ol>
+<p>Other findings below were established by tracing the code, without a live
+multi-node container deployment. Add regression coverage as part of the fixes.</p>
+<h2 id="recommended-implementation-order">Recommended implementation order</h2>
+<ol>
+<li>Tasks 1–4: close the authentication bypass and repair Raft semantics.</li>
+<li>Tasks 5–7: repair workload, replica, and cron recovery.</li>
+<li>Task 8: complete transport security with a documented migration path. Treat
+   this as a deployment blocker on untrusted networks, not optional polish.</li>
+<li>Tasks 9–10: bound resource use and isolate release artifacts.</li>
+<li>Task 11: establish continuous checks and consolidate shared application logic.</li>
+</ol>
+<h3 id="1-critical-authenticate-every-protected-node-rpc">1. Critical: authenticate every protected node RPC</h3>
+<p>Start in:</p>
+<ul>
+<li><a href="https://github.com/eghansah/orchestrator/blob/main/internal/tlsutil/config.go"><code>internal/tlsutil/config.go</code></a>:
+  <code>ServerTLSConfig</code>, <code>NodeAuthInterceptor</code>.</li>
+<li><a href="https://github.com/eghansah/orchestrator/blob/main/cmd/orchestrator/main.go"><code>cmd/orchestrator/main.go</code></a>: <code>grpc.NewServer</code>,
+  <code>nodeServer.ForwardHTTP</code>, <code>nodeServer.ForwardTCP</code>.</li>
+<li><a href="https://github.com/eghansah/orchestrator/blob/main/proto/node.proto"><code>proto/node.proto</code></a>: the complete node RPC surface.</li>
+</ul>
+<p>Client certificates are optional at the TLS layer to support joining nodes.
+The unary interceptor only protects three named methods, leaving
+<code>ExecuteCronFiring</code> and <code>ForwardHTTP</code> unprotected. There is no authentication
+stream interceptor for <code>ForwardTCP</code>. A caller without cluster credentials can
+therefore request execution of container images or tunnel to localhost ports.</p>
+<p>Implement a shared node identity check used by unary and stream interceptors.
+Protect NodeService methods by default, with an explicit exception for the
+existing join/heartbeat flow. Retain join-token validation on that exception.
+Keep ControlService bearer authentication working for clients without node
+certificates. Do not simply require client certificates globally and break join
+or CLI access.</p>
+<p>The heartbeat exception is itself an admission path and must be closed too:</p>
+<ul>
+<li><code>resolveJoinToken</code> returns <code>""</code> on non-bootstrap nodes without a configured
+  token, and <code>Heartbeat</code> then admits any caller (warn-only). If such a node
+  becomes leader, anyone can register a node, pin a certificate of their choice,
+  join as a Raft voter, and then pass every protected RPC. A node that can admit
+  members must not do so without a join token.</li>
+<li><code>req.TlsCert</code> is self-asserted. Bind it to the certificate actually presented
+  on the TLS connection, so a token holder cannot pin a certificate it does not
+  hold.</li>
+<li>Heartbeats from an already-registered node ID must come from that node's
+  pinned certificate; a token holder must not be able to impersonate an
+  existing node.</li>
+</ul>
+<p>The server construction lives in <code>package main</code>. Extract the gRPC server
+wiring (TLS config + interceptor chain) into a constructor that tests can use;
+build on the existing untracked <code>cmd/orchestrator/main_test.go</code>.</p>
+<p>Acceptance criteria:</p>
+<ul>
+<li>Missing and unregistered identities cannot reach any protected handler.</li>
+<li>Registered node certificates can use legitimate unary and stream methods.</li>
+<li>Join with a valid token still works before the node is registered; an invalid
+  token fails, and a leader with no join token configured admits nobody.</li>
+<li>A join whose claimed certificate differs from the presented one is rejected;
+  a heartbeat for an existing node ID with a different certificate is rejected.</li>
+<li>ControlService still rejects missing/incorrect bearer tokens and accepts the
+  configured token.</li>
+<li>Tests cover the complete generated NodeService method surface so adding a new
+  method cannot silently bypass authentication. Include actual server wiring,
+  not only direct interceptor unit tests.</li>
+</ul>
+<h3 id="2-high-propagate-fsm-rejection-errors-through-peerapply">2. High: propagate FSM rejection errors through Peer.apply</h3>
+<p>Start in <a href="https://github.com/eghansah/orchestrator/blob/main/internal/raft/peer.go"><code>internal/raft/peer.go</code></a>, <code>Peer.apply</code>.</p>
+<p>HashiCorp Raft returns FSM application results through <code>ApplyFuture.Response()</code>.
+<code>ApplyFuture.Error()</code> reports Raft-level failures and does not propagate an
+<code>error</code> returned by this repository's FSM. The wrapper currently checks only
+<code>Error()</code>, so uniqueness violations, exhausted allocation pools, and rejected
+cron claims can appear successful to callers.</p>
+<p>Wait for the future's <code>Error()</code>, then inspect <code>Response()</code> and propagate FSM
+errors. Audit callers that depend on rejection, particularly cron execution,
+and map validation failures to appropriate API responses where practical.</p>
+<p>Acceptance criteria:</p>
+<ul>
+<li>A real Raft-backed Peer returns an error for a duplicate service name and a
+  conflicting cron claim; state remains unchanged by the rejected command.</li>
+<li>A rejected claim never launches an execution goroutine or execution RPC.</li>
+<li>Successful commands and leadership/transport failures retain their semantics.</li>
+<li>Tests exercise the Peer wrapper, not only direct <code>fsm.Apply</code> calls.</li>
+<li>Callers that deliberately treat a failure as non-fatal (for example
+  <code>Heartbeat</code>'s <code>RegisterNode</code>/<code>AddVoter</code>, which only log) keep that behavior
+  now that FSM rejections reach them.</li>
+</ul>
+<p>Note: the in-flight <code>svcNameTaken</code> uniqueness check in <code>fsm.go</code> has no effect
+through the API until this task lands.</p>
+<h3 id="3-high-stop-exposing-mutable-fsm-state">3. High: stop exposing mutable FSM state</h3>
+<p>Start in <a href="https://github.com/eghansah/orchestrator/blob/main/internal/raft/fsm.go"><code>internal/raft/fsm.go</code></a>, <code>fsm.State</code>, and audit
+callers of <code>Peer.State()</code>.</p>
+<p>Returning the <code>ClusterState</code> struct copies map headers, pointers, and slice
+headers, not the underlying data. The read lock is released before API handlers,
+reconcilers, and config writers use those references. Concurrent FSM writes can
+race with readers or cause concurrent-map panics. Callers can also mutate
+replicated state without going through Raft.</p>
+<p>Provide an isolated snapshot or explicit locked query methods. If retaining the
+snapshot API, copy maps and their nested mutable values, including workload
+specifications, slices, labels, references, certificates, and configuration
+pointers. Choose a clear ownership model and document it. Avoid solving only the
+top-level map aliasing while leaving nested pointers shared.</p>
+<p>Preferred approach: copy-on-write. <code>State()</code> is called on hot paths (twice per
+<code>Heartbeat</code>, every reconcile tick), so a full deep copy per call is costly.
+Instead, treat the published <code>ClusterState</code> as immutable: each FSM command
+clones only the map(s) and value(s) it changes and swaps them in under the
+write lock, and readers receive references they must not mutate. Enforce the
+"must not mutate" side with a race-detector test and by auditing writers, and
+keep a deep <code>Clone()</code> for the few callers that need a mutable copy.</p>
+<p>Acceptance criteria:</p>
+<ul>
+<li>A snapshot stays unchanged after subsequent applications.</li>
+<li>Mutating a snapshot's top-level maps or nested fields cannot alter the FSM.</li>
+<li>Concurrent applications and representative readers pass the race detector.</li>
+<li>Snapshot and restore behavior, including older persisted state, still works.</li>
+</ul>
+<h3 id="4-high-make-cron-history-pruning-deterministic">4. High: make cron history pruning deterministic</h3>
+<p>Start in <a href="https://github.com/eghansah/orchestrator/blob/main/internal/raft/fsm.go"><code>internal/raft/fsm.go</code></a>,
+<code>cmdApplyCronFiringResult</code>.</p>
+<p>Terminal firings are gathered from a Go map and sorted only by <code>ScheduledAt</code>.
+Retry attempts share that timestamp. When equal entries straddle the retention
+boundary, different peers can delete different entries for the same command.</p>
+<p>Use a total deterministic ordering, for example scheduled time, attempt, then
+unique firing ID. Do not use local time or original map iteration order as a
+tie-breaker. Audit other FSM decisions for the same requirement.</p>
+<p>Acceptance criteria:</p>
+<ul>
+<li>Identical commands applied to independently constructed FSMs produce identical
+  retained IDs and snapshots.</li>
+<li>Cover two attempts for the same scheduled time at the history cutoff, with
+  later firings filling the remaining history slots.</li>
+<li>Preserve the existing retention bound and normal unique-timestamp behavior.</li>
+</ul>
+<h3 id="5-high-make-workload-recovery-resumable-and-placement-idempotent">5. High: make workload recovery resumable and placement idempotent</h3>
+<p>Start in:</p>
+<ul>
+<li><a href="https://github.com/eghansah/orchestrator/blob/main/internal/control/reconciler.go"><code>internal/control/reconciler.go</code></a>:
+  <code>reconcile</code>, <code>tryPlace</code>, <code>checkRunning</code>.</li>
+<li><a href="https://github.com/eghansah/orchestrator/blob/main/internal/control/server.go"><code>internal/control/server.go</code></a>:
+  <code>scheduleAndPlace</code>, <code>RemoveWorkload</code>.</li>
+<li><a href="https://github.com/eghansah/orchestrator/blob/main/internal/agent/agent.go"><code>internal/agent/agent.go</code></a>: construction, polling,
+  placement, and removal.</li>
+<li><a href="https://github.com/eghansah/orchestrator/blob/main/internal/nerdctl/client.go"><code>internal/nerdctl/client.go</code></a>: runtime identity,
+  <code>RunContainer</code>, <code>ComposeUp</code>, <code>ComposeDown</code>.</li>
+</ul>
+<p>The reconciler ignores <code>Scheduled</code> workloads. A leader crash after recording an
+assignment but before completing placement can leave the workload stranded.
+Stack polling relies on <code>Agent.workloads</code>, which starts empty after a process
+restart even though Compose workloads survive in the runtime. An absent stack
+report can then trigger an unnecessary placement, potentially on another node.</p>
+<p>Recover managed workload identities from durable assignments and runtime labels.
+Reconcile incomplete placements by inspecting the assigned node before retrying.
+Repeated placement of an already-correct workload should not stop and recreate
+it. Reconcile observed runtime status as well as existence: <code>ps -a</code> also returns
+exited containers.</p>
+<p>Preserve recoverability on removal failures. In particular, review <code>ComposeDown</code>:
+it currently deletes the project directory even when <code>down</code> fails, so retries may
+lose the Compose file needed to finish teardown. Preserve required teardown
+metadata while managing secret cleanup deliberately.</p>
+<p>Acceptance criteria:</p>
+<ul>
+<li>Agent restart discovers existing containers and stacks without replacing them.</li>
+<li>Leader failure before placement and after runtime creation both converge
+  without duplicate workloads.</li>
+<li>A repeated placement request does not restart an unchanged running workload.</li>
+<li>Exited workloads follow an explicit restart policy rather than remaining
+  indefinitely classified as running merely because their IDs exist.</li>
+<li>Failed teardown remains retryable and eventual successful removal cleans up
+  runtime objects and staged files.</li>
+<li>Retried placement still resolves current secret/config references and does
+  not persist resolved secret plaintext in Raft.</li>
+</ul>
+<p>Do not blindly move an ambiguously running stateful workload to another node.
+Define the recovery and fencing behavior before enabling that action.</p>
+<p>This task also covers the known gap that the reconciler re-places removed
+single containers but does not self-heal compose stacks. Track it as a separate
+sub-item so it can land independently of the restart-recovery work.</p>
+<h3 id="6-high-continuously-reconcile-replica-count-and-placement">6. High: continuously reconcile replica count and placement</h3>
+<p>Start in <a href="https://github.com/eghansah/orchestrator/blob/main/internal/control/reconciler.go"><code>internal/control/reconciler.go</code></a>,
+<code>tryFanOut</code>, <code>replicaChild</code>, and <code>tryPlace</code>.</p>
+<p>Fan-out assigns distinct nodes to children, but subsequent placement chooses a
+node again without honoring the assignment or spreading constraint. The parent
+is also marked running when insufficient nodes prevented creation of all desired
+children. Missing children are not subsequently replenished.</p>
+<p>Reconcile desired child IDs against existing children on every relevant cycle.
+Preserve valid assignments and account for already placed siblings when choosing
+new nodes. Give parents explicit aggregate semantics rather than treating them as
+ordinary running containers. Audit inherited port allocations: children must not
+unintentionally reuse parent allocations or collide when placed on one node.</p>
+<p>Acceptance criteria:</p>
+<ul>
+<li>Multiple replicas occupy distinct healthy nodes when capacity permits.</li>
+<li>Insufficient capacity is reported accurately; new capacity allows convergence
+  to the desired count without resubmitting the parent.</li>
+<li>Reconciliation is idempotent and does not overwrite healthy child state.</li>
+<li>Replica parents are excluded from runtime-existence checks for leaf workloads.</li>
+<li>Parent removal and existing export/import behavior remain correct.</li>
+</ul>
+<h3 id="7-high-recover-cron-executions-across-leadership-changes">7. High: recover cron executions across leadership changes</h3>
+<p>Start in <a href="https://github.com/eghansah/orchestrator/blob/main/internal/control/cron_scheduler.go"><code>internal/control/cron_scheduler.go</code></a>,
+the cron commands in <a href="https://github.com/eghansah/orchestrator/blob/main/internal/raft/fsm.go"><code>internal/raft/fsm.go</code></a>, and
+<a href="https://github.com/eghansah/orchestrator/blob/main/internal/agent/agent.go"><code>internal/agent/agent.go</code></a>, <code>ExecuteCronFiring</code>.</p>
+<p>The new leader establishes a scheduling baseline but does not recover committed
+<code>Claimed</code> or <code>Running</code> firings. Those firings indefinitely block future runs.
+The retry sweep handles only <code>Lost</code> firings, and a result that fails to commit
+after leadership loss has no recovery path.</p>
+<p>Introduce recovery of existing execution identity and outcome from the assigned
+agent, with bounded expiry for unresolved firings. Persist enough agent-side
+execution/result information to survive the failure windows being supported.
+Deduplicate execution by firing identity. Fence stale result transitions and
+perform replicated state transitions through Raft.</p>
+<p>Preserve delivery policies: ambiguous at-most-once execution must not be retried
+as a new execution; at-least-once execution may retry according to the configured
+bound and must document possible duplicate external effects. Audit
+<code>latestFiring</code>: when attempts share a scheduled timestamp, retry selection must
+choose the latest attempt deterministically so the cap cannot be bypassed.</p>
+<p>Acceptance criteria:</p>
+<ul>
+<li>Cover leader loss after claim, during execution, and before result commit.</li>
+<li>A completed firing's result can be recovered without rerunning the job.</li>
+<li>Unresolvable old firings eventually leave live status and unblock future runs.</li>
+<li>At-most-once recovery does not create a second attempt for ambiguous work.</li>
+<li>At-least-once retries obey the cap, including equal scheduled timestamps.</li>
+<li>Definite application failures remain distinct from lost execution outcomes.</li>
+</ul>
+<h3 id="8-high-authenticate-replication-and-operator-connections">8. High: authenticate replication and operator connections</h3>
+<p>Start in:</p>
+<ul>
+<li><a href="https://github.com/eghansah/orchestrator/blob/main/internal/raft/peer.go"><code>internal/raft/peer.go</code></a>: <code>NewTCPTransport</code>.</li>
+<li><a href="https://github.com/eghansah/orchestrator/blob/main/cmd/ctl/main.go"><code>cmd/ctl/main.go</code></a>: <code>dial</code>.</li>
+<li><a href="https://github.com/eghansah/orchestrator/blob/main/internal/tlsutil"><code>internal/tlsutil</code></a>: identity and pinning.</li>
+<li><a href="https://github.com/eghansah/orchestrator/blob/main/cmd/orchestrator/main.go"><code>cmd/orchestrator/main.go</code></a>: bootstrap and join.</li>
+<li><a href="https://github.com/eghansah/orchestrator/blob/main/scripts/install.sh"><code>scripts/install.sh</code></a> and deployment documentation.</li>
+</ul>
+<p>Raft currently runs over unauthenticated plain TCP and replicates sensitive
+cluster state. The CLI separately sets <code>InsecureSkipVerify: true</code> and transmits
+the admin bearer token without authenticating the server, including when using
+<code>--server</code> remotely.</p>
+<p>Add an authenticated TLS Raft transport using the existing identities or an
+explicit cluster trust mechanism. Make CLI server verification the default,
+with a usable CA or certificate-pin configuration. Initial trust enrollment must
+have a documented authenticity mechanism; silently trusting a remote certificate
+on every invocation does not fix the problem.</p>
+<p>Work through admission order carefully: a joining peer must establish trust
+before Raft replication needs it. Document certificate rotation, existing-cluster
+migration, and whether a coordinated restart is necessary. Do not claim rolling
+compatibility between plain TCP and TLS transports without testing it.</p>
+<p>Acceptance criteria:</p>
+<ul>
+<li>Legitimate peers bootstrap, join, replicate, restart, and elect a new leader.</li>
+<li>Unknown identities cannot participate in Raft transport.</li>
+<li>CLI calls reject an unexpected server certificate before sending credentials.</li>
+<li>A configured trusted CLI connection succeeds; hostname/pin semantics are clear.</li>
+<li>Installer flags and deployment instructions match the implemented trust flow.</li>
+</ul>
+<h3 id="9-medium-bound-cron-output-during-collection">9. Medium: bound cron output during collection</h3>
+<p>Start in <a href="https://github.com/eghansah/orchestrator/blob/main/internal/nerdctl/client.go"><code>internal/nerdctl/client.go</code></a>, <code>RunCronJob</code>.</p>
+<p>The command currently writes all stdout/stderr into a <code>bytes.Buffer</code> and
+truncates the resulting string only after completion. A noisy job can exhaust
+orchestrator memory despite the small returned output tail.</p>
+<p>Replace full buffering with a bounded tail collector. Continue draining output
+so exceeding the retention bound does not block the process. Handle concurrent
+writes safely and preserve useful combined stdout/stderr behavior.</p>
+<p>Acceptance criteria:</p>
+<ul>
+<li>Output much larger than the limit retains the expected final bytes with
+  bounded storage throughout execution.</li>
+<li>Concurrent stdout/stderr writes pass the race detector.</li>
+<li>Exit codes, timeout reporting, and command startup errors remain correct.</li>
+<li>Verify runtime cleanup on timeout using a live rootless test: terminating the
+  <code>nerdctl</code> client alone must not be assumed to stop its container.</li>
+</ul>
+<h3 id="10-medium-isolate-embedded-images-by-target-architecture">10. Medium: isolate embedded images by target architecture</h3>
+<p>Start in <a href="https://github.com/eghansah/orchestrator/blob/main/Makefile"><code>Makefile</code></a>, image embedding files under
+<a href="https://github.com/eghansah/orchestrator/blob/main/internal/localregistry"><code>internal/localregistry</code></a>, and
+<a href="https://github.com/eghansah/orchestrator/blob/main/cmd/build-image/main.go"><code>cmd/build-image/main.go</code></a>.</p>
+<p>The ARM64 release recipe overwrites the same image tar paths used by AMD64.
+Parallel releases or subsequent local builds can embed images for the wrong
+architecture while the outer orchestrator binary has the requested architecture.</p>
+<p>Give each platform separate image artifacts and staging paths. Ensure target
+dependencies and embedding select the correct platform explicitly. Avoid a
+solution that only serializes writes but leaves shared files containing whichever
+architecture happened to build last.</p>
+<p>Constraints from the current layout: the tars under
+<code>internal/localregistry/images/</code> are committed and embedded with
+<code>//go:embed images/&lt;name&gt;.tar</code>. Per-architecture files therefore need
+per-architecture embed files selected by build tags (for example
+<code>embed_ingressd_amd64.go</code> / <code>embed_ingressd_arm64.go</code>), and doubling the
+committed blobs. Keep the existing policy: embedded tars are rebuilt and
+committed only at release-tag time, never by a development <code>make build</code>.</p>
+<p>Acceptance criteria:</p>
+<ul>
+<li>Inspect image manifests/configuration in both release bundles to verify their
+  platform matches the outer executable.</li>
+<li>Building ARM64 followed by AMD64, and the reverse order, produces correct
+  bundles without a manual clean.</li>
+<li>Parallel release builds cannot overwrite each other's inputs.</li>
+<li>Document which checks require Docker/build tooling or target hardware.</li>
+</ul>
+<h3 id="11-follow-up-continuous-checks-and-shared-application-logic">11. Follow-up: continuous checks and shared application logic</h3>
+<p>Add CI using the Go toolchain declared in <code>go.mod</code> and the frontend lockfile.
+Run Go tests, race detection, vet, and the frontend production build. Add targeted
+recovery tests from the preceding tasks; prioritize the currently untested agent
+and control packages. Exercise release architecture validation where the runner
+supports it, and make unsupported live-cluster checks explicit.</p>
+<p>After behavioral fixes, consolidate duplicated validation and mutations from
+<a href="https://github.com/eghansah/orchestrator/blob/main/internal/webui/server.go"><code>internal/webui/server.go</code></a> into shared control or
+application methods used by both REST and gRPC. Keep HTTP handlers responsible
+for decoding, authentication context, response formatting, and status mapping.
+Then split handlers by resource. Do not combine this refactor with unrelated
+behavioral changes or change the public API unnecessarily.</p>
+<p>Refresh documentation to match the resulting behavior. In particular, reconcile
+the README's Go version requirement with <code>go.mod</code>, update the roadmap entries
+that still describe implemented cron/mesh functionality as pending, and document
+the actual recovery and transport guarantees.</p>
+<h2 id="final-verification-and-delivery">Final verification and delivery</h2>
+<p>For each completed task, report the original failure, implementation, regression
+coverage, and any migration or deployment implications. Run the baseline checks
+again after the relevant changes. Run <code>npm ci</code> before the frontend build when
+dependencies are not installed; do not update the lockfile merely to validate it.</p>
+<p>Keep source changes attributable to the task and preserve unrelated working-tree
+edits. Deliver a concise list of completed tasks and outstanding live-cluster or
+release checks. Do not describe the repository as production-ready solely because
+the existing unit suite passes.</p><footer><a href="app-secrets-design.html">← App secrets design</a><a href="control-plane-worker-handoff.html">Control plane worker handoff →</a></footer></div>
+<aside><small>ON THIS PAGE</small><a href="#progress-branch-hardening">Progress (branch hardening)</a><a href="#working-constraints">Working constraints</a><a href="#evidence-and-baseline">Evidence and baseline</a><a href="#recommended-implementation-order">Recommended implementation order</a><a href="#final-verification-and-delivery">Final verification and delivery</a></aside></main>
+<script src="search.js"></script></html>

@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Paas design · Orchestrator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090d10;color:#f5f7fa;font:16px Arial,sans-serif;--mint:#6fffd2;--line:#253036}
+main,nav{width:min(1160px,90%);margin:auto}
+nav,.brand,.actions,nav a,button,.command{display:flex;align-items:center;gap:12px}
+nav{height:86px;border-bottom:1px solid var(--line);gap:34px;font-size:14px}
+a{color:inherit;text-decoration:none}
+a:hover,button:hover{color:var(--mint)}
+.brand{margin-right:auto;font-size:22px;letter-spacing:-1px;font-weight:bold}
+.brand svg{color:var(--mint)}
+.outline,button{background:transparent;border:1px solid #39434a;border-radius:8px;padding:12px 18px;color:white;font:inherit;cursor:pointer}
+header{position:relative;display:grid;grid-template-columns:49% 51%;align-items:center;padding:55px 0 65px}
+small{font:12px monospace;letter-spacing:1.6px;color:var(--mint)}
+h1{font-size:clamp(54px,5.9vw,84px);letter-spacing:-.064em;line-height:1.02;margin:24px 0}
+span{color:var(--mint)}
+p{color:#a5afb9;line-height:1.6;margin:0}
+header p{font-size:19px;max-width:465px}
+.actions{margin-top:34px;font-weight:bold;font-size:15px}
+.actions>*{padding:16px 22px;border-radius:8px}
+.primary{background:var(--mint);color:#071713}
+.primary:hover{background:white;color:black}
+canvas{width:110%;margin-left:-5%;aspect-ratio:1;pointer-events:none}
+section{display:grid;grid-template-columns:repeat(3,1fr);border-block:1px solid var(--line);padding:40px 0}
+article{padding:0 34px;border-left:1px solid var(--line)}
+article:first-child{padding-left:0;border:0}
+article svg{stroke:var(--mint);fill:none;width:30px;height:30px;stroke-width:1.6}
+h2{font-size:22px;letter-spacing:-.7px;margin:18px 0 10px}
+dialog{background:#11191e;color:white;border:1px solid #354149;border-radius:16px;width:min(600px,94%);padding:28px}
+dialog::backdrop{background:#020508cc}
+.command{margin:18px 0;background:#060a0c;padding:14px;overflow-wrap:anywhere}
+dialog a{color:var(--mint)}
+@media(max-width:800px){
+nav{gap:14px;height:72px}nav a:nth-child(2){display:none}.brand{font-size:18px;gap:6px}nav .outline{padding:9px}
+header,section{display:block}header{padding:54px 0 0}canvas{display:block;width:100%;margin:0}article{border:0;padding:16px 0}.actions>*{padding:14px}header p{font-size:17px}
+}
+</style>
+<style>
+nav{width:94%;max-width:1440px}
+main{display:grid;grid-template-columns:240px minmax(0,1fr) 210px;gap:4vw;width:94%;max-width:1440px;margin:0 auto}
+aside{position:sticky;top:0;max-height:100vh;overflow:auto;padding:32px 0;scrollbar-width:thin;scrollbar-color:#354149 transparent}
+aside a{display:block;font-size:14px;line-height:1.45;padding:7px 10px;color:#adb8c0;border-radius:6px}
+aside a:hover,[aria-current]{background:#16332f;color:var(--mint)}
+aside small{display:block;margin:24px 10px 10px;text-transform:uppercase}
+input{width:100%;background:#11191e;color:white;border:1px solid #354149;border-radius:7px;padding:12px}
+.doc{min-width:0;padding:48px 0 100px;line-height:1.7;color:#c3ccd1;overflow-wrap:anywhere}
+.doc h1{font-size:44px;letter-spacing:-.045em;margin:16px 0 28px}
+.doc h2{font-size:28px;margin-top:44px;border-top:1px solid var(--line);padding-top:26px}
+.doc :is(h1,h2,h3,strong){color:white;line-height:1.22}
+.doc p{color:inherit;margin:16px 0}
+.doc a{color:var(--mint);text-decoration:underline;text-underline-offset:3px}
+pre,code{background:#141e24;border-radius:5px;padding:3px 5px;font:14px/1.65 monospace}
+pre,table{overflow:auto;display:block}
+pre{padding:18px;border:1px solid #2a373f;color:#b2f9df}
+pre code{padding:0}
+table{border-collapse:collapse;font-size:14px}
+td,th{padding:10px;border:1px solid #354149;text-align:left}
+blockquote{border-left:3px solid var(--mint);padding-left:18px;margin:0}
+.doc footer{display:flex;justify-content:space-between;margin-top:48px}
+#menu{display:none}
+@media(max-width:1050px){main{grid-template-columns:230px minmax(0,1fr)}aside:last-child{display:none}}
+@media(max-width:800px){main{display:block;width:90%}aside:first-child{display:none;position:static;max-height:none}aside.open:first-child{display:block}#menu{display:block;margin-top:20px}.doc{padding-top:24px}.doc h1{font-size:34px}}
+</style><nav>
+<a class="brand" href="index.html"><svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 9 16 2 30 9 16 16Z M2 16 16 23 30 16 M2 23 16 30 30 23"/></svg>Orchestrator</a>
+<a href="index.html#features">Features</a>
+<a href="overview.html">Docs</a>
+<a class="outline" href="https://github.com/eghansah/orchestrator">GitHub ↗</a>
+</nav><main>
+<button id="menu" onclick="document.querySelector('aside').classList.toggle('open')">☰ Browse & search docs</button>
+<aside><input type="search" placeholder="Search documentation" aria-label="Search documentation">
+<div id="results" aria-live="polite"></div><div id="links"><small>Getting started</small><a  href="overview.html">Overview</a><a  href="install.html">Installation</a><a  href="server-setup.html">Public server</a><a  href="deploy.html">Manual deployment</a><small>Workloads</small><a  href="apps.html">Deploy an app</a><a  href="templates-secrets-config.html">Secrets and config</a><a  href="agents.html">Scripts and AI agents</a><small>Operations</small><a  href="production.html">Production guide</a><a  href="openbao-setup.html">OpenBao setup</a><a  href="mesh-acceptance.html">Mesh testing</a><small>Project</small><a  href="CHANGELOG.html">Changelog</a><a  href="roadmap.html">Roadmap</a><small>Design & development</small><a  href="app-secrets-design.html">App secrets design</a><a  href="claude-implementation-handoff.html">Claude implementation handoff</a><a  href="control-plane-worker-handoff.html">Control plane worker handoff</a><a  href="crond-design.html">Crond design</a><a  href="hardening-designs.html">Hardening designs</a><a  href="linux-workspaces-handoff.html">Linux workspaces handoff</a><a  href="log-forwarding-design.html">Log forwarding design</a><a  href="mesh-egress-fix-plan.html">Mesh egress fix plan</a><a  href="mesh-network.html">Mesh network</a><a  href="mesh-reliability-handoff.html">Mesh reliability handoff</a><a  href="mesh-wg-router.html">Mesh wg router</a><a aria-current="page" href="paas-design.html">Paas design</a><a  href="paas-implementation-plan.html">Paas implementation plan</a><a  href="services-menu-spec.html">Services menu spec</a><a  href="worker-roles-plan.html">Worker roles plan</a><a  href="workload-secrets-design.html">Workload secrets design</a></div></aside>
+<div class="doc"><small>DESIGN & DEVELOPMENT</small>
+<h1 id="paas-style-app-deployment">PaaS-style app deployment</h1>
+<p>Status: proposed. Nothing here is built.</p>
+<p>Deploy an app from a laptop with one command, served on a domain, with a
+database if it needs one. The ideas come from Heroku and Railway.</p>
+<h2 id="assumptions">Assumptions</h2>
+<ul>
+<li>One user (the cluster admin). Multiple users would need deploy tokens first.</li>
+<li>Images are built on the cluster's own nodes, from a Dockerfile.</li>
+<li>The laptop needs only <code>ctl</code> and <code>git</code>.</li>
+</ul>
+<h2 id="manifest">Manifest</h2>
+<p>A <a href="https://compose-spec.io">Compose</a> file in the application's repository,
+rather than a format of our own: it is widely known and the file still runs
+locally. What Compose lacks goes under the service's <code>x-orchestrator</code> key.
+<a href="apps.html"><code>apps.md</code></a> says what works today; this is the aim:</p>
+<pre><code class="language-yaml">name: myshop
+services:
+  web:
+    image: ghcr.io/me/myshop:1.2   # or: build: .
+    ports: ["8080"]
+    environment:
+      LOG_LEVEL: info
+    deploy: { replicas: 1 }        # spread across nodes
+    x-orchestrator:
+      health: /healthz
+      domain: shop.example.com
+      databases:
+        - { name: db, type: postgres, version: "17" }
+      secrets:
+        - SESSION_KEY              # file at /run/secrets/SESSION_KEY (default)
+        - { name: API_KEY, as: env }
+</code></pre>
+<p>Unsupported Compose settings are refused, never ignored. File delivery of
+secrets is built (<a href="app-secrets-design.html"><code>app-secrets-design.md</code></a>). Env delivery of secrets
+is opt-in per secret; see
+<a href="workload-secrets-design.html#env-delivery-proposed"><code>workload-secrets-design.md</code></a>.</p>
+<h2 id="model">Model</h2>
+<ul>
+<li><strong>App:</strong> name, latest manifest, repository. Stored in Raft.</li>
+<li><strong>Release:</strong> app, number, commit, image digest, manifest snapshot, status
+  (<code>building</code>, <code>deploying</code>, <code>live</code>, <code>failed</code>). Stored in Raft, bounded history.</li>
+</ul>
+<p>An app produces ordinary objects: a workload named after the app, a domain, an
+ingress rule, and for each database a workload, volume, Service and secret.
+Releases refer to images by digest, never by a movable tag. Rollback deploys an
+earlier release's digest and manifest; it does not undo database migrations.</p>
+<h2 id="deploy-flow">Deploy flow</h2>
+<ol>
+<li><code>ctl deploy</code> checks the tree is committed, pushes, and calls <code>Deploy</code> with the
+   manifest and commit SHA.</li>
+<li>The leader records a release.</li>
+<li>A build node downloads that commit from GitHub, runs <code>nerdctl build</code> and
+   <code>nerdctl push</code>, and reports the digest. Build output streams to <code>ctl</code>.</li>
+<li>The leader creates missing databases, then updates the workload.</li>
+<li>Once the workload is healthy, the leader creates or updates the domain and
+   ingress rule and marks the release live.</li>
+</ol>
+<h2 id="updating-a-running-app">Updating a running app</h2>
+<p>Existing behaviour for two or more replicas (<code>reconcileReplicas</code>): one replica
+is removed and replaced at a time, and the next waits until all are healthy.
+A release that cannot start stops the rollout with the other replicas serving.</p>
+<p>Gaps:</p>
+<ul>
+<li>"Healthy" means the container is running, not that the app answers. <code>health:</code>
+  adds an HTTP check made by the node agent.</li>
+<li>A stalled rollout has no timeout. Add one that marks the release failed and
+  redeploys the previous one.</li>
+<li>With one replica, the workload is removed and resubmitted, so there is
+  downtime. Accepted for the first version; starting the new instance before
+  stopping the old comes later.</li>
+</ul>
+<h2 id="building">Building</h2>
+<ul>
+<li>Needs rootless BuildKit on the build node, a new install requirement.</li>
+<li>Needs a persistent registry (configured under Registries). The embedded
+  registry is in memory and unsuitable.</li>
+<li>A private repository needs a read-only GitHub token, stored in OpenBao.</li>
+</ul>
+<h2 id="domains">Domains</h2>
+<p>Domains, ingress rules and <code>ingressd</code> exist, and so do Let's Encrypt
+certificates (HTTP-01, issued and renewed by the leader, challenge path served
+by <code>ingressd</code>; see <a href="production.html#lets-encrypt-acme-certificates">production.md</a>).
+DNS records stay manual; a wildcard record covers all apps under one parent
+domain, but a wildcard certificate needs DNS-01, which is not built.</p>
+<h2 id="databases">Databases</h2>
+<p>Postgres first: a workload with a named volume, a Service in front of it, and a
+generated password in OpenBao. The app gets <code>DATABASE_URL_FILE</code>, following the
+per-service secrets model (<code>workload-secrets-design.md</code>), so it depends on that
+feature being released.</p>
+<p>The data is on one node's disk. Scheduled <code>pg_dump</code> backups copied off the node
+ship with the add-on. Removing an app keeps its database unless asked
+explicitly.</p>
+<h2 id="build-order">Build order</h2>
+<ol>
+<li><code>ctl deploy</code> from a Compose file with an image, releases, health check, rollout
+   timeout, rollback, domain wiring.</li>
+<li>Building from GitHub.</li>
+<li>Let's Encrypt.</li>
+<li>Postgres add-on with backups.</li>
+<li>Deploy tokens, then GitHub webhook auto-deploy.</li>
+</ol>
+<h2 id="open-questions">Open questions</h2>
+<ul>
+<li>Which registry holds built images?</li>
+<li>Is one build at a time on one designated node enough?</li>
+</ul><footer><a href="mesh-wg-router.html">← Mesh wg router</a><a href="paas-implementation-plan.html">Paas implementation plan →</a></footer></div>
+<aside><small>ON THIS PAGE</small><a href="#assumptions">Assumptions</a><a href="#manifest">Manifest</a><a href="#model">Model</a><a href="#deploy-flow">Deploy flow</a><a href="#updating-a-running-app">Updating a running app</a><a href="#building">Building</a><a href="#domains">Domains</a><a href="#databases">Databases</a><a href="#build-order">Build order</a><a href="#open-questions">Open questions</a></aside></main>
+<script src="search.js"></script></html>

@@ -1,0 +1,497 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Changelog · Orchestrator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090d10;color:#f5f7fa;font:16px Arial,sans-serif;--mint:#6fffd2;--line:#253036}
+main,nav{width:min(1160px,90%);margin:auto}
+nav,.brand,.actions,nav a,button,.command{display:flex;align-items:center;gap:12px}
+nav{height:86px;border-bottom:1px solid var(--line);gap:34px;font-size:14px}
+a{color:inherit;text-decoration:none}
+a:hover,button:hover{color:var(--mint)}
+.brand{margin-right:auto;font-size:22px;letter-spacing:-1px;font-weight:bold}
+.brand svg{color:var(--mint)}
+.outline,button{background:transparent;border:1px solid #39434a;border-radius:8px;padding:12px 18px;color:white;font:inherit;cursor:pointer}
+header{position:relative;display:grid;grid-template-columns:49% 51%;align-items:center;padding:55px 0 65px}
+small{font:12px monospace;letter-spacing:1.6px;color:var(--mint)}
+h1{font-size:clamp(54px,5.9vw,84px);letter-spacing:-.064em;line-height:1.02;margin:24px 0}
+span{color:var(--mint)}
+p{color:#a5afb9;line-height:1.6;margin:0}
+header p{font-size:19px;max-width:465px}
+.actions{margin-top:34px;font-weight:bold;font-size:15px}
+.actions>*{padding:16px 22px;border-radius:8px}
+.primary{background:var(--mint);color:#071713}
+.primary:hover{background:white;color:black}
+canvas{width:110%;margin-left:-5%;aspect-ratio:1;pointer-events:none}
+section{display:grid;grid-template-columns:repeat(3,1fr);border-block:1px solid var(--line);padding:40px 0}
+article{padding:0 34px;border-left:1px solid var(--line)}
+article:first-child{padding-left:0;border:0}
+article svg{stroke:var(--mint);fill:none;width:30px;height:30px;stroke-width:1.6}
+h2{font-size:22px;letter-spacing:-.7px;margin:18px 0 10px}
+dialog{background:#11191e;color:white;border:1px solid #354149;border-radius:16px;width:min(600px,94%);padding:28px}
+dialog::backdrop{background:#020508cc}
+.command{margin:18px 0;background:#060a0c;padding:14px;overflow-wrap:anywhere}
+dialog a{color:var(--mint)}
+@media(max-width:800px){
+nav{gap:14px;height:72px}nav a:nth-child(2){display:none}.brand{font-size:18px;gap:6px}nav .outline{padding:9px}
+header,section{display:block}header{padding:54px 0 0}canvas{display:block;width:100%;margin:0}article{border:0;padding:16px 0}.actions>*{padding:14px}header p{font-size:17px}
+}
+</style>
+<style>
+nav{width:94%;max-width:1440px}
+main{display:grid;grid-template-columns:240px minmax(0,1fr) 210px;gap:4vw;width:94%;max-width:1440px;margin:0 auto}
+aside{position:sticky;top:0;max-height:100vh;overflow:auto;padding:32px 0;scrollbar-width:thin;scrollbar-color:#354149 transparent}
+aside a{display:block;font-size:14px;line-height:1.45;padding:7px 10px;color:#adb8c0;border-radius:6px}
+aside a:hover,[aria-current]{background:#16332f;color:var(--mint)}
+aside small{display:block;margin:24px 10px 10px;text-transform:uppercase}
+input{width:100%;background:#11191e;color:white;border:1px solid #354149;border-radius:7px;padding:12px}
+.doc{min-width:0;padding:48px 0 100px;line-height:1.7;color:#c3ccd1;overflow-wrap:anywhere}
+.doc h1{font-size:44px;letter-spacing:-.045em;margin:16px 0 28px}
+.doc h2{font-size:28px;margin-top:44px;border-top:1px solid var(--line);padding-top:26px}
+.doc :is(h1,h2,h3,strong){color:white;line-height:1.22}
+.doc p{color:inherit;margin:16px 0}
+.doc a{color:var(--mint);text-decoration:underline;text-underline-offset:3px}
+pre,code{background:#141e24;border-radius:5px;padding:3px 5px;font:14px/1.65 monospace}
+pre,table{overflow:auto;display:block}
+pre{padding:18px;border:1px solid #2a373f;color:#b2f9df}
+pre code{padding:0}
+table{border-collapse:collapse;font-size:14px}
+td,th{padding:10px;border:1px solid #354149;text-align:left}
+blockquote{border-left:3px solid var(--mint);padding-left:18px;margin:0}
+.doc footer{display:flex;justify-content:space-between;margin-top:48px}
+#menu{display:none}
+@media(max-width:1050px){main{grid-template-columns:230px minmax(0,1fr)}aside:last-child{display:none}}
+@media(max-width:800px){main{display:block;width:90%}aside:first-child{display:none;position:static;max-height:none}aside.open:first-child{display:block}#menu{display:block;margin-top:20px}.doc{padding-top:24px}.doc h1{font-size:34px}}
+</style><nav>
+<a class="brand" href="index.html"><svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 9 16 2 30 9 16 16Z M2 16 16 23 30 16 M2 23 16 30 30 23"/></svg>Orchestrator</a>
+<a href="index.html#features">Features</a>
+<a href="overview.html">Docs</a>
+<a class="outline" href="https://github.com/eghansah/orchestrator">GitHub ↗</a>
+</nav><main>
+<button id="menu" onclick="document.querySelector('aside').classList.toggle('open')">☰ Browse & search docs</button>
+<aside><input type="search" placeholder="Search documentation" aria-label="Search documentation">
+<div id="results" aria-live="polite"></div><div id="links"><small>Getting started</small><a  href="overview.html">Overview</a><a  href="install.html">Installation</a><a  href="server-setup.html">Public server</a><a  href="deploy.html">Manual deployment</a><small>Workloads</small><a  href="apps.html">Deploy an app</a><a  href="templates-secrets-config.html">Secrets and config</a><a  href="agents.html">Scripts and AI agents</a><small>Operations</small><a  href="production.html">Production guide</a><a  href="openbao-setup.html">OpenBao setup</a><a  href="mesh-acceptance.html">Mesh testing</a><small>Project</small><a aria-current="page" href="CHANGELOG.html">Changelog</a><a  href="roadmap.html">Roadmap</a><small>Design & development</small><a  href="app-secrets-design.html">App secrets design</a><a  href="claude-implementation-handoff.html">Claude implementation handoff</a><a  href="control-plane-worker-handoff.html">Control plane worker handoff</a><a  href="crond-design.html">Crond design</a><a  href="hardening-designs.html">Hardening designs</a><a  href="linux-workspaces-handoff.html">Linux workspaces handoff</a><a  href="log-forwarding-design.html">Log forwarding design</a><a  href="mesh-egress-fix-plan.html">Mesh egress fix plan</a><a  href="mesh-network.html">Mesh network</a><a  href="mesh-reliability-handoff.html">Mesh reliability handoff</a><a  href="mesh-wg-router.html">Mesh wg router</a><a  href="paas-design.html">Paas design</a><a  href="paas-implementation-plan.html">Paas implementation plan</a><a  href="services-menu-spec.html">Services menu spec</a><a  href="worker-roles-plan.html">Worker roles plan</a><a  href="workload-secrets-design.html">Workload secrets design</a></div></aside>
+<div class="doc"><small>PROJECT</small>
+<h1 id="changelog">Changelog</h1>
+<p>All notable changes to the Orchestrator are documented here.</p>
+<hr/>
+<h2 id="v072-cross-node-mesh-traffic-passes-2026-12-26">v0.7.2 — Cross-node mesh traffic passes (2026-12-26)</h2>
+<ul>
+<li>Fixed: mesh traffic between nodes did not pass with rootless containerd at its
+  defaults. WireGuard peers now keep their configured endpoint. <strong>If a node's
+  peers are behind NAT and cannot be reached at their <code>--mesh-endpoint</code>, start
+  it with the new <code>--mesh-roaming</code>.</strong></li>
+</ul>
+<hr/>
+<h2 id="v071-the-installer-checks-addresses-2026-12-23">v0.7.1 — The installer checks addresses (2026-12-23)</h2>
+<ul>
+<li>Fixed: the installer asks again when an answer to an address question is not
+  an IP address or a host name that resolves, instead of saving it as one, and
+  refuses a <code>--web-addr</code> or <code>--ingressd-*</code> value that is not <code>host:port</code>. A bad
+  value saved by an earlier installer is ignored with a warning.</li>
+<li>Fixed: the node IP question no longer accepts several addresses.</li>
+</ul>
+<hr/>
+<h2 id="v070-listen-on-several-addresses-2026-12-23">v0.7.0 — Listen on several addresses (2026-12-23)</h2>
+<ul>
+<li>Added: <code>--web-addr</code>, <code>--ingressd-http</code> and <code>--ingressd-https</code> take a
+  comma-separated list, so a node can listen on some of its interfaces instead
+  of one or all. The installer's two address questions accept several choices
+  (<code>1,3</code>).</li>
+<li>Changed: a console address that cannot be bound yet (a VPN interface that is
+  still coming up) is retried instead of being given up on, and an ingress
+  address the host does not have yet is added once it appears.</li>
+<li>Changed: a node now saves its assignments in <code>agent/assignments.json</code> under
+  the data directory, so names, ports and newest revisions survive a restart.</li>
+<li>Known limit: publishing apps on a Tailscale address has crashed rootless
+  containerd (RootlessKit 3.4.0). The installer warns. The web console is not
+  affected.</li>
+</ul>
+<p><strong>Upgrade notes:</strong> if you restore a Raft backup, also delete
+<code>agent/assignments.json</code>.</p>
+<hr/>
+<h2 id="v060-resource-limits-a-drain-that-moves-workloads-and-self-healing-2026-12-22">v0.6.0 — Resource limits, a drain that moves workloads, and self-healing (2026-12-22)</h2>
+<p><strong>Read before upgrading: <code>ctl drain</code> now moves workloads.</strong> It used to only stop
+new placements. A node that is already draining starts moving its workloads as
+soon as the upgraded node leads. Run <code>ctl undrain</code> on it (from the new <code>ctl</code>,
+once upgraded) before then, or make sure they may move.</p>
+<ul>
+<li>Added: CPU and memory limits. <code>ctl run --cpus</code> and <code>--memory</code>, the Submit
+  Container form, MCP <code>run_container</code>, and <code>deploy.resources.limits</code>, <code>cpus</code> or
+  <code>mem_limit</code> in app files.</li>
+<li>Changed: placement reserves what a workload is limited to and no longer
+  overfills a node. This includes stacks that already set limits in their
+  compose file: one that fits no node is now refused.</li>
+<li>Changed: <code>ctl drain</code> moves a node's workloads to other nodes, one at a time.
+  Workloads with volumes stay unless <code>--relocatable</code>.</li>
+<li>Added: <code>ctl undrain</code>, <code>ctl drain --wait</code>, an Undrain button, and the MCP tools
+  <code>drain_node</code> and <code>undrain_node</code>.</li>
+<li>Added: a container that keeps failing its health check is restarted, with
+  growing delays. This covers apps with <code>health</code> and containers labelled
+  <code>orchestrator.health</code>, not stacks.</li>
+<li>Changed: several replicas can run on one node, after spreading across the
+  nodes there are. Replicas with volumes, and stacks with <code>container_name</code> or
+  host networking, still need a node each. Replicas that were waiting for a node
+  are started on upgrade.</li>
+<li>Added: <code>ctl nodes</code> and the node pages show memory and what is reserved.</li>
+<li>Upgrading: upgrade every node, and <code>proxyd</code> on each (<code>install.sh</code> does both).
+  An older <code>proxyd</code> sends a node's service traffic to only one replica. Limits
+  need every node upgraded (cluster protocol 10).</li>
+</ul>
+<hr/>
+<h2 id="v050-secrets-for-apps-an-apps-page-and-proxy-protocol-on-by-default-2026-12-21">v0.5.0 — Secrets for apps, an Apps page, and PROXY protocol on by default (2026-12-21)</h2>
+<p><strong>Read before upgrading: ingress can stop working.</strong> <code>ingressd</code> now requires a
+PROXY protocol header. A node refuses requests once upgraded if browsers reach
+<code>ingressd</code> directly, if <code>cloudflared</code> does, or if a host HAProxy has no
+<code>send-proxy</code> on its <code>ingressd</code> server lines.</p>
+<ul>
+<li>Browsers or <code>cloudflared</code> connecting directly: upgrade with
+  <code>install.sh --no-ingressd-proxy-protocol</code> (or run the orchestrator with
+  <code>--ingressd-proxy-protocol=false</code>).</li>
+<li>Host HAProxy without <code>send-proxy</code>: add it to those server lines and reload,
+  right after upgrading the node. Before the upgrade it would break ingress the
+  other way round. Or keep plain traffic with the option above.</li>
+<li>Host HAProxy already using <code>send-proxy</code>: nothing to do. This release is what
+  makes it work with a managed <code>ingressd</code>.</li>
+</ul>
+<p>Then run <code>ctl doctor</code>, which reports a mismatch.</p>
+<ul>
+<li>Added: app files accept <code>secrets</code>. Each instance gets them as files in
+  <code>/run/secrets</code>; set values with <code>ctl secret set --workload APP</code>, or copy a
+  global secret with <code>x-orchestrator.global</code>. A deploy or rollback is refused at
+  once if a value is missing. Needs OpenBao. Environment variable delivery is
+  not supported. MCP <code>deploy_app</code> accepts an app's own secrets, not global ones.</li>
+<li>Added: an <strong>Apps</strong> page in the web console (Workloads → Apps), read-only, with
+  each app's live settings and release history.</li>
+<li>Added: export a release as a Compose file, from that page, with
+  <code>ctl app export NAME</code>, or MCP <code>export_app</code>. The file holds environment values,
+  so treat it as sensitive; MCP writes <code>${NAME}</code> in their place.</li>
+<li>Added: <code>--ingressd-proxy-protocol</code> on the orchestrator and <code>install.sh</code>, on by
+  default.</li>
+<li>Added: an <strong>Apps</strong> tab in the console's Documentation page.</li>
+<li>Fixed: <code>ctl help</code> lists <code>config</code>, and <code>--help</code> works on every command.</li>
+<li>Upgrading: upgrade every node before using app secrets (cluster protocol 9).
+  <code>ctl app export</code> and the Apps page need the node you connect to upgraded.</li>
+</ul>
+<hr/>
+<h2 id="v048-failed-stack-updates-say-whether-they-were-rolled-back-in-json-2026-12-19">v0.4.8 — Failed stack updates say whether they were rolled back in --json (2026-12-19)</h2>
+<ul>
+<li>Fixed: with <code>--json</code>, a failed <code>ctl stack --update</code> printed only an error code
+  and message. The error object now also has <code>workload_id</code> and <code>rolled_back</code>, so a
+  script can tell whether the previous definition is running again.</li>
+<li>Docs: <code>docs/agents.md</code> now explains how to find out why a deployment is not
+  working (<code>ctl inspect</code>, <code>ctl logs</code>, <code>ctl doctor</code>, which token each needs and how
+  to read a check's <code>scope</code>) and how to update a stack in place. The README quick
+  reference, the exit-code table and the MCP notes match v0.4.7's commands.</li>
+<li>No node upgrade is needed for this release; it only changes <code>ctl</code>.</li>
+</ul>
+<hr/>
+<h2 id="v047-find-out-why-a-deployment-fails-and-update-stacks-in-place-2026-12-19">v0.4.7 — Find out why a deployment fails, and update stacks in place (2026-12-19)</h2>
+<ul>
+<li>Added: <code>ctl inspect WORKLOAD</code> says why a workload is not running: the last
+  placement error and how many attempts failed, each service's state, exit code
+  and health, why it was last re-placed, whether its node still reports, and an
+  app's release status. A read-only token may use it. <code>ctl run</code>, <code>ctl stack</code> and
+  <code>ctl wait</code> print this reason when a workload fails.</li>
+<li>Added: <code>ctl logs WORKLOAD [--service NAME] [--tail N]</code> reads recent container
+  output from the node that runs it, without SSH. Admin token only. Secret values
+  are never shown, and a placement error that quotes one has it masked.</li>
+<li>Added: <code>ctl stack --update --name NAME -f FILE</code> changes a running stack in
+  place, keeping its workload ID, node, secrets, service endpoints and volumes.
+  The new file is checked before anything stops, and a definition that fails to
+  start is rolled back to the previous one. Without <code>--update</code>, an existing name
+  is refused with a message that points to it.</li>
+<li>Added: <code>ctl doctor</code> checks registry pull access, OpenBao, container DNS,
+  service backends, a host HAProxy <code>send-proxy</code> / ingressd PROXY-protocol
+  mismatch and HTTP-01 reachability, each marked as a cluster fault or one
+  outside it, with the commands that fix it. <code>--json</code> gives the same as data.</li>
+<li>Added: MCP tools <code>inspect_workload</code>, <code>workload_logs</code>, <code>run_doctor</code> and
+  <code>update_stack</code>.</li>
+<li>Fixed: compose <code>ports:</code> in inline lists, long form and with protocols are
+  validated and rewritten consistently; container-side ranges, variables and
+  aliases are refused up front, naming the service and entry.</li>
+<li>Fixed: proxyd keeps service listeners bound when backends change, retries a
+  failed bind and reports each listener in <code>ctl network troubleshoot</code>.</li>
+<li>Fixed: managed containers resolve <code>svc.local</code> first. Rootless nerdctl put its
+  own resolver first, which answered NXDOMAIN and made Go and glibc programs stop
+  there. <code>ctl network troubleshoot</code> shows the resolver order.</li>
+<li>Fixed: the docs used <code>--workload</code> and <code>--service</code> where the commands take
+  <code>--fqdn</code>; a test now checks documented examples against the CLI.</li>
+<li>Upgrading: upgrade the leader and the other nodes together. <code>ctl logs</code> needs
+  every node upgraded; <code>ctl stack --update</code> and <code>ctl inspect</code> need the leader.
+  What <code>ctl inspect</code> shows of past errors is kept in the leader's memory and is
+  empty after a leader change.</li>
+</ul>
+<hr/>
+<h2 id="v046-the-installer-notices-services-running-on-deleted-data-2026-12-19">v0.4.6 — The installer notices services running on deleted data (2026-12-19)</h2>
+<ul>
+<li>Fixed: deleting the data directory while the services ran and then re-running
+  the installer made it generate a new OpenBao CA and certificate that the
+  running OpenBao never loaded, so the install failed 30 seconds later with
+  <code>OpenBao did not come up</code> and many <code>tls: bad certificate</code> lines in the log.
+  The installer now stops straight away, before creating anything, when OpenBao
+  is running but its data directory or TLS files are missing, and says to stop it
+  with <code>systemctl --user stop openbao</code> and run the installer again.</li>
+<li>The same check for the orchestrator: if it is running, its unit is unchanged
+  and its data directory did not exist, the installer stops and says to run
+  <code>systemctl --user stop proxyd orchestrator</code> first. Under <code>--dry-run</code> it only
+  warns.</li>
+<li>A re-run on a node that is already connected to OpenBao now warns when it had
+  to make a new OpenBao CA, because the orchestrator still trusts the old one
+  until the new <code>tls/ca.crt</code> is added as a trusted CA for OpenBao.</li>
+<li>To start over on a node, stop the services first, then delete the data
+  directory. Deleting it while they run leaves them holding files that are gone.</li>
+</ul>
+<hr/>
+<h2 id="v045-registry-logins-are-shared-with-the-nodes-that-need-them-2026-12-19">v0.4.5 — Registry logins are shared with the nodes that need them (2026-12-19)</h2>
+<ul>
+<li>Added: images from a private registry (such as <code>ghcr.io</code>) now pull on every
+  node with one login. Add it once with <code>ctl registry add NAME --url URL
+  --username USER --password-stdin</code>, so <code>nerdctl login</code> on each node is no
+  longer needed. Also <code>ctl registry list</code>, <code>update</code> and <code>rm</code> (all with
+  <code>--json</code>). The web console's Registries page manages the same records.</li>
+<li>The leader matches each image to a registry by host and sends the login with
+  the placement, to the node placing that workload only, and only for
+  registries its images use. The node writes it to a private file (0600, in a
+  0700 directory) for one pull and deletes it. It is not kept with the workload,
+  and never on a command line or in a log. Container workloads, stacks, cron
+  jobs and the secret-fetcher pull are covered.</li>
+<li>A registry's password is now kept in OpenBao when it is configured, with only a
+  path in the cluster state. Without OpenBao it stays in the cluster state as
+  before, and <code>ctl registry add</code> says so. Existing registries move when you run
+  <code>ctl registry update NAME --password-stdin</code>. A sealed OpenBao does not stop
+  placements; the pull just goes without the login.</li>
+<li>A <code>nerdctl login</code> made by hand on a node still works for registries the
+  cluster has no login for.</li>
+<li>Upgrade every node: an older node ignores the login and still needs its own
+  <code>nerdctl login</code>.</li>
+<li><code>ctl export</code> leaves out a password kept in OpenBao, and <code>ctl import</code> now lists
+  each registry that arrived without one, under "Still to do".</li>
+<li>MCP: <code>list_registries</code> (read-only), and with <code>--allow-writes</code> <code>add_registry</code>,
+  <code>update_registry</code> and <code>remove_registry</code>. A password is never an argument; the
+  tools read it from a file on the machine running <code>ctl mcp</code>. New ControlService
+  calls <code>ListRegistries</code>, <code>CreateRegistry</code>, <code>UpdateRegistry</code> and
+  <code>DeleteRegistry</code>; a read-only token may call only the first.</li>
+<li>Not covered yet: the build node pushing to a private registry.</li>
+</ul>
+<hr/>
+<h2 id="v044-removing-a-workload-removes-its-anonymous-volumes-keep-volumes-2026-12-19">v0.4.4 — Removing a workload removes its anonymous volumes; <code>--keep-volumes</code> (2026-12-19)</h2>
+<ul>
+<li>Fixed: <code>ctl rm</code> (and removing a stack) left behind the anonymous volumes of the removed containers, which build up for images that declare a <code>VOLUME</code> such as postgres and redis. They are now deleted with the workload, and the removal waits until nerdctl no longer lists them. <strong>Data in an anonymous volume is deleted with the workload</strong>; named volumes, and volumes a stack declares, are never removed. <code>ctl rm --keep-volumes</code> (also <code>keep_volumes</code> on the MCP <code>remove_workload</code> tool and <code>?keep_volumes=true</code> on the console API) keeps them instead; the choice is stored with the workload so a retried teardown honours it. A volume that will not go does not fail the removal; the node's log names it. The mesh network migration, which removes containers so they can be placed again, still keeps their volumes.</li>
+</ul>
+<hr/>
+<h2 id="v043-standalone-client-download-2026-12-19">v0.4.3 — Standalone client download (2026-12-19)</h2>
+<ul>
+<li>New: <code>ctl</code> is published on its own as <code>ctl-&lt;version&gt;-&lt;os&gt;-&lt;arch&gt;</code> for Linux and macOS (amd64 and arm64), and <code>scripts/get-ctl.sh</code> downloads it, checks it against <code>checksums.sha256</code> and installs it to <code>~/.local/bin</code>, with no root and no runtime. Server nodes still use <code>get.sh</code>. The macOS builds have not been run on a Mac. Windows is not packaged.</li>
+</ul>
+<hr/>
+<h2 id="v042-mesh-range-that-clears-tailscale-and-can-be-changed-upgrades-restart-services-2026-12-19">v0.4.2 — Mesh range that clears Tailscale and can be changed; upgrades restart services (2026-12-19)</h2>
+<ul>
+<li>Changed: a new cluster's mesh range is now <code>172.29.0.0/16</code>, not <code>100.64.0.0/10</code>, which clashed with Tailscale (containers on the mesh could not reach any Tailscale peer). Choose another with <code>--mesh-cidr</code> on the first node; the installer asks. Clusters created before stay on <code>100.64.0.0/10</code> until moved with <code>ctl mesh set-cidr</code>.</li>
+<li>New: <code>ctl mesh set-cidr RANGE [--yes] [--wait]</code> moves a running cluster onto another range, <code>ctl mesh cidr</code> shows it and <code>ctl mesh status</code> shows a node's mesh network; all take <code>--json</code>. Without <code>--yes</code> the command shows each node's old and new subnet and changes nothing. The leader refuses a range that overlaps its own networks, cannot hold every node, or that a node has not been upgraded to accept. Each node then recreates its WireGuard device and <code>mesh0</code> on its new subnet, and managed workloads attached to it are placed again; a node whose own networks overlap the new range keeps its old network and says why. Web API: <code>GET</code>/<code>POST /api/mesh/cidr</code>, <code>GET /api/mesh/status</code>. Not exposed over MCP yet.</li>
+<li>Fixed: a node given a different mesh address kept its old WireGuard device, so with the netstack backend the new address was never used until a restart.</li>
+<li>New: the range is checked against the host's interfaces and routes before the first mesh subnet is handed out, and the orchestrator refuses to start the mesh on an overlap, naming the networks. <code>orchestrator --check-mesh-cidr RANGE</code> runs the same check.</li>
+<li>Fixed: the "mesh range overlaps a network interface" system warning appeared on nodes that do not use the mesh, and ignored routes. It now shows only on mesh nodes and covers routes.</li>
+<li>Cluster protocol is now 8 (a new command sets the range).</li>
+<li>Fixed: re-running <code>install.sh</code> replaced the binaries but never restarted a running <code>orchestrator</code> or <code>proxyd</code>, so a node kept running the old version (and the old embedded <code>ingressd</code> image) until someone restarted it by hand. The installer now restarts them when their binary or unit file changed, and only if they were already running. A new <code>--no-restart</code> flag installs without restarting and prints the command to run later. On a cluster, upgrade non-leaders first and the leader last.</li>
+<li>The docs claimed re-runs "restart only services whose configuration changed". That was not true; it now is.</li>
+</ul>
+<hr/>
+<h2 id="v041-mesh-network-on-newer-nerdctl-installer-asks-where-the-console-listens-2026-12-18">v0.4.1 — Mesh network on newer nerdctl; installer asks where the console listens (2026-12-18)</h2>
+<ul>
+<li>Fixed: on nerdctl 2.x the mesh network <code>mesh0</code> was never created. A missing network was reported as <code>no network found matching: mesh0</code>, which was not recognised as "missing", so <code>meshrouterd</code> failed every 5 seconds with <code>mesh network is not ready</code> and <code>ingressd</code> started without the mesh. It is now created as intended.</li>
+<li>New: the installer asks which interface the web console listens on (this server only, every interface, or one address). The default is the address already installed, otherwise the address other nodes reach this node on (<code>--data-addr</code>), otherwise the machine's only address, otherwise loopback. <code>--web-addr</code> skips the question, and non-interactive installs are unchanged. The HTTPS question defaults to yes when the console is reachable from the network.</li>
+</ul>
+<hr/>
+<h2 id="v040-sign-in-with-ctl-login-revocable-tokens-and-contexts-2026-12-18">v0.4.0 — Sign in with <code>ctl login</code>; revocable tokens and contexts (2026-12-18)</h2>
+<ul>
+<li>New: <code>ctl login --context NAME --user USER</code> signs in with the same account as the web console (including MFA), creates a named, expiring, revocable API token and saves it for that cluster. <code>ctl logout</code> revokes it. Tokens work for <code>ctl</code> and the web API, are checked on every call, and stop working when revoked, expired, or when their owner is disabled.</li>
+<li>New: contexts. <code>ctl --context NAME …</code>, <code>ORCHESTRATOR_CONTEXT</code>, <code>ctl context list|current|use|add|rm</code>. Commands that change a cluster name the context on stderr. A context's token is never sent to a different <code>--server</code>.</li>
+<li>New: <code>ctl token list|create|revoke</code>, and a <strong>Tokens</strong> page in the web console. Read-only tokens work with <code>ctl</code>'s read commands.</li>
+<li>Cluster protocol is now 7; upgrade every node before creating tokens. The shared admin token is unchanged and keeps working.</li>
+<li><code>ctl</code> checks an https web console against the saved certificate pin (or a normal certificate), and refuses to send a password over plain http to another host.</li>
+</ul>
+<hr/>
+<h2 id="v030-lets-encrypt-certificates-2026-12-18">v0.3.0 — Let's Encrypt certificates (2026-12-18)</h2>
+<ul>
+<li>New: a domain's certificate can come from Let's Encrypt (or another ACME CA) over HTTP-01 and renews itself 30 days before expiry. <code>ctl domain create NAME --acme --email … --accept-tos [--staging]</code>, <code>ctl domain cert NAME --acme …</code>, <code>ctl domain status NAME --wait</code>, <code>ctl domain renew NAME</code>, and a <strong>Let's Encrypt</strong> option in the web console. See <code>docs/production.md</code>.</li>
+<li>New: <code>ctl domain list|create|status|cert|renew|csr|import-cert</code>. Domains could only be managed in the web console before; the docs mentioned a <code>ctl domain</code> command that did not exist.</li>
+<li><code>ingressd</code> answers pending ACME challenges on its HTTP listener ahead of the HTTPS redirect, so a host that already has a certificate can still renew. It needs the matching <code>ingressd</code> image.</li>
+<li>Cluster protocol is now 6. Turning on ACME for a domain is refused until every node has been upgraded; upgrade every node before using it. This release ships the matching <code>ingressd</code> image.</li>
+<li>Not included: wildcard certificates (DNS-01) and MCP tools for domains.</li>
+</ul>
+<hr/>
+<h2 id="v024-the-installer-asks-for-the-openbao-token-2026-12-18">v0.2.4 — The installer asks for the OpenBao token (2026-12-18)</h2>
+<ul>
+<li>The installer asks for the OpenBao root token when OpenBao is already initialised and <code>BAO_TOKEN</code> is not set, instead of stopping with "initialised but not connected". Typing is hidden, there are three tries, and each token is checked before it is used. Without a terminal, or with <code>--non-interactive</code>, it still stops and says to set <code>BAO_TOKEN</code>.</li>
+<li>Fixed: running the OpenBao step again could fail at random with "path is already in use at secret/" (3 of 40 runs in a test), because the check for an existing secrets engine could miss it.</li>
+<li>Fixed: running the installer again after the OpenBao CA was registered failed with HTTP 409; it is now treated as already registered.</li>
+<li>New: "Recovering from a failed install" in <code>docs/install.md</code>, covering each place an install can stop, the root-token rerun, and a tested reset-and-reinstall procedure.</li>
+</ul>
+<hr/>
+<h2 id="v023-install-fix-for-ubuntu-2404-and-debian-13-2026-12-18">v0.2.3 — Install fix for Ubuntu 24.04 and Debian 13 (2026-12-18)</h2>
+<ul>
+<li>Fixed: on Ubuntu 24.04 and Debian 13 the orchestrator exited at startup (<code>nsenter: ... Operation not permitted</code> at its nerdctl probe) and restarted in a loop, so the installer failed at the OpenBao step with "connection refused" on the web console. The generated <code>orchestrator</code> and <code>proxyd</code> user units no longer set <code>PrivateTmp</code>, and neither do the sample units in <code>docs/</code>. To repair a node installed with an earlier release, delete the <code>PrivateTmp=yes</code> line from <code>~/.config/systemd/user/orchestrator.service</code> and <code>proxyd.service</code>, then <code>systemctl --user daemon-reload</code> and restart both.</li>
+<li>New: <code>make test-installer</code> installs the installer zip on a fresh QEMU/KVM VM (Debian 12 or 13, Ubuntu 24.04) and checks that the services come up (<code>scripts/vmtest/</code>).</li>
+</ul>
+<hr/>
+<h2 id="v022-ldap-sign-in-in-the-installer-2026-12-17">v0.2.2 — LDAP sign-in in the installer (2026-12-17)</h2>
+<ul>
+<li>The installer can set up LDAP / Active Directory sign-in (<code>--ldap-*</code>, or asked for in a terminal) and keeps it on a re-run.</li>
+<li>Fixed: LDAP over StartTLS failed unless certificate checking was turned off.</li>
+</ul>
+<hr/>
+<h2 id="v021-node-addresses-and-joining-2026-12-17">v0.2.1 — Node addresses and joining (2026-12-17)</h2>
+<ul>
+<li>Nodes listening on <code>0.0.0.0</code> now tell others to reach them at their IP, so joining needs no <code>--grpc-addr</code> or <code>--raft-addr</code>. Clusters created earlier keep the addresses they recorded.</li>
+<li>Fixed: joining with the installer now asks for the admin token, which the printed join command left out. <code>get.sh</code> no longer chooses "first node" before the installer can ask.</li>
+<li>The installer lists the machine's addresses to choose from, for cluster traffic and for where apps are served, and keeps the latter on a re-run.</li>
+</ul>
+<hr/>
+<h2 id="v020-apps-workload-secrets-and-security-hardening-2026-12-17">v0.2.0 — Apps, workload secrets and security hardening (2026-12-17)</h2>
+<h3 id="install">Install</h3>
+<ul>
+<li><code>scripts/get.sh</code> installs from a GitHub release in one command; release tarballs now carry <code>prepare-host.sh</code> and <code>install-openbao.sh</code>.</li>
+</ul>
+<h3 id="apps">Apps</h3>
+<ul>
+<li><code>x-orchestrator.domain</code> serves an app on an existing domain once its release is live.</li>
+<li>An app owns its workload and ingress rule: direct edits and removal are refused. New: <code>ctl app rm</code> and <code>ctl app detach</code> (protocol version 5).</li>
+<li>Export and import include apps.</li>
+</ul>
+<h3 id="safer-workload-updates">Safer workload updates</h3>
+<ul>
+<li>A slow placement no longer overwrites a newer change or brings back a removed workload, and nodes refuse out-of-date placement and removal calls. Takes effect once every node is upgraded (protocol version 2).</li>
+<li><strong>Replicas with volumes now need <code>relocatable</code> to move</strong>, as other workloads with volumes do, and are redeployed on their own node.</li>
+<li>A workload with volumes that fails on a drained node which still reports is restarted there, not moved.</li>
+<li>Redeploying a workload with volumes, from a definition or by import with overwrite, keeps it on its node. Changes that would abandon the data are refused.</li>
+</ul>
+<h3 id="upgrade-notes">Upgrade notes</h3>
+<ul>
+<li><strong>The web console now listens on <code>127.0.0.1:7948</code> by default.</strong> A node started without <code>--web-addr</code> is no longer reachable over the network. Use an SSH tunnel, or set <code>--web-addr 0.0.0.0:7948 --web-tls</code>. Re-running <code>install.sh</code> keeps the address already installed.</li>
+<li><strong>Generated tokens and passwords are no longer printed</strong>; read them from the data directory.</li>
+<li><code>docker push</code> to the built-in registry is refused.</li>
+<li>New secret and config names, ingress host names and path prefixes are validated.</li>
+</ul>
+<h3 id="security">Security</h3>
+<ul>
+<li>Built-in registry is read-only; embedded images are pulled by digest</li>
+<li>Nodes forward traffic only to their own workloads' ports</li>
+<li>Disabling, deleting or MFA-resetting a user ends their sessions; failed sign-ins are limited</li>
+<li>Added HTTP timeouts, request size limits and security headers</li>
+<li>Updated dependencies with known vulnerabilities</li>
+<li>Removed nodes have their certificates revoked (<code>ctl nodes rm</code>)</li>
+<li>Licensed under Apache-2.0</li>
+</ul>
+<h3 id="added">Added</h3>
+<ul>
+<li><code>ctl deploy</code> runs an app from a Compose file, with release history, <code>ctl app list|releases|cancel</code> and matching MCP tools (see <code>apps.md</code>)</li>
+<li>Health checks for apps, automatic rollback of a failed release, and <code>ctl rollback</code> (protocol version 4: deploys need every node upgraded)</li>
+<li>A node pulls an image pinned by digest before replacing the old container</li>
+<li>Optional read-only token, <code>ctl --json</code> with stable exit codes, <code>ctl run --wait</code>, <code>ctl wait</code> and <code>ctl mcp</code> (see <code>agents.md</code>)</li>
+</ul>
+<hr/>
+<h2 id="v060-mesh-networking-replicas-system-services">v0.6.0 — Mesh networking, replicas, system services</h2>
+<h3 id="added_1">Added</h3>
+<ul>
+<li><strong>WireGuard mesh overlay</strong> — every node gets a <code>/24</code> subnet allocation; containers on the <code>mesh0</code> bridge receive stable mesh IPs regardless of which node they run on</li>
+<li><strong><code>meshrouterd</code></strong> — userspace WireGuard router running inside a rootless network namespace (<code>--network ns:&lt;path&gt;</code>), distributed as an embedded OCI image with no host kernel module requirement</li>
+<li><strong>Replica fan-out</strong> — <code>ctl run --replicas N</code> spreads N instances across distinct nodes; the web console shows all instances grouped under the parent workload</li>
+<li><strong><code>*.mesh</code> DNS zone</strong> — proxyd resolves <code>&lt;workload&gt;.mesh</code> to the mesh IPs of all live instances; supports multi-A for round-robin across replicas</li>
+<li><strong>System services page</strong> — web console shows live status of <code>ingressd</code>, <code>meshrouterd</code>, and <code>proxyd</code> with per-service start/stop controls and Start All / Stop All actions</li>
+<li><strong><code>MeshIP</code> on actual container state</strong> — agents supplement <code>nerdctl ps</code> output with a batch <code>nerdctl inspect</code> call to extract each container's mesh IP, which flows through gRPC state sync to the leader's DNS table</li>
+<li><strong><code>GroupName</code> on workloads</strong> — replica instances carry a group name back to the parent workload name, enabling the DNS aggregator to return a single <code>*.mesh</code> record for all replicas</li>
+</ul>
+<h3 id="changed">Changed</h3>
+<ul>
+<li><code>EnsureMeshNetwork</code> now accepts an <code>mtu</code> parameter and passes <code>--opt com.docker.network.driver.mtu=1380</code> to nerdctl so the bridge MTU matches the WireGuard tunnel and avoids silent packet drops</li>
+<li>Reconciler now dispatches <code>tryFanOut</code> for workloads with <code>Replicas &gt; 1</code> and places children on distinct nodes using <code>pickNodeExcluding</code></li>
+</ul>
+<h3 id="fixed">Fixed</h3>
+<ul>
+<li><code>CreateIngressResponse</code> proto was missing <code>system_port</code> field — referenced by both the server and <code>ctl ingress</code> but never declared; added and regenerated</li>
+</ul>
+<hr/>
+<h2 id="v050-networks-volumes-config-reliability">v0.5.0 — Networks, volumes, config reliability</h2>
+<h3 id="added_2">Added</h3>
+<ul>
+<li><strong>Networks page</strong> — browse nerdctl networks with inspect detail view</li>
+<li><strong>Volumes page</strong> — browse named volumes with inspect detail view</li>
+<li><strong>Web UI as tracked build dependency</strong> — <code>go generate</code> now rebuilds the frontend; the binary always contains the current UI</li>
+</ul>
+<h3 id="fixed_1">Fixed</h3>
+<ul>
+<li><code>proxyd</code> config watcher used inotify on the config file directly; atomic <code>rename()</code> from the orchestrator killed the watch silently — switched to parent-directory watching</li>
+<li><code>ingressd</code> had the same atomic-rename problem; switched to mtime polling (inotify cannot cross its bind mount)</li>
+</ul>
+<hr/>
+<h2 id="v040-pure-go-build-tooling-ingressd-containerised-ingress">v0.4.0 — Pure-Go build tooling, ingressd, containerised ingress</h2>
+<h3 id="added_3">Added</h3>
+<ul>
+<li><strong><code>ingressd</code></strong> — HAProxy wrapper running as a rootless managed container; replaces the in-process reverse proxy</li>
+<li><strong>Built-in OCI registry</strong> — serves embedded container images (<code>ingressd</code>, <code>meshrouterd</code>) over plain HTTP on localhost so nerdctl can pull without an external registry</li>
+<li><strong>Pure-Go image assembler</strong> (<code>cmd/build-image</code>) — builds scratch-based OCI images from a compiled binary and optional extra directories; replaces <code>docker build</code> in release pipelines</li>
+<li><strong><code>dist/</code> output directory</strong> — all release binaries (orchestrator, ctl, proxyd, ingressd, meshrouterd) land in <code>dist/</code>; build tags <code>with_ingressd_image</code> and <code>with_meshrouterd_image</code> gate embedded image blobs</li>
+<li><strong>Systemd user unit files</strong> for <code>ingressd</code> and <code>proxyd</code></li>
+<li>Digest-based auto-replace for <code>ingressd</code> — if the embedded image digest differs from the running container, the container is recreated automatically</li>
+</ul>
+<h3 id="changed_1">Changed</h3>
+<ul>
+<li>Routing model changed from workload-based to container FQDN + port — services reference containers by stable DNS name, not by workload ID</li>
+<li><code>go-containerregistry/pkg/registry</code> replaces the hand-rolled OCI registry implementation</li>
+</ul>
+<hr/>
+<h2 id="v030-secrets-mfa-proxyd-templates-containers">v0.3.0 — Secrets, MFA, proxyd, templates, containers</h2>
+<h3 id="added_4">Added</h3>
+<ul>
+<li><strong>Secrets management</strong> — <code>ctl secret create/list/delete</code>; AES-256-GCM encryption at rest; <code>--secret ENV=name</code> flag on <code>ctl run</code> and compose stacks; <code>${ENV_VAR}</code> substitution backed by an injected <code>.env</code> file</li>
+<li><strong><code>proxyd</code></strong> — extracted TCP proxy and DNS server into a standalone binary; serves <code>svc.local.</code> A records for all registered services; forwards unknown queries to system resolvers</li>
+<li><strong>TOTP-based MFA</strong> — admin login flow adds a TOTP setup step on first login and verifies a 6-digit code on subsequent logins; <code>--web-disable-mfa</code> skips TOTP for development</li>
+<li><strong>Containers page</strong> — flat list of all running containers across all nodes with live stats</li>
+<li><strong>Templates page</strong> — save and deploy reusable workload definitions (container or compose)</li>
+<li><strong>Workflow Builder</strong> — visual drag-and-drop compose stack editor (experimental)</li>
+<li><strong>Domain TLS management</strong> — CSR generation and download, key regeneration with custom subject fields, PEM certificate import</li>
+</ul>
+<h3 id="changed_2">Changed</h3>
+<ul>
+<li>Compose stack services are now eligible as service proxy backends (previously only single containers)</li>
+</ul>
+<h3 id="fixed_2">Fixed</h3>
+<ul>
+<li>Service port routing was broken when a workload had multiple port allocations</li>
+<li>Published ports were not shown on the workload detail page</li>
+</ul>
+<hr/>
+<h2 id="v020-web-console-nodes-registries-domains">v0.2.0 — Web console, nodes, registries, domains</h2>
+<h3 id="added_5">Added</h3>
+<ul>
+<li><strong>Web console</strong> (Cloudscape Design System) with sidebar navigation, login, and session management</li>
+<li><strong>Node detail page</strong> with CPU/memory/disk utilisation graphs</li>
+<li><strong>Workload detail page</strong> with live actual state, phase badge, and remove action</li>
+<li><strong>Domains and HTTPS ingress</strong> — TLS termination at the ingress layer; per-domain cert management</li>
+<li><strong>User management</strong> — create/disable/delete local users; admin-only actions</li>
+<li><strong>LDAP authentication</strong> — optional external auth backend configurable at startup</li>
+<li><strong>Registry management</strong> — add private registries; browse image catalog and tags; pull credentials stored in cluster state</li>
+<li><strong><code>--web-prefix</code> flag</strong> — serve the console under a URL sub-path (e.g. <code>/console</code>)</li>
+<li><strong>Release Makefile</strong> — cross-compiles static binaries for <code>linux/amd64</code> and <code>linux/arm64</code></li>
+</ul>
+<hr/>
+<h2 id="v010-initial-release">v0.1.0 — Initial release</h2>
+<h3 id="added_6">Added</h3>
+<ul>
+<li><strong>Single-binary orchestrator</strong> — every node runs the same binary; Raft leader election via <code>hashicorp/raft</code></li>
+<li><strong>Rootless container execution</strong> via <code>nerdctl</code> exec wrapper; all operations go through <code>nerdctl</code> — no direct containerd or OCI runtime calls</li>
+<li><strong>Compose stacks</strong> as first-class workloads alongside single containers</li>
+<li><strong>Scheduler</strong> — diffs desired vs actual state; places workloads on healthy nodes via gRPC <code>PlaceWorkload</code> RPC</li>
+<li><strong>Agent</strong> — polls <code>nerdctl ps</code> / <code>nerdctl compose ps</code> and reports actual state back to the leader</li>
+<li><strong>gRPC over mTLS</strong> — node-to-node (<code>NodeService</code>) and ctl-to-node (<code>ControlService</code>) communication</li>
+<li><strong>Port allocator</strong> — auto-assigns host ports from a configurable pool; manages port mappings per workload</li>
+<li><strong><code>ctl</code> CLI</strong> — <code>run</code>, <code>stack</code>, <code>remove</code>, <code>nodes</code>, <code>ps</code> subcommands</li>
+<li><strong>HTTP ingress proxy</strong> — per-node reverse proxy routes incoming requests to containers by hostname</li>
+<li><strong>Service discovery</strong> — <code>svc.local.</code> DNS via the in-process resolver (later extracted to <code>proxyd</code>)</li>
+<li><strong>Web console login</strong> — Bearer-token auth for API routes; password login via the browser UI</li>
+</ul><footer><a href="mesh-acceptance.html">← Mesh testing</a><a href="roadmap.html">Roadmap →</a></footer></div>
+<aside><small>ON THIS PAGE</small><a href="#v072-cross-node-mesh-traffic-passes-2026-12-26">v0.7.2 — Cross-node mesh traffic passes (2026-12-26)</a><a href="#v071-the-installer-checks-addresses-2026-12-23">v0.7.1 — The installer checks addresses (2026-12-23)</a><a href="#v070-listen-on-several-addresses-2026-12-23">v0.7.0 — Listen on several addresses (2026-12-23)</a><a href="#v060-resource-limits-a-drain-that-moves-workloads-and-self-healing-2026-12-22">v0.6.0 — Resource limits, a drain that moves workloads, and self-healing (2026-12-22)</a><a href="#v050-secrets-for-apps-an-apps-page-and-proxy-protocol-on-by-default-2026-12-21">v0.5.0 — Secrets for apps, an Apps page, and PROXY protocol on by default (2026-12-21)</a><a href="#v048-failed-stack-updates-say-whether-they-were-rolled-back-in-json-2026-12-19">v0.4.8 — Failed stack updates say whether they were rolled back in --json (2026-12-19)</a><a href="#v047-find-out-why-a-deployment-fails-and-update-stacks-in-place-2026-12-19">v0.4.7 — Find out why a deployment fails, and update stacks in place (2026-12-19)</a><a href="#v046-the-installer-notices-services-running-on-deleted-data-2026-12-19">v0.4.6 — The installer notices services running on deleted data (2026-12-19)</a><a href="#v045-registry-logins-are-shared-with-the-nodes-that-need-them-2026-12-19">v0.4.5 — Registry logins are shared with the nodes that need them (2026-12-19)</a><a href="#v044-removing-a-workload-removes-its-anonymous-volumes-keep-volumes-2026-12-19">v0.4.4 — Removing a workload removes its anonymous volumes; --keep-volumes (2026-12-19)</a><a href="#v043-standalone-client-download-2026-12-19">v0.4.3 — Standalone client download (2026-12-19)</a><a href="#v042-mesh-range-that-clears-tailscale-and-can-be-changed-upgrades-restart-services-2026-12-19">v0.4.2 — Mesh range that clears Tailscale and can be changed; upgrades restart services (2026-12-19)</a><a href="#v041-mesh-network-on-newer-nerdctl-installer-asks-where-the-console-listens-2026-12-18">v0.4.1 — Mesh network on newer nerdctl; installer asks where the console listens (2026-12-18)</a><a href="#v040-sign-in-with-ctl-login-revocable-tokens-and-contexts-2026-12-18">v0.4.0 — Sign in with ctl login; revocable tokens and contexts (2026-12-18)</a><a href="#v030-lets-encrypt-certificates-2026-12-18">v0.3.0 — Let's Encrypt certificates (2026-12-18)</a><a href="#v024-the-installer-asks-for-the-openbao-token-2026-12-18">v0.2.4 — The installer asks for the OpenBao token (2026-12-18)</a><a href="#v023-install-fix-for-ubuntu-2404-and-debian-13-2026-12-18">v0.2.3 — Install fix for Ubuntu 24.04 and Debian 13 (2026-12-18)</a><a href="#v022-ldap-sign-in-in-the-installer-2026-12-17">v0.2.2 — LDAP sign-in in the installer (2026-12-17)</a><a href="#v021-node-addresses-and-joining-2026-12-17">v0.2.1 — Node addresses and joining (2026-12-17)</a><a href="#v020-apps-workload-secrets-and-security-hardening-2026-12-17">v0.2.0 — Apps, workload secrets and security hardening (2026-12-17)</a><a href="#v060-mesh-networking-replicas-system-services">v0.6.0 — Mesh networking, replicas, system services</a><a href="#v050-networks-volumes-config-reliability">v0.5.0 — Networks, volumes, config reliability</a><a href="#v040-pure-go-build-tooling-ingressd-containerised-ingress">v0.4.0 — Pure-Go build tooling, ingressd, containerised ingress</a><a href="#v030-secrets-mfa-proxyd-templates-containers">v0.3.0 — Secrets, MFA, proxyd, templates, containers</a><a href="#v020-web-console-nodes-registries-domains">v0.2.0 — Web console, nodes, registries, domains</a><a href="#v010-initial-release">v0.1.0 — Initial release</a></aside></main>
+<script src="search.js"></script></html>

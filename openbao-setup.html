@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenBao setup · Orchestrator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090d10;color:#f5f7fa;font:16px Arial,sans-serif;--mint:#6fffd2;--line:#253036}
+main,nav{width:min(1160px,90%);margin:auto}
+nav,.brand,.actions,nav a,button,.command{display:flex;align-items:center;gap:12px}
+nav{height:86px;border-bottom:1px solid var(--line);gap:34px;font-size:14px}
+a{color:inherit;text-decoration:none}
+a:hover,button:hover{color:var(--mint)}
+.brand{margin-right:auto;font-size:22px;letter-spacing:-1px;font-weight:bold}
+.brand svg{color:var(--mint)}
+.outline,button{background:transparent;border:1px solid #39434a;border-radius:8px;padding:12px 18px;color:white;font:inherit;cursor:pointer}
+header{position:relative;display:grid;grid-template-columns:49% 51%;align-items:center;padding:55px 0 65px}
+small{font:12px monospace;letter-spacing:1.6px;color:var(--mint)}
+h1{font-size:clamp(54px,5.9vw,84px);letter-spacing:-.064em;line-height:1.02;margin:24px 0}
+span{color:var(--mint)}
+p{color:#a5afb9;line-height:1.6;margin:0}
+header p{font-size:19px;max-width:465px}
+.actions{margin-top:34px;font-weight:bold;font-size:15px}
+.actions>*{padding:16px 22px;border-radius:8px}
+.primary{background:var(--mint);color:#071713}
+.primary:hover{background:white;color:black}
+canvas{width:110%;margin-left:-5%;aspect-ratio:1;pointer-events:none}
+section{display:grid;grid-template-columns:repeat(3,1fr);border-block:1px solid var(--line);padding:40px 0}
+article{padding:0 34px;border-left:1px solid var(--line)}
+article:first-child{padding-left:0;border:0}
+article svg{stroke:var(--mint);fill:none;width:30px;height:30px;stroke-width:1.6}
+h2{font-size:22px;letter-spacing:-.7px;margin:18px 0 10px}
+dialog{background:#11191e;color:white;border:1px solid #354149;border-radius:16px;width:min(600px,94%);padding:28px}
+dialog::backdrop{background:#020508cc}
+.command{margin:18px 0;background:#060a0c;padding:14px;overflow-wrap:anywhere}
+dialog a{color:var(--mint)}
+@media(max-width:800px){
+nav{gap:14px;height:72px}nav a:nth-child(2){display:none}.brand{font-size:18px;gap:6px}nav .outline{padding:9px}
+header,section{display:block}header{padding:54px 0 0}canvas{display:block;width:100%;margin:0}article{border:0;padding:16px 0}.actions>*{padding:14px}header p{font-size:17px}
+}
+</style>
+<style>
+nav{width:94%;max-width:1440px}
+main{display:grid;grid-template-columns:240px minmax(0,1fr) 210px;gap:4vw;width:94%;max-width:1440px;margin:0 auto}
+aside{position:sticky;top:0;max-height:100vh;overflow:auto;padding:32px 0;scrollbar-width:thin;scrollbar-color:#354149 transparent}
+aside a{display:block;font-size:14px;line-height:1.45;padding:7px 10px;color:#adb8c0;border-radius:6px}
+aside a:hover,[aria-current]{background:#16332f;color:var(--mint)}
+aside small{display:block;margin:24px 10px 10px;text-transform:uppercase}
+input{width:100%;background:#11191e;color:white;border:1px solid #354149;border-radius:7px;padding:12px}
+.doc{min-width:0;padding:48px 0 100px;line-height:1.7;color:#c3ccd1;overflow-wrap:anywhere}
+.doc h1{font-size:44px;letter-spacing:-.045em;margin:16px 0 28px}
+.doc h2{font-size:28px;margin-top:44px;border-top:1px solid var(--line);padding-top:26px}
+.doc :is(h1,h2,h3,strong){color:white;line-height:1.22}
+.doc p{color:inherit;margin:16px 0}
+.doc a{color:var(--mint);text-decoration:underline;text-underline-offset:3px}
+pre,code{background:#141e24;border-radius:5px;padding:3px 5px;font:14px/1.65 monospace}
+pre,table{overflow:auto;display:block}
+pre{padding:18px;border:1px solid #2a373f;color:#b2f9df}
+pre code{padding:0}
+table{border-collapse:collapse;font-size:14px}
+td,th{padding:10px;border:1px solid #354149;text-align:left}
+blockquote{border-left:3px solid var(--mint);padding-left:18px;margin:0}
+.doc footer{display:flex;justify-content:space-between;margin-top:48px}
+#menu{display:none}
+@media(max-width:1050px){main{grid-template-columns:230px minmax(0,1fr)}aside:last-child{display:none}}
+@media(max-width:800px){main{display:block;width:90%}aside:first-child{display:none;position:static;max-height:none}aside.open:first-child{display:block}#menu{display:block;margin-top:20px}.doc{padding-top:24px}.doc h1{font-size:34px}}
+</style><nav>
+<a class="brand" href="index.html"><svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 9 16 2 30 9 16 16Z M2 16 16 23 30 16 M2 23 16 30 30 23"/></svg>Orchestrator</a>
+<a href="index.html#features">Features</a>
+<a href="overview.html">Docs</a>
+<a class="outline" href="https://github.com/eghansah/orchestrator">GitHub ↗</a>
+</nav><main>
+<button id="menu" onclick="document.querySelector('aside').classList.toggle('open')">☰ Browse & search docs</button>
+<aside><input type="search" placeholder="Search documentation" aria-label="Search documentation">
+<div id="results" aria-live="polite"></div><div id="links"><small>Getting started</small><a  href="overview.html">Overview</a><a  href="install.html">Installation</a><a  href="server-setup.html">Public server</a><a  href="deploy.html">Manual deployment</a><small>Workloads</small><a  href="apps.html">Deploy an app</a><a  href="templates-secrets-config.html">Secrets and config</a><a  href="agents.html">Scripts and AI agents</a><small>Operations</small><a  href="production.html">Production guide</a><a aria-current="page" href="openbao-setup.html">OpenBao setup</a><a  href="mesh-acceptance.html">Mesh testing</a><small>Project</small><a  href="CHANGELOG.html">Changelog</a><a  href="roadmap.html">Roadmap</a><small>Design & development</small><a  href="app-secrets-design.html">App secrets design</a><a  href="claude-implementation-handoff.html">Claude implementation handoff</a><a  href="control-plane-worker-handoff.html">Control plane worker handoff</a><a  href="crond-design.html">Crond design</a><a  href="hardening-designs.html">Hardening designs</a><a  href="linux-workspaces-handoff.html">Linux workspaces handoff</a><a  href="log-forwarding-design.html">Log forwarding design</a><a  href="mesh-egress-fix-plan.html">Mesh egress fix plan</a><a  href="mesh-network.html">Mesh network</a><a  href="mesh-reliability-handoff.html">Mesh reliability handoff</a><a  href="mesh-wg-router.html">Mesh wg router</a><a  href="paas-design.html">Paas design</a><a  href="paas-implementation-plan.html">Paas implementation plan</a><a  href="services-menu-spec.html">Services menu spec</a><a  href="worker-roles-plan.html">Worker roles plan</a><a  href="workload-secrets-design.html">Workload secrets design</a></div></aside>
+<div class="doc"><small>OPERATIONS</small>
+<h1 id="openbao-setup">OpenBao setup</h1>
+<p>Secrets are stored in OpenBao (Vault-compatible) as KV v2 values. The orchestrator is a pure client of an existing OpenBao instance — it never calls OpenBao's <code>sys/mounts</code> or <code>sys/auth</code> APIs, so a few things must be created manually before you configure the connection on this page.</p>
+<h2 id="where-orchestrator-secrets-live">Where orchestrator secrets live</h2>
+<p>Every secret the orchestrator creates is written to <code>&lt;mount&gt;/data/orchestrator/&lt;secret_name&gt;</code> (and <code>&lt;mount&gt;/metadata/orchestrator/&lt;secret_name&gt;</code> for KV v2 metadata), where <code>&lt;mount&gt;</code> is whatever you set as the KV mount below — it defaults to <code>secret</code> if left blank. The <code>orchestrator/</code> prefix is fixed; every secret this cluster creates lands under that one subtree, no matter what mount you point it at.</p>
+<h2 id="1-enable-the-kv-v2-secrets-engine">1. Enable the KV v2 secrets engine</h2>
+<p>In OpenBao's dev mode, <code>secret/</code> is already enabled as a KV v2 engine. In a real deployment it usually isn't, so enable one at whatever mount path you plan to use:</p>
+<pre><code>bao secrets enable -path=secret -version=2 kv
+</code></pre>
+<h2 id="2-choose-an-auth-method-approle-recommended-or-static-token">2. Choose an auth method: AppRole (recommended) or static token</h2>
+<h3 id="approle">AppRole</h3>
+<pre><code>bao auth enable approle
+
+bao policy write orchestrator - &lt;&lt;EOF
+path "secret/data/orchestrator/*"     { capabilities = ["create", "read", "update"] }
+path "secret/metadata/orchestrator/*" { capabilities = ["delete"] }
+EOF
+
+bao write auth/approle/role/orchestrator token_policies="orchestrator" secret_id_ttl=0 token_ttl=1h token_max_ttl=4h
+
+bao read auth/approle/role/orchestrator/role-id
+bao write -f auth/approle/role/orchestrator/secret-id
+</code></pre>
+<p>Enter the resulting <code>role_id</code> and <code>secret_id</code> (plus the address, mount, and auth mount if not the default <code>approle</code>) in the connection form. The orchestrator logs in and renews its token automatically — only the current cluster leader ever performs a login.</p>
+<h3 id="static-token-legacy">Static token (legacy)</h3>
+<p>Alternatively, mint a token scoped to the same policy shown above and paste it directly into the connection form's Token field. This still works and requires no other setup, but the token is long-lived and doesn't rotate on its own.</p>
+<h2 id="3-policy-requirements">3. Policy requirements</h2>
+<p>Whichever auth method you use, the identity must be able to:</p>
+<ul>
+<li><code>create</code>, <code>update</code>, <code>read</code> on <code>&lt;mount&gt;/data/orchestrator/*</code></li>
+<li><code>delete</code> on <code>&lt;mount&gt;/metadata/orchestrator/*</code></li>
+</ul>
+<p>"Save &amp; test" on the connection form checks exactly these capabilities before the config is persisted, so a missing policy grant fails immediately here rather than silently later when a secret is created or placed.</p>
+<h2 id="starting-over-on-a-node">Starting over on a node</h2>
+<p>Stop the services before deleting the data directory:</p>
+<pre><code class="language-bash">systemctl --user stop proxyd orchestrator openbao
+</code></pre>
+<p>Deleting it while they run leaves them holding files that are gone, and the
+installer then stops with a message saying so. A fresh OpenBao has new unseal
+keys and a new root token, so the old ones no longer work. Containers from the
+old cluster stay in nerdctl until you remove them.</p>
+<h2 id="tls-and-the-ca-certificate">TLS and the CA certificate</h2>
+<p>When OpenBao serves HTTPS with a certificate from a private CA (the installer creates one), clients do not trust it by default. The CA certificate is how a client verifies that the server answering at your OpenBao address really is your OpenBao, and not something posing as it to capture credentials or hand out false secrets.</p>
+<p>You do not generate this CA for the orchestrator. Register the one that signed OpenBao's server certificate:</p>
+<ol>
+<li>Open <strong>Trusted CAs</strong> and choose <strong>Add trusted CA</strong>.</li>
+<li>Paste the CA certificate in PEM format. For an installer-made OpenBao it is <code>&lt;data-dir&gt;/openbao/tls/ca.crt</code>. Add only the certificate, never <code>ca.key</code>.</li>
+<li>Tick <strong>Apply to OpenBao connection</strong>.</li>
+</ol>
+<p>Trusted CAs are stored in the cluster, so this is done once, not per node.</p>
+<p><a href="templates-secrets-config.html">Workload secrets</a> require it. A short-lived <code>secret-fetcher</code> container logs in to OpenBao for each service, and it cannot see the host's trust store: it trusts only the CAs marked for OpenBao. For the same reason "skip TLS verification" is not accepted, even if the connection shows as connected with it.</p>
+<p>Once a CA is marked for OpenBao, the orchestrator trusts <strong>only</strong> the marked CAs for this connection, not the host's system store. This applies to a publicly issued certificate too: register its issuer's root.</p>
+<table>
+<thead>
+<tr>
+<th>Problem</th>
+<th>What the Secrets page shows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Wrong CA</td>
+<td>Unreachable, <code>x509: certificate signed by unknown authority</code></td>
+</tr>
+<tr>
+<td>Certificate does not cover the address</td>
+<td>Unreachable, <code>x509: certificate is valid for ..., not ...</code></td>
+</tr>
+<tr>
+<td>No unexpired CA marked for OpenBao</td>
+<td>Workload secrets are not set up: OpenBao's CA certificate is needed</td>
+</tr>
+</tbody>
+</table>
+<p>These checks run from the orchestrator on the host. They do not prove that containers can reach the address, so deploy one test service with a secret to confirm that.</p>
+<p>To replace the CA, add the new one before changing OpenBao's server certificate, then delete the old one. All marked CAs are trusted together.</p>
+<h3 id="services-that-use-different-cas">Services that use different CAs</h3>
+<p>The CA marked <strong>Apply to OpenBao connection</strong> is only about OpenBao's own certificate. Every service fetches its secrets from the same OpenBao, so one CA covers all of them, whatever certificates the services themselves use.</p>
+<p>Trusted CAs are not installed into your service containers. If a service calls another endpoint signed by a private CA, give it that CA yourself: build it into the image, or mount it into the container and point the application at it. This includes a service that calls OpenBao directly. A service that serves HTTPS with its own certificate needs nothing here; its clients need to trust its issuer.</p>
+<p><strong>Apply to registries</strong> is separate: it controls which CAs are used to verify image registries.</p>
+<h2 id="per-service-workload-secrets">Per-service workload secrets</h2>
+<p><a href="templates-secrets-config.html">Workload secrets</a> give each service its own OpenBao login, which can read that service's secrets and nothing else. This page covers the one-time OpenBao setup; the linked page covers declaring and setting the secrets.</p>
+<p>How a start works: the orchestrator creates an AppRole for the service under <code>approle-workloads</code> and issues a single-use, response-wrapped secret ID. The <code>secret-fetcher</code> container uses it to log in and read the service's secrets from <code>&lt;mount&gt;/data/orchestrator-workloads/</code>. The orchestrator can write and delete these secrets but cannot read them back.</p>
+<h3 id="installer-made-openbao">Installer-made OpenBao</h3>
+<p>A new install sets this up. To add it to an earlier install, run the new <code>install.sh</code> on the node that runs OpenBao with <code>BAO_TOKEN=&lt;root token&gt;</code> set and OpenBao unsealed, then <code>systemctl --user restart orchestrator</code>.</p>
+<h3 id="your-own-openbao">Your own OpenBao</h3>
+<ol>
+<li>The connection must use <code>https</code> on an address containers can reach (not localhost), with certificate verification on and its CA registered as described under <strong>TLS and the CA certificate</strong> above.</li>
+<li>As an OpenBao admin, run <code>openbao-workload-setup.sh</code> (in the release download) once, with <code>BAO_ADDR</code> and <code>BAO_TOKEN</code> set (and <code>BAO_CACERT</code> for a private CA). Pass <code>--kv-mount</code> if your KV mount is not <code>secret</code>. It is safe to re-run. It creates the <code>approle-workloads</code> auth method and two policies:
+   - <code>orch-workload</code>: what a service may do, which is read its own secrets.
+   - <code>orch-control</code>: what the orchestrator may do, which is manage those roles and write and delete those secrets.</li>
+<li>Give the orchestrator <code>orch-control</code> as well as its own policy. The command replaces the list, so name every policy it should keep:</li>
+</ol>
+<p><code>bao write auth/approle/role/orchestrator token_policies="orchestrator,orch-control"</code></p>
+<p>With a static token, create a new one with both policies instead.
+4. Restart the orchestrator so it logs in again. Otherwise the change can take up to the token's maximum lifetime.</p>
+<p>The <strong>Secrets</strong> page then shows "Workload secrets can be delivered", or says what is missing. Upgrade every node before using them.</p>
+<p>The admin token is needed only for this setup. Do not give it to the orchestrator.</p>
+<h2 id="individual-secrets">Individual secrets</h2>
+<p>Nothing about individual secret values needs manual setup in OpenBao — once the mount and auth are in place, use "Create secret" on this page (or <code>ctl secret create</code>) to write values.</p>
+<h2 id="managed-ingress-certificates">Managed ingress certificates</h2>
+<p>Orchestrator can request and renew domain certificates from a separate OpenBao PKI secrets engine. Configure an intermediate CA and a role that permits only the DNS names you intend to serve. The offline root CA signs the intermediate; clients must trust that root CA. See the <a href="https://openbao.org/docs/secrets/pki/quick-start-intermediate-ca/">OpenBao intermediate CA setup</a>.</p>
+<p>For a PKI mount named <code>pki</code> and a role named <code>ingress-domains</code>, add this capability to the AppRole or token policy used by orchestrator:</p>
+<pre><code class="language-hcl">path "pki/sign/ingress-domains" { capabilities = ["update"] }
+</code></pre>
+<p>Set the role's <code>allowed_domains</code>, <code>allow_subdomains</code>, <code>max_ttl</code>, and wildcard policy narrowly. The orchestrator uses <code>pki/sign/&lt;role&gt;</code> to sign a locally generated CSR; the domain private key is not sent to OpenBao. The returned leaf and CA chain are validated and stored with the domain in Raft, then ingressd deploys them through its normal HAProxy reload. This follows the existing domain-key storage model: Raft members and configured ingress nodes can access the leaf private key.</p>
+<p>In the admin console, choose <strong>Issue and renew with OpenBao</strong> when creating a domain, or open an existing domain and select <strong>OpenBao</strong>. Enter the PKI mount, role, and requested lifetime (1 hour to 90 days). The leader checks managed certificates every five minutes and replaces them before expiry. <strong>Renew now</strong> requests a replacement immediately. If OpenBao is unavailable, the last certificate remains in service and renewal is retried; check orchestrator logs and the domain expiry in the console.</p><footer><a href="production.html">← Production guide</a><a href="mesh-acceptance.html">Mesh testing →</a></footer></div>
+<aside><small>ON THIS PAGE</small><a href="#where-orchestrator-secrets-live">Where orchestrator secrets live</a><a href="#1-enable-the-kv-v2-secrets-engine">1. Enable the KV v2 secrets engine</a><a href="#2-choose-an-auth-method-approle-recommended-or-static-token">2. Choose an auth method: AppRole (recommended) or static token</a><a href="#3-policy-requirements">3. Policy requirements</a><a href="#starting-over-on-a-node">Starting over on a node</a><a href="#tls-and-the-ca-certificate">TLS and the CA certificate</a><a href="#per-service-workload-secrets">Per-service workload secrets</a><a href="#individual-secrets">Individual secrets</a><a href="#managed-ingress-certificates">Managed ingress certificates</a></aside></main>
+<script src="search.js"></script></html>

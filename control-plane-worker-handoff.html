@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Control plane worker handoff · Orchestrator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090d10;color:#f5f7fa;font:16px Arial,sans-serif;--mint:#6fffd2;--line:#253036}
+main,nav{width:min(1160px,90%);margin:auto}
+nav,.brand,.actions,nav a,button,.command{display:flex;align-items:center;gap:12px}
+nav{height:86px;border-bottom:1px solid var(--line);gap:34px;font-size:14px}
+a{color:inherit;text-decoration:none}
+a:hover,button:hover{color:var(--mint)}
+.brand{margin-right:auto;font-size:22px;letter-spacing:-1px;font-weight:bold}
+.brand svg{color:var(--mint)}
+.outline,button{background:transparent;border:1px solid #39434a;border-radius:8px;padding:12px 18px;color:white;font:inherit;cursor:pointer}
+header{position:relative;display:grid;grid-template-columns:49% 51%;align-items:center;padding:55px 0 65px}
+small{font:12px monospace;letter-spacing:1.6px;color:var(--mint)}
+h1{font-size:clamp(54px,5.9vw,84px);letter-spacing:-.064em;line-height:1.02;margin:24px 0}
+span{color:var(--mint)}
+p{color:#a5afb9;line-height:1.6;margin:0}
+header p{font-size:19px;max-width:465px}
+.actions{margin-top:34px;font-weight:bold;font-size:15px}
+.actions>*{padding:16px 22px;border-radius:8px}
+.primary{background:var(--mint);color:#071713}
+.primary:hover{background:white;color:black}
+canvas{width:110%;margin-left:-5%;aspect-ratio:1;pointer-events:none}
+section{display:grid;grid-template-columns:repeat(3,1fr);border-block:1px solid var(--line);padding:40px 0}
+article{padding:0 34px;border-left:1px solid var(--line)}
+article:first-child{padding-left:0;border:0}
+article svg{stroke:var(--mint);fill:none;width:30px;height:30px;stroke-width:1.6}
+h2{font-size:22px;letter-spacing:-.7px;margin:18px 0 10px}
+dialog{background:#11191e;color:white;border:1px solid #354149;border-radius:16px;width:min(600px,94%);padding:28px}
+dialog::backdrop{background:#020508cc}
+.command{margin:18px 0;background:#060a0c;padding:14px;overflow-wrap:anywhere}
+dialog a{color:var(--mint)}
+@media(max-width:800px){
+nav{gap:14px;height:72px}nav a:nth-child(2){display:none}.brand{font-size:18px;gap:6px}nav .outline{padding:9px}
+header,section{display:block}header{padding:54px 0 0}canvas{display:block;width:100%;margin:0}article{border:0;padding:16px 0}.actions>*{padding:14px}header p{font-size:17px}
+}
+</style>
+<style>
+nav{width:94%;max-width:1440px}
+main{display:grid;grid-template-columns:240px minmax(0,1fr) 210px;gap:4vw;width:94%;max-width:1440px;margin:0 auto}
+aside{position:sticky;top:0;max-height:100vh;overflow:auto;padding:32px 0;scrollbar-width:thin;scrollbar-color:#354149 transparent}
+aside a{display:block;font-size:14px;line-height:1.45;padding:7px 10px;color:#adb8c0;border-radius:6px}
+aside a:hover,[aria-current]{background:#16332f;color:var(--mint)}
+aside small{display:block;margin:24px 10px 10px;text-transform:uppercase}
+input{width:100%;background:#11191e;color:white;border:1px solid #354149;border-radius:7px;padding:12px}
+.doc{min-width:0;padding:48px 0 100px;line-height:1.7;color:#c3ccd1;overflow-wrap:anywhere}
+.doc h1{font-size:44px;letter-spacing:-.045em;margin:16px 0 28px}
+.doc h2{font-size:28px;margin-top:44px;border-top:1px solid var(--line);padding-top:26px}
+.doc :is(h1,h2,h3,strong){color:white;line-height:1.22}
+.doc p{color:inherit;margin:16px 0}
+.doc a{color:var(--mint);text-decoration:underline;text-underline-offset:3px}
+pre,code{background:#141e24;border-radius:5px;padding:3px 5px;font:14px/1.65 monospace}
+pre,table{overflow:auto;display:block}
+pre{padding:18px;border:1px solid #2a373f;color:#b2f9df}
+pre code{padding:0}
+table{border-collapse:collapse;font-size:14px}
+td,th{padding:10px;border:1px solid #354149;text-align:left}
+blockquote{border-left:3px solid var(--mint);padding-left:18px;margin:0}
+.doc footer{display:flex;justify-content:space-between;margin-top:48px}
+#menu{display:none}
+@media(max-width:1050px){main{grid-template-columns:230px minmax(0,1fr)}aside:last-child{display:none}}
+@media(max-width:800px){main{display:block;width:90%}aside:first-child{display:none;position:static;max-height:none}aside.open:first-child{display:block}#menu{display:block;margin-top:20px}.doc{padding-top:24px}.doc h1{font-size:34px}}
+</style><nav>
+<a class="brand" href="index.html"><svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 9 16 2 30 9 16 16Z M2 16 16 23 30 16 M2 23 16 30 30 23"/></svg>Orchestrator</a>
+<a href="index.html#features">Features</a>
+<a href="overview.html">Docs</a>
+<a class="outline" href="https://github.com/eghansah/orchestrator">GitHub ↗</a>
+</nav><main>
+<button id="menu" onclick="document.querySelector('aside').classList.toggle('open')">☰ Browse & search docs</button>
+<aside><input type="search" placeholder="Search documentation" aria-label="Search documentation">
+<div id="results" aria-live="polite"></div><div id="links"><small>Getting started</small><a  href="overview.html">Overview</a><a  href="install.html">Installation</a><a  href="server-setup.html">Public server</a><a  href="deploy.html">Manual deployment</a><small>Workloads</small><a  href="apps.html">Deploy an app</a><a  href="templates-secrets-config.html">Secrets and config</a><a  href="agents.html">Scripts and AI agents</a><small>Operations</small><a  href="production.html">Production guide</a><a  href="openbao-setup.html">OpenBao setup</a><a  href="mesh-acceptance.html">Mesh testing</a><small>Project</small><a  href="CHANGELOG.html">Changelog</a><a  href="roadmap.html">Roadmap</a><small>Design & development</small><a  href="app-secrets-design.html">App secrets design</a><a  href="claude-implementation-handoff.html">Claude implementation handoff</a><a aria-current="page" href="control-plane-worker-handoff.html">Control plane worker handoff</a><a  href="crond-design.html">Crond design</a><a  href="hardening-designs.html">Hardening designs</a><a  href="linux-workspaces-handoff.html">Linux workspaces handoff</a><a  href="log-forwarding-design.html">Log forwarding design</a><a  href="mesh-egress-fix-plan.html">Mesh egress fix plan</a><a  href="mesh-network.html">Mesh network</a><a  href="mesh-reliability-handoff.html">Mesh reliability handoff</a><a  href="mesh-wg-router.html">Mesh wg router</a><a  href="paas-design.html">Paas design</a><a  href="paas-implementation-plan.html">Paas implementation plan</a><a  href="services-menu-spec.html">Services menu spec</a><a  href="worker-roles-plan.html">Worker roles plan</a><a  href="workload-secrets-design.html">Workload secrets design</a></div></aside>
+<div class="doc"><small>DESIGN & DEVELOPMENT</small>
+<h1 id="single-binary-control-plane-and-worker-role-handoff">Single-binary control-plane and worker role handoff</h1>
+<p>Date: 2026-10-24. Status: design and implementation plan; not implemented.</p>
+<h2 id="objective-and-decisions">Objective and decisions</h2>
+<p>Keep one <code>orchestrator</code> node-daemon binary that can run the control-plane role,
+the worker role, or both in one process. Separate responsibilities and cluster
+membership without creating separate manager and agent executables. Existing
+<code>ctl</code>, proxyd and managed system-image artifacts remain supported.</p>
+<p>Use Kubernetes terminology in the frontend wherever the underlying behavior
+matches: Control Plane, Worker, Nodes, Ready, Cordon, Uncordon, Drain, Services,
+NodePorts, Headless Services and Ingress. Preserve the orchestrator's rootless
+nerdctl runtime and first-class Compose support. This is terminology alignment,
+not Kubernetes API, manifest or workload-controller compatibility.</p>
+<p>This handoff extends <a href="mesh-reliability-handoff.html">mesh reliability</a> and
+<a href="services-menu-spec.html">Services navigation</a>. Coordinate recovery and fencing
+with <a href="hardening-designs.html">hardening-designs.md</a>; replace its assumption that
+an agent can reconstruct ownership by reading local Raft with the durable
+assignment cache specified here. Preserve current implemented behavior and
+uncommitted work; recheck code before implementing.</p>
+<p>The intended legacy-application preparation workflow is specified in
+<a href="linux-workspaces-handoff.html">Linux workspaces and image capture</a>: browser
+terminal with optional SSH, custom ports, retained mutable rootfs, then image
+capture/publication. Workspace lifetime must not use destructive ordinary
+container replacement or automatic relocation; the owning worker executes
+terminal/capture operations while the control plane handles authorization and
+desired state. Account for this use case in assignment recovery and Drain.</p>
+<h2 id="role-and-startup-model">Role and startup model</h2>
+<p>Proposed flag: <code>--roles=control-plane,worker</code>, accepting either or both roles.
+Role order is immaterial; duplicates, empty lists and unknown roles are errors.
+During the compatibility release, omitted roles preserve the current combined
+behavior. Installation examples for new nodes must always set roles explicitly.</p>
+<table>
+<thead>
+<tr>
+<th>Invocation</th>
+<th>Starts</th>
+<th>Does not start</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>orchestrator --roles=control-plane ...</code></td>
+<td>Raft, management API/UI, scheduler and cluster controllers</td>
+<td>Local workload agent, runtime probe, mesh/ingress/NodePort runtime</td>
+</tr>
+<tr>
+<td><code>orchestrator --roles=worker ...</code></td>
+<td>Node agent, configuration connection, local reconciliation and configured networking components</td>
+<td>Raft voter/transport, scheduler, management API/UI</td>
+</tr>
+<tr>
+<td><code>orchestrator --roles=control-plane,worker ...</code></td>
+<td>Both sets in the same process</td>
+<td>No second node identity or second daemon</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Bootstrap requires the control-plane role. A worker-only node cannot bootstrap
+  a cluster, participate in elections, or automatically become control plane.</li>
+<li>A control-plane-only node must start without nerdctl, containerd, RootlessKit
+  or <code>/dev/net/tun</code>. It can serve embedded image artifacts when configured, but
+  does not start runtime containers to do so.</li>
+<li>A worker needs manager addresses for initial enrollment and reconnect, plus
+  persisted trusted control-plane discovery data. Control-plane nodes use Raft
+  membership; workers never use Raft as a configuration-subscription mechanism.</li>
+<li>Roles in local flags express requested capabilities. Persisted, administrator-
+  authorized membership defines effective roles; a local flag or heartbeat
+  cannot grant control-plane authority. Show configuration mismatches clearly.</li>
+<li>Combined mode has one node ID, certificate, data directory and health record.
+  It uses the same assignment semantics as remote workers. Avoid a privileged
+  local execution path that bypasses authorization or generation checks.</li>
+<li>Runtime services such as meshrouterd, gateway DNS, proxyd and ingressd run on
+  worker-capable nodes when configured. Control-plane-only nodes do not promise
+  NodePort/Ingress listeners. Keep system-service Stop/Start desired state.</li>
+<li>Reject explicitly incompatible startup options. Default runtime options must
+  not accidentally initialize worker components on a control-plane-only node.</li>
+<li>Do not change roles solely by restarting with different flags. Role removal
+  needs the membership workflow below; never abandon running workloads or an
+  active voting member because a startup flag changed.</li>
+</ul>
+<h2 id="responsibilities-and-interfaces">Responsibilities and interfaces</h2>
+<p>Control-plane nodes replicate authoritative desired state through Raft. The
+leader performs placement, replica reconciliation, job scheduling, node health
+decisions and membership changes. Followers serve authenticated management
+requests using existing forwarding behavior and participate in failover.</p>
+<p>Workers execute committed assignments through nerdctl, report actual state and
+maintain local runtime/networking. Workers receive only configuration needed to
+do those jobs, not a copy of the whole Raft FSM. In particular, do not distribute
+global LDAP bind credentials, OpenBao administrative credentials, unrelated
+workload secrets or administrative tokens to workers.</p>
+<p>Refactor the existing dependencies before adding worker-only startup:</p>
+<table>
+<thead>
+<tr>
+<th>Current dependency</th>
+<th>Required boundary</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>agent.Config.Peer</code> and direct <code>peer.State()</code> reads</td>
+<td>Narrow node configuration/trust provider and durable local assignment inventory</td>
+</tr>
+<tr>
+<td><code>control.Reconciler</code> using <code>agent.Agent</code> as the cluster observation store</td>
+<td>Control-plane-owned actual-state store, independent of a local agent</td>
+</tr>
+<tr>
+<td>Per-node config writers reading full cluster state</td>
+<td>Control-plane-generated node configuration; worker validates and installs it</td>
+</tr>
+<tr>
+<td>Heartbeat admitting every caller as a Raft voter</td>
+<td>Distinct node enrollment and explicit voting-member admission</td>
+</tr>
+<tr>
+<td>Agent reports sent to every peer</td>
+<td>Reports to the active control plane; derived endpoint/config updates published to workers</td>
+</tr>
+<tr>
+<td>Any pinned node certificate authorizing execution RPCs</td>
+<td>Caller role, node identity, target ownership and assignment generation authorization</td>
+</tr>
+</tbody>
+</table>
+<p>Keep desired state and cluster configuration in Raft. High-frequency reports,
+metrics and peer counters remain observed state. Rebuild observations promptly
+from workers after a leader change; do not write every report into Raft. Do not
+interpret an initially empty observation store as evidence that all workloads
+have disappeared and immediately replace them.</p>
+<h2 id="worker-protocol-and-local-persistence">Worker protocol and local persistence</h2>
+<p>Use authenticated gRPC with a versioned, node-scoped snapshot/watch protocol.
+Extending the current service or adding a worker-session service is acceptable;
+document concrete messages and authorization before implementation. The minimum
+contract is:</p>
+<ol>
+<li><strong>Enrollment and heartbeat:</strong> bind the presented certificate to the node ID,
+   admitted roles, addresses, runtime capabilities, resources and mesh identity.
+   Keep worker enrollment distinct from control-plane admission.</li>
+<li><strong>Complete initial snapshot:</strong> assigned workloads and generations; explicit
+   removal intents; trusted control-plane identities; node-local trust material;
+   mesh subnet/peers; applicable DNS, Headless Service, NodePort and Ingress
+   configuration; protocol version and cluster identity.</li>
+<li><strong>Ordered changes and acknowledgements:</strong> carry configuration revision,
+   observation publication sequence and leadership/session epoch. A worker
+   acknowledges installed configuration and separately reports runtime outcome;
+   acknowledgement is not proof a container is healthy.</li>
+<li><strong>Actual-state reports:</strong> workloads, Compose service identity, runtime status,
+   resources and local networking diagnostics. Authenticate the reporting node
+   and reject reports claiming another node's identity or assignment.</li>
+<li><strong>Reconnect:</strong> retry known control-plane endpoints with bounded backoff,
+   timeouts and jitter. Resolve the active leader, request a fresh complete
+   snapshot when history is missing, and reconcile before becoming Ready.</li>
+</ol>
+<p>The wire design must reject old-cluster messages, stale sessions, reordered
+updates and duplicate commands. Do not use the Raft config index alone as the
+revision for endpoint updates: observed addresses can change without a new
+desired-state write. An incremental stream gap requires resynchronization;
+truncated or failed snapshots must never be applied as empty desired state.</p>
+<p>Persist local assignment IDs, specifications without unnecessary plaintext,
+generations, acknowledged configuration and removal progress atomically under
+the node's data directory. Recover ownership of running containers and Compose
+projects after daemon restart before reporting absence or recreating them.
+Runtime inspection corroborates ownership; labels alone do not grant it.</p>
+<p>Keep resolved secrets out of Raft, ordinary cached configuration, logs and status
+APIs. Deliver only assigned secrets over authenticated channels and use existing
+protected runtime staging. Define restart behavior when reboot clears staging
+and the control plane is unavailable: keep surviving workloads running; mark
+recreation requiring unavailable secrets as blocked rather than inventing values
+or restarting unrelated workloads.</p>
+<p>Assign each desired workload operation an ownership generation and stable
+operation ID. Replays with the same generation must not restart a healthy
+container. Persist removal tombstones until cleanup succeeds. CronJob execution
+also needs durable firing-ID deduplication; this role split must not claim
+exactly-once external effects. Reuse the recovery design rather than creating a
+second incompatible execution protocol.</p>
+<h2 id="security-and-leadership">Security and leadership</h2>
+<ul>
+<li>Use distinct enrollment authorization for workers and control-plane members,
+  while preserving certificate pinning and authenticated join behavior. The
+  existing general-purpose join token must not silently become a worker's path
+  to voting membership. Existing voters remain authorized during migration.</li>
+<li>Node identity, role and scheduling eligibility are separate. Workers may
+  report their own observations and receive their own configuration; they may
+  not mutate cluster roles or instruct other agents to place/remove workloads.</li>
+<li>Execution/removal requires committed assignment ownership and leadership
+  fencing. A control-plane certificate alone is insufficient for a partitioned
+  former leader to issue fresh mutations. Specify the session/generation fence
+  and test delayed commands across leadership changes.</li>
+<li>Preserve deny-by-default checks for unary and streaming RPCs. Scope legacy
+  forwarding/log/exec/probe requests to authorized workloads and allocated ports;
+  do not retain unrestricted peer-to-localhost access as an accidental shortcut.</li>
+<li>Distribute only trust and network metadata needed by workers. Send ingress
+  private keys only to configured ingress nodes. Never serialize raw private
+  WireGuard keys or raw device UAPI into diagnostics/configuration broadcasts.</li>
+<li>Workers expose no management web console or ControlService mutation API.
+  Management requests go to control-plane endpoints. Preserve authenticated
+  remote diagnostics through the control plane.</li>
+<li>Coordinate with the transport-security design: control-plane Raft traffic and
+  role-changing RPCs need authenticated transport. Role flags do not establish
+  security isolation on an unauthenticated consensus transport.</li>
+</ul>
+<h2 id="scheduling-cordon-and-drain">Scheduling, Cordon and Drain</h2>
+<p>Store roles, observed health, administrative scheduling eligibility and drain
+progress separately. A heartbeat must not clear Cordon or reset an administrator's
+role decision. A control-plane follower is healthy; it is not NotReady merely
+because it is not leader.</p>
+<ul>
+<li>New applications and scheduled jobs require effective worker capability,
+  usable runtime, Ready state and scheduling enabled. Apply the same filter to
+  standalone placement, Compose stacks, replicas, CronJobs and manual run paths.</li>
+<li><strong>Cordon:</strong> prevent new placement; retain current workloads and local restart
+  of their existing assignments. <strong>Uncordon:</strong> permit new placement after worker
+  readiness checks. Neither action changes Raft membership.</li>
+<li><strong>Drain:</strong> cordon first, then gracefully remove/relocate eligible application
+  assignments, tracking observable progress and failures. Do not report completion
+  until confirmed cleanup. Preserve configured node networking/system services
+  while needed; draining application work does not demote the control plane.</li>
+<li>Local volumes, pinned placements, insufficient destination capacity, ambiguous
+  shutdown and unavailable required secrets must appear as explicit blockers.
+  Do not automatically relocate unsafe stateful workloads. Respect application
+  shutdown timeouts; no force eviction or data deletion by default.</li>
+<li>Current <code>DrainNode</code> only changes node status and blocks scheduling. Keep that
+  legacy RPC compatible and present its behavior as Cordon in the new frontend.
+  Add a separately specified resumable operation for actual Drain; until it is
+  implemented, do not offer a misleading Drain action.</li>
+<li>Map legacy draining nodes to scheduling disabled while preserving their
+  independently observed health. Add fields compatibly instead of reinterpreting
+  stored enum numbers. Full taints/tolerations and PodDisruptionBudgets are out
+  of scope; do not imply they exist in help text.</li>
+</ul>
+<h2 id="control-plane-outage-and-partition-behavior">Control-plane outage and partition behavior</h2>
+<table>
+<thead>
+<tr>
+<th>Condition</th>
+<th>Required behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>One control-plane node fails with quorum remaining</td>
+<td>Elect/locate the leader; workers reconnect without recreating healthy applications</td>
+</tr>
+<tr>
+<td>Quorum is lost</td>
+<td>Reject new cluster mutations/placements; existing containers and networking processes continue</td>
+</tr>
+<tr>
+<td>Worker disconnects from the control plane</td>
+<td>Preserve acknowledged assignments, routes and peer configuration; reconnect and expose degraded connectivity</td>
+</tr>
+<tr>
+<td>Worker restarts while disconnected</td>
+<td>Restore validated local configuration, inspect and adopt owned runtime objects; no new unassigned work</td>
+</tr>
+<tr>
+<td>Old leader sends a delayed mutation</td>
+<td>Reject it according to the session/ownership generation fence</td>
+</tr>
+<tr>
+<td>Worker returns after reassignment/removal</td>
+<td>Reconcile with committed ownership and tombstones; do not resurrect superseded assignments</td>
+</tr>
+</tbody>
+</table>
+<p>Do not treat stream closure, a timeout or a lost majority as a removal command.
+Existing assignments may reconcile locally under their restart policy; workers
+cannot schedule new CronJob firings or allocate new workloads themselves.</p>
+<p>A disconnected worker may still run its applications. Loss of heartbeat alone
+does not prove termination. Preserve the conservative fencing/recovery rules for
+stateful work; do not place a replacement singleton on another node without the
+required stop acknowledgement, fencing or explicit recovery policy.</p>
+<p>Networking continuity has a specific limit: keep gateway DNS, tunnels and proxy
+processes running from the last installed desired configuration. Preserve the
+existing two-minute observed-state expiry for remote mesh endpoint publication.
+Without fresh observations, remote DNS records expire even though cached tunnel
+routes still exist; known headless aliases may have empty answers. Surface this
+as stale discovery and test it. Do not refresh endpoint timestamps merely because
+a cached snapshot was reloaded. Do not promise uninterrupted discovery throughout
+an arbitrary control-plane outage. Extending that guarantee requires a separate
+endpoint-liveness design; a role split must not silently introduce immortal stale
+IP records.</p>
+<h2 id="frontend-nomenclature-and-scope">Frontend nomenclature and scope</h2>
+<table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Required terminology / behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Node Roles</td>
+<td><code>control-plane</code>, <code>worker</code>; a combined node displays both badges</td>
+</tr>
+<tr>
+<td>Node health</td>
+<td>Ready / NotReady / Unknown, with reasons and observation time</td>
+</tr>
+<tr>
+<td>Scheduling</td>
+<td>Scheduling enabled/disabled, independent of Ready and roles</td>
+</tr>
+<tr>
+<td>Node actions</td>
+<td>Cordon, Uncordon; Drain only when real eviction/recovery exists</td>
+</tr>
+<tr>
+<td>Control-plane detail</td>
+<td>Leader / Follower and quorum/member health in an advanced section</td>
+</tr>
+<tr>
+<td>Services menu</td>
+<td>Keep Headless Services, NodePorts and Ingress from the existing spec</td>
+</tr>
+<tr>
+<td>ClusterIP</td>
+<td>Remains deferred until virtual-IP allocation and forwarding are implemented</td>
+</tr>
+<tr>
+<td>Workloads</td>
+<td>Retain Workloads, Containers, Replicas and Compose stacks where accurate</td>
+</tr>
+<tr>
+<td>Kubernetes controllers</td>
+<td>Do not rename ordinary containers/stacks to Pods, Deployments, ReplicaSets or StatefulSets without their semantics</td>
+</tr>
+<tr>
+<td>System processes</td>
+<td>Keep System Services separate from application Services</td>
+</tr>
+</tbody>
+</table>
+<p>Add Role, Ready, Scheduling and connection/configuration freshness to Nodes and
+node detail. Make unavailable actions explain why, such as a control-plane-only
+node having no application runtime. Keep table sorting by name and existing deep
+links, API names and export/import compatibility. Do not introduce unrelated
+navigation changes, Kubernetes-only resources or a Kubernetes API translation layer.</p>
+<p>This terminology follows Kubernetes' separation of
+<a href="https://kubernetes.io/docs/concepts/overview/components/">control-plane and node components</a>,
+<a href="https://kubernetes.io/docs/concepts/architecture/nodes/#manual-node-administration">unschedulable nodes</a>,
+and <a href="https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/">Drain</a>.
+Use familiar terms while documenting this orchestrator's actual guarantees.</p>
+<h2 id="membership-and-migration">Membership and migration</h2>
+<p>Recommended production topology: three control-plane voters plus worker nodes;
+combined nodes remain supported where appropriate. One combined node remains a
+valid development deployment without high availability. Worker count does not
+change the voting majority. Never attempt to preserve quorum by automatically
+promoting workers after a partition.</p>
+<p>Upgrade in these stages:</p>
+<ol>
+<li><strong>Refactor with unchanged behavior.</strong> Decouple local agents/configuration from
+   Raft, add durable assignment recovery, and keep existing nodes combined voters.
+   Exercise the new interfaces locally before changing topology.</li>
+<li><strong>Upgrade every existing voting node.</strong> Add compatible role/capability fields,
+   protocol negotiation and node-scoped configuration, retaining the old RPCs as
+   needed. Freeze role changes until all voters understand the protocol. Absent
+   role fields mean legacy combined membership, not an implicit worker downgrade.</li>
+<li><strong>Add workers.</strong> Test fresh worker enrollment without a Raft listener/directory.
+   Confirm tasks and all networking modes work through published configuration.
+   Require minimum control-plane versions; do not send worker-only enrollment to
+   an old leader that unconditionally calls <code>AddVoter</code>.</li>
+<li><strong>Select the retained control-plane set.</strong> Record its health, data backups,
+   membership and quorum requirements. Add/catch up replacements before removing
+   existing voters. Back up using a documented node-consistent procedure; never
+   copy another live node's Raft directory as a membership shortcut.</li>
+<li><strong>Demote excess voters one at a time.</strong> Verify remaining quorum, transfer
+   leadership first when needed, commit a resumable role transition and remove
+   the member through the Raft configuration API. Confirm the removal, then stop
+   its Raft component and retain its worker identity/cache/runtime assignments.
+   Reuse node ID, certificates, mesh key/subnet, service IDs, ports and volumes.</li>
+<li><strong>Optionally dedicate control-plane nodes.</strong> Cordon/drain application work
+   before removing worker capability. Withdraw runtime/network listeners only
+   after their traffic has an intended destination. Do not stop a needed ingress
+   endpoint merely because Raft membership changed.</li>
+</ol>
+<p>Role changes are administrator operations recorded through the control plane.
+Promotion must authenticate control-plane admission and catch up a non-voting
+member before voting membership is granted. Specify the concrete promotion,
+demotion and restart state machines, including crash recovery between each step.
+Use quorum checks from actual Raft configuration, not just node-table role labels.
+Refuse removal of the last control-plane member or transitions that cannot be
+committed safely. Stopping a process is not equivalent to removing a voter.</p>
+<p>Retain retired Raft data as a protected backup during the migration window, but
+never open it in worker-only mode. Mark the completed transition durably so a
+restart or omitted flag cannot reactivate an obsolete voter. Workers that once
+held full Raft state still have historical sensitive data in their backups;
+document retention/cleanup separately from live role authorization.</p>
+<p>Do not automatically roll a migrated worker back to an older binary that assumes
+every node is a voter. Support rollback before membership changes; after that,
+restore roles through the supported transition workflow. Document per-stage
+rollback limits and a resumable migration status visible to operators.</p>
+<h2 id="implementation-order-and-review-boundaries">Implementation order and review boundaries</h2>
+<table>
+<thead>
+<tr>
+<th>Phase</th>
+<th>Deliverable</th>
+<th>Primary entry points</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Role/schema design, narrow configuration interfaces and recovery invariants</td>
+<td><code>pkg/types</code>, <code>proto</code>, <code>internal/agent</code>, <code>internal/control</code>, <code>internal/raft</code></td>
+</tr>
+<tr>
+<td>2</td>
+<td>Node-scoped snapshot/watch, durable cache, idempotent assignments and role-aware authorization</td>
+<td><code>proto/node.proto</code>, <code>internal/tlsutil</code>, agent/control wiring and new session/cache packages</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Single-binary startup gates, pure control-plane operation and worker enrollment</td>
+<td><code>cmd/orchestrator/main.go</code>, system-service registration, installers/configuration</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Worker-fed DNS/mesh/Ingress/NodePort configuration and observations</td>
+<td>Config writers, <code>internal/meshidx</code>, <code>internal/meshd</code>, worker network reconciliation</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Membership transition workflow, compatibility and fault recovery</td>
+<td><code>internal/raft/peer.go</code>, control RPCs, CLI and persisted migration state</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Kubernetes-aligned node UI, Cordon/Uncordon and accurate maintenance actions</td>
+<td>Web API, <code>web/src/api.ts</code>, Nodes/NodeDetail, relevant CLI help</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Multi-node acceptance, migration runbook and release artifacts</td>
+<td>Tests, docs, installer/Makefile configuration</td>
+</tr>
+</tbody>
+</table>
+<p>Append protobuf fields and Raft command types; do not reuse numbers or hand-edit
+generated bindings. A new worker feature must not depend on an old follower
+silently interpreting an unknown command. Feature-gate new commands/topology
+changes on a fully capable control plane. Persist roles in snapshots and include
+them in backup/export inspection without pretending that importing desired state
+automatically reconstructs live consensus membership.</p>
+<p>One build must contain all role implementations. Existing plain/full packaging
+variants may remain; neither may become a role-specific binary. Full bundles
+continue embedding the configured system images. Rebuild changed image artifacts
+before the full binary and identify which companion binaries require redeployment.</p>
+<h2 id="verification-and-definition-of-done">Verification and definition of done</h2>
+<p>Automated regression coverage must establish:</p>
+<ul>
+<li>All startup combinations and legacy defaults; pure control-plane operation
+  without nerdctl; workers opening no Raft listener or management API.</li>
+<li>Scheduling, manual execution and job paths rejecting non-worker/cordoned nodes;
+  existing work surviving Cordon; health remaining independent of scheduling.</li>
+<li>Enrollment role checks, cross-node impersonation denial, control-plane-only
+  mutations, streaming authorization and obsolete-leader command rejection.</li>
+<li>Complete snapshots, stream gaps, reordering, duplicate updates, reconnect,
+  secret redaction and atomically persisted local state.</li>
+<li>Agent restart with surviving standalone/Compose objects; repeated assignments
+  causing no restart; durable removal and firing-ID recovery.</li>
+<li>Worker-installed mesh DNS, headless pinned/group targets, legacy <code>.svc.local</code>,
+  Ingress and NodePorts with no direct Raft dependency. Preserve aliases' currently
+  documented name-binding behavior; do not change it incidentally during this split.</li>
+<li>Quorum-aware promotion/demotion, leader transfer, process crashes between
+  transition steps, old-version admission rejection and inability to self-promote.</li>
+<li>UI terminology, maintenance actions, role badges, old links and sorted tables.</li>
+</ul>
+<p>Run relevant Go tests, race tests for changed concurrent components, <code>go vet
+./...</code>, and the frontend build. Include a single-process combined-mode smoke
+test plus multi-process integration tests; mocks alone cannot verify consensus.</p>
+<p>Live acceptance needs at least three control-plane instances and two workers,
+with dedicated control-plane nodes and combined mode both exercised. Record the
+failure domains; three processes on one host do not demonstrate host-failure HA.
+Test fresh enrollment, migration from combined voters, leader loss, quorum loss,
+worker/agent restart, partition/reconnect and a crash during demotion. Verify
+container identities, ports, volumes and pinned DNS targets remain correct.
+Repeat the <a href="mesh-acceptance.html">mesh acceptance matrix</a>, including configuration
+expiry during a prolonged control-plane outage and recovery afterwards.</p>
+<p>Completion requires one deployable binary for every role, workers independent
+of Raft, exclusive control-plane consensus membership, scoped authentication,
+durable local recovery, safe migration and live acceptance evidence. Report
+untested scenarios explicitly; writing this plan or passing unit tests alone
+does not complete the role split.</p><footer><a href="claude-implementation-handoff.html">← Claude implementation handoff</a><a href="crond-design.html">Crond design →</a></footer></div>
+<aside><small>ON THIS PAGE</small><a href="#objective-and-decisions">Objective and decisions</a><a href="#role-and-startup-model">Role and startup model</a><a href="#responsibilities-and-interfaces">Responsibilities and interfaces</a><a href="#worker-protocol-and-local-persistence">Worker protocol and local persistence</a><a href="#security-and-leadership">Security and leadership</a><a href="#scheduling-cordon-and-drain">Scheduling, Cordon and Drain</a><a href="#control-plane-outage-and-partition-behavior">Control-plane outage and partition behavior</a><a href="#frontend-nomenclature-and-scope">Frontend nomenclature and scope</a><a href="#membership-and-migration">Membership and migration</a><a href="#implementation-order-and-review-boundaries">Implementation order and review boundaries</a><a href="#verification-and-definition-of-done">Verification and definition of done</a></aside></main>
+<script src="search.js"></script></html>

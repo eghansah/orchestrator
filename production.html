@@ -1,0 +1,1323 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Production guide · Orchestrator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090d10;color:#f5f7fa;font:16px Arial,sans-serif;--mint:#6fffd2;--line:#253036}
+main,nav{width:min(1160px,90%);margin:auto}
+nav,.brand,.actions,nav a,button,.command{display:flex;align-items:center;gap:12px}
+nav{height:86px;border-bottom:1px solid var(--line);gap:34px;font-size:14px}
+a{color:inherit;text-decoration:none}
+a:hover,button:hover{color:var(--mint)}
+.brand{margin-right:auto;font-size:22px;letter-spacing:-1px;font-weight:bold}
+.brand svg{color:var(--mint)}
+.outline,button{background:transparent;border:1px solid #39434a;border-radius:8px;padding:12px 18px;color:white;font:inherit;cursor:pointer}
+header{position:relative;display:grid;grid-template-columns:49% 51%;align-items:center;padding:55px 0 65px}
+small{font:12px monospace;letter-spacing:1.6px;color:var(--mint)}
+h1{font-size:clamp(54px,5.9vw,84px);letter-spacing:-.064em;line-height:1.02;margin:24px 0}
+span{color:var(--mint)}
+p{color:#a5afb9;line-height:1.6;margin:0}
+header p{font-size:19px;max-width:465px}
+.actions{margin-top:34px;font-weight:bold;font-size:15px}
+.actions>*{padding:16px 22px;border-radius:8px}
+.primary{background:var(--mint);color:#071713}
+.primary:hover{background:white;color:black}
+canvas{width:110%;margin-left:-5%;aspect-ratio:1;pointer-events:none}
+section{display:grid;grid-template-columns:repeat(3,1fr);border-block:1px solid var(--line);padding:40px 0}
+article{padding:0 34px;border-left:1px solid var(--line)}
+article:first-child{padding-left:0;border:0}
+article svg{stroke:var(--mint);fill:none;width:30px;height:30px;stroke-width:1.6}
+h2{font-size:22px;letter-spacing:-.7px;margin:18px 0 10px}
+dialog{background:#11191e;color:white;border:1px solid #354149;border-radius:16px;width:min(600px,94%);padding:28px}
+dialog::backdrop{background:#020508cc}
+.command{margin:18px 0;background:#060a0c;padding:14px;overflow-wrap:anywhere}
+dialog a{color:var(--mint)}
+@media(max-width:800px){
+nav{gap:14px;height:72px}nav a:nth-child(2){display:none}.brand{font-size:18px;gap:6px}nav .outline{padding:9px}
+header,section{display:block}header{padding:54px 0 0}canvas{display:block;width:100%;margin:0}article{border:0;padding:16px 0}.actions>*{padding:14px}header p{font-size:17px}
+}
+</style>
+<style>
+nav{width:94%;max-width:1440px}
+main{display:grid;grid-template-columns:240px minmax(0,1fr) 210px;gap:4vw;width:94%;max-width:1440px;margin:0 auto}
+aside{position:sticky;top:0;max-height:100vh;overflow:auto;padding:32px 0;scrollbar-width:thin;scrollbar-color:#354149 transparent}
+aside a{display:block;font-size:14px;line-height:1.45;padding:7px 10px;color:#adb8c0;border-radius:6px}
+aside a:hover,[aria-current]{background:#16332f;color:var(--mint)}
+aside small{display:block;margin:24px 10px 10px;text-transform:uppercase}
+input{width:100%;background:#11191e;color:white;border:1px solid #354149;border-radius:7px;padding:12px}
+.doc{min-width:0;padding:48px 0 100px;line-height:1.7;color:#c3ccd1;overflow-wrap:anywhere}
+.doc h1{font-size:44px;letter-spacing:-.045em;margin:16px 0 28px}
+.doc h2{font-size:28px;margin-top:44px;border-top:1px solid var(--line);padding-top:26px}
+.doc :is(h1,h2,h3,strong){color:white;line-height:1.22}
+.doc p{color:inherit;margin:16px 0}
+.doc a{color:var(--mint);text-decoration:underline;text-underline-offset:3px}
+pre,code{background:#141e24;border-radius:5px;padding:3px 5px;font:14px/1.65 monospace}
+pre,table{overflow:auto;display:block}
+pre{padding:18px;border:1px solid #2a373f;color:#b2f9df}
+pre code{padding:0}
+table{border-collapse:collapse;font-size:14px}
+td,th{padding:10px;border:1px solid #354149;text-align:left}
+blockquote{border-left:3px solid var(--mint);padding-left:18px;margin:0}
+.doc footer{display:flex;justify-content:space-between;margin-top:48px}
+#menu{display:none}
+@media(max-width:1050px){main{grid-template-columns:230px minmax(0,1fr)}aside:last-child{display:none}}
+@media(max-width:800px){main{display:block;width:90%}aside:first-child{display:none;position:static;max-height:none}aside.open:first-child{display:block}#menu{display:block;margin-top:20px}.doc{padding-top:24px}.doc h1{font-size:34px}}
+</style><nav>
+<a class="brand" href="index.html"><svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 9 16 2 30 9 16 16Z M2 16 16 23 30 16 M2 23 16 30 30 23"/></svg>Orchestrator</a>
+<a href="index.html#features">Features</a>
+<a href="overview.html">Docs</a>
+<a class="outline" href="https://github.com/eghansah/orchestrator">GitHub ↗</a>
+</nav><main>
+<button id="menu" onclick="document.querySelector('aside').classList.toggle('open')">☰ Browse & search docs</button>
+<aside><input type="search" placeholder="Search documentation" aria-label="Search documentation">
+<div id="results" aria-live="polite"></div><div id="links"><small>Getting started</small><a  href="overview.html">Overview</a><a  href="install.html">Installation</a><a  href="server-setup.html">Public server</a><a  href="deploy.html">Manual deployment</a><small>Workloads</small><a  href="apps.html">Deploy an app</a><a  href="templates-secrets-config.html">Secrets and config</a><a  href="agents.html">Scripts and AI agents</a><small>Operations</small><a aria-current="page" href="production.html">Production guide</a><a  href="openbao-setup.html">OpenBao setup</a><a  href="mesh-acceptance.html">Mesh testing</a><small>Project</small><a  href="CHANGELOG.html">Changelog</a><a  href="roadmap.html">Roadmap</a><small>Design & development</small><a  href="app-secrets-design.html">App secrets design</a><a  href="claude-implementation-handoff.html">Claude implementation handoff</a><a  href="control-plane-worker-handoff.html">Control plane worker handoff</a><a  href="crond-design.html">Crond design</a><a  href="hardening-designs.html">Hardening designs</a><a  href="linux-workspaces-handoff.html">Linux workspaces handoff</a><a  href="log-forwarding-design.html">Log forwarding design</a><a  href="mesh-egress-fix-plan.html">Mesh egress fix plan</a><a  href="mesh-network.html">Mesh network</a><a  href="mesh-reliability-handoff.html">Mesh reliability handoff</a><a  href="mesh-wg-router.html">Mesh wg router</a><a  href="paas-design.html">Paas design</a><a  href="paas-implementation-plan.html">Paas implementation plan</a><a  href="services-menu-spec.html">Services menu spec</a><a  href="worker-roles-plan.html">Worker roles plan</a><a  href="workload-secrets-design.html">Workload secrets design</a></div></aside>
+<div class="doc"><small>OPERATIONS</small>
+<h1 id="production-operations-guide">Production Operations Guide</h1>
+<h2 id="overview">Overview</h2>
+<p>The orchestrator is a usermode-only distributed container runtime. Every node runs the same binary. The cluster elects a Raft leader that owns the control plane; workloads run on any node including the leader. There are no privileged daemons, no iptables rules, and no root requirements at runtime.</p>
+<p><strong>What it does:</strong>
+- Schedules containers and Compose stacks across a cluster via <code>nerdctl</code> (rootless)
+- Maintains desired state in a replicated Raft log — cluster survives leader failover
+- Routes inbound HTTP/HTTPS traffic via <code>ingressd</code> + HAProxy (L7, TLS termination, host/path routing)
+- Provides named TCP service endpoints with DNS resolution (<code>api.svc.local</code>) via <code>proxyd</code>
+- Cross-node container traffic tunnels through mTLS gRPC — nothing is exposed on the LAN except the gRPC port and the ingress ports</p>
+<p><strong>Companion daemons</strong> (run alongside each orchestrator node):</p>
+<table>
+<thead>
+<tr>
+<th>Daemon</th>
+<th>Config file written by orchestrator</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>proxyd</code></td>
+<td><code>&lt;data-dir&gt;/proxy/config.json</code></td>
+<td>TCP proxy for named services + <code>svc.local</code> DNS</td>
+</tr>
+<tr>
+<td><code>ingressd</code> (container)</td>
+<td><code>&lt;data-dir&gt;/ingress/config.json</code></td>
+<td>Drives HAProxy for HTTP/HTTPS ingress; holds TLS certs</td>
+</tr>
+</tbody>
+</table>
+<p>The orchestrator rewrites both config files every 2 seconds when cluster state changes. Both daemons watch for file changes (via <code>inotify</code>) and apply updates with zero downtime — <code>proxyd</code> updates its TCP listeners in place; <code>ingressd</code> generates a new <code>haproxy.cfg</code> and does a graceful HAProxy reload (<code>-sf</code>).</p>
+<p><strong>What it does not do:</strong>
+- No Kubernetes compatibility layer
+- No image building
+- No pod networking / CNI — containers communicate via the service discovery layer
+- No persistent volume management</p>
+<hr/>
+<h2 id="prerequisites">Prerequisites</h2>
+<p>Every node needs:</p>
+<table>
+<thead>
+<tr>
+<th>Requirement</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Linux kernel ≥ 5.11</td>
+<td>cgroup v2 + user delegation required</td>
+</tr>
+<tr>
+<td><code>nerdctl</code> in rootless mode</td>
+<td>Installed per-user, not system-wide</td>
+</tr>
+<tr>
+<td><code>containerd</code> rootless</td>
+<td>Via <code>containerd-rootless-setuptool.sh</code></td>
+</tr>
+<tr>
+<td><code>slirp4netns</code> or <code>pasta</code></td>
+<td>Network backend for rootless containers</td>
+</tr>
+<tr>
+<td><code>newuidmap</code> / <code>newgidmap</code></td>
+<td>Usually in <code>uidmap</code> package</td>
+</tr>
+<tr>
+<td>Go 1.21+</td>
+<td>Build-time only</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Install rootless nerdctl on each node:</strong></p>
+<pre><code class="language-bash"># Install containerd rootless (as the service user, not root)
+curl -sSL https://raw.githubusercontent.com/containerd/nerdctl/main/extras/rootless/containerd-rootless-setuptool.sh | bash
+
+# Verify
+nerdctl run --rm hello-world
+</code></pre>
+<hr/>
+<h2 id="building">Building</h2>
+<pre><code class="language-bash">git clone https://github.com/eghansah/orchestrator
+cd orchestrator
+
+go build -o bin/orchestrator ./cmd/orchestrator
+go build -o bin/ctl          ./cmd/ctl
+go build -o bin/proxyd       ./cmd/proxyd
+go build -o bin/ingressd     ./cmd/ingressd
+
+# Build the ingressd container image (on each node)
+nerdctl build -t ingressd:latest -f cmd/ingressd/Dockerfile .
+
+# Copy binaries to each node
+scp bin/orchestrator bin/proxyd bin/ingressd user@node2:~/bin/
+scp bin/ctl                                  user@node2:~/bin/
+</code></pre>
+<hr/>
+<h2 id="single-node-quickstart">Single-node quickstart</h2>
+<pre><code class="language-bash">./bin/orchestrator \
+  --bootstrap \
+  --data-dir /var/lib/orchestrator \
+  --grpc-addr 0.0.0.0:7946 \
+  --raft-addr 0.0.0.0:7947 \
+  --ingress-addr 0.0.0.0:8080 \
+  --registry-addr "" \
+  --ingressd-http "" \
+  --dns-addr :5353 \
+  --web-addr 127.0.0.1:7948
+</code></pre>
+<p>The node bootstraps a single-node Raft cluster, generates a self-signed TLS identity, and creates a join token. The join string is written to <code>&lt;data-dir&gt;/join-string</code>, and the token alone to <code>&lt;data-dir&gt;/join-token</code>:</p>
+<pre><code>a3f9c2d1e4b8071f@sha256:cb1aa8f6…17c7
+</code></pre>
+<p>Pass the join string to <code>--join-token</code> on each new node. The <code>@sha256:</code> part is the pin of this node's certificate, which lets a joining node verify it before sending the token.</p>
+<p>Verify the node is up:</p>
+<pre><code class="language-bash">./bin/ctl status
+</code></pre>
+<hr/>
+<h2 id="multi-node-cluster">Multi-node cluster</h2>
+<h3 id="starting-the-first-node-bootstrap">Starting the first node (bootstrap)</h3>
+<pre><code class="language-bash">./bin/orchestrator \
+  --bootstrap \
+  --node-id node1 \
+  --grpc-addr 192.168.1.10:7946 \
+  --raft-addr 192.168.1.10:7947 \
+  --data-dir /var/lib/orchestrator \
+  --ingress-addr 0.0.0.0:8080 \
+  --dns-addr :5353
+</code></pre>
+<p>Note the join string from the output (or read it from <code>/var/lib/orchestrator/join-string</code>).</p>
+<h3 id="adding-subsequent-nodes">Adding subsequent nodes</h3>
+<p>On each additional node, run without <code>--bootstrap</code>, pointing <code>--join</code> at the first node's gRPC address:</p>
+<pre><code class="language-bash">./bin/orchestrator \
+  --node-id node2 \
+  --grpc-addr 192.168.1.11:7946 \
+  --raft-addr 192.168.1.11:7947 \
+  --data-dir /var/lib/orchestrator \
+  --join 192.168.1.10:7946 \
+  --join-token a3f9c2d1e4b8071f@sha256:cb1aa8f6…17c7 \
+  --admin-token &lt;admin-token&gt; \
+  --ingress-addr 0.0.0.0:8080 \
+  --registry-addr "" \
+  --ingressd-http "" \
+  --dns-addr :5353
+</code></pre>
+<p>The joining node checks the bootstrap node's certificate against the pin and only then heartbeats it with the token. The bootstrap node registers it in the cluster state and adds it as a Raft voter. Repeat for every additional node.</p>
+<p>Verify all nodes appear:</p>
+<pre><code class="language-bash">./bin/ctl nodes
+</code></pre>
+<h3 id="leader-failover">Leader failover</h3>
+<p>Leadership is automatic. If the leader node goes down, the remaining nodes elect a new leader within seconds (Raft default timeout). There is no manual intervention required. Workloads already running on surviving nodes continue running; workloads that were on the failed node stay in <code>scheduled</code> phase until you drain/reschedule them or the node rejoins.</p>
+<hr/>
+<h2 id="running-as-a-systemd-service">Running as a systemd service</h2>
+<p>Create <code>/etc/systemd/user/orchestrator.service</code> on each node (runs as the service user, no root):</p>
+<pre><code class="language-ini">[Unit]
+Description=Orchestrator node daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/home/deploy/bin/orchestrator \
+  --node-id %H \
+  --grpc-addr %i:7946 \
+  --raft-addr %i:7947 \
+  --data-dir %h/.local/share/orchestrator \
+  --join FIRST_NODE_IP:7946 \
+  --join-token TOKEN \
+  --admin-token ADMIN_TOKEN \
+  --ingress-addr 0.0.0.0:8080 \
+  --registry-addr "" \
+  --ingressd-http "" \
+  --dns-addr :5353
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=default.target
+</code></pre>
+<p>Replace <code>FIRST_NODE_IP</code> and <code>TOKEN</code>. For the bootstrap node, add <code>--bootstrap</code> on the first start only and then remove it (the Raft log persists across restarts).</p>
+<pre><code class="language-bash">systemctl --user daemon-reload
+systemctl --user enable --now orchestrator
+
+# Follow logs
+journalctl --user -u orchestrator -f
+</code></pre>
+<hr/>
+<h2 id="flag-reference">Flag reference</h2>
+<table>
+<thead>
+<tr>
+<th>Flag</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--node-id</code></td>
+<td>hostname</td>
+<td>Unique identifier for this node</td>
+</tr>
+<tr>
+<td><code>--grpc-addr</code></td>
+<td><code>127.0.0.1:7946</code></td>
+<td>gRPC listen address (set to <code>0.0.0.0:7946</code> to accept cluster traffic). Other nodes are told this address; for <code>0.0.0.0</code>, the <code>--data-addr</code> IP with the same port</td>
+</tr>
+<tr>
+<td><code>--raft-addr</code></td>
+<td><code>127.0.0.1:7947</code></td>
+<td>Raft TCP listen address, advertised like <code>--grpc-addr</code>. The first node's is recorded when the cluster is created</td>
+</tr>
+<tr>
+<td><code>--data-dir</code></td>
+<td><code>~/.local/share/orchestrator</code></td>
+<td>Persistent storage: Raft log, BoltDB, snapshots, TLS cert</td>
+</tr>
+<tr>
+<td><code>--bootstrap</code></td>
+<td>false</td>
+<td>Bootstrap a brand-new cluster (use exactly once on the first node)</td>
+</tr>
+<tr>
+<td><code>--join</code></td>
+<td>—</td>
+<td>gRPC address of an existing node to join through</td>
+</tr>
+<tr>
+<td><code>--join-token</code></td>
+<td>—</td>
+<td>Cluster secret; loaded from <code>&lt;data-dir&gt;/join-token</code> if omitted</td>
+</tr>
+<tr>
+<td><code>--admin-token</code></td>
+<td>auto-generated</td>
+<td>Bearer token for ControlService RPCs and web console; loaded from <code>&lt;data-dir&gt;/admin-token</code> if omitted</td>
+</tr>
+<tr>
+<td><code>--ingress-addr</code></td>
+<td><code>:8080</code></td>
+<td>HTTP ingress proxy listen address; empty to disable</td>
+</tr>
+<tr>
+<td><code>--dns-addr</code></td>
+<td>disabled</td>
+<td>DNS listen address for <code>svc.local</code> zone, e.g. <code>:5353</code></td>
+</tr>
+<tr>
+<td><code>--web-addr</code></td>
+<td><code>127.0.0.1:7948</code></td>
+<td>Web console listen addresses, comma-separated (see <a href="#listening-on-several-interfaces">Listening on several interfaces</a>); use <code>0.0.0.0:7948</code> with <code>--web-tls</code> for remote access; empty to disable</td>
+</tr>
+<tr>
+<td><code>--data-addr</code></td>
+<td>auto-detected (first IPv4)</td>
+<td>This node's IP: the ingress/service backend address, and what other nodes connect to when the node listens on <code>0.0.0.0</code>. Set it on a machine with several networks</td>
+</tr>
+<tr>
+<td><code>--nerdctl</code></td>
+<td><code>nerdctl</code></td>
+<td>Path to the nerdctl binary</td>
+</tr>
+<tr>
+<td><code>--namespace</code></td>
+<td><code>orchestrator</code></td>
+<td>nerdctl namespace for managed containers</td>
+</tr>
+<tr>
+<td><code>--loki-url</code></td>
+<td>disabled</td>
+<td>Forward this node's container logs to Loki, e.g. <code>http://loki:3100</code></td>
+</tr>
+<tr>
+<td><code>--loki-username</code> / <code>--loki-password-file</code></td>
+<td>—</td>
+<td>Basic auth for Loki; the file is re-read on each push</td>
+</tr>
+<tr>
+<td><code>--loki-tenant</code></td>
+<td>—</td>
+<td>Loki tenant ID (<code>X-Scope-OrgID</code>)</td>
+</tr>
+<tr>
+<td><code>--node-dead-after</code></td>
+<td><code>0</code> (off)</td>
+<td>Let workloads move off a node that has sent no state report for this long, e.g. <code>10m</code>. See "Node failure and fencing"</td>
+</tr>
+</tbody>
+</table>
+<hr/>
+<h3 id="listening-on-several-interfaces">Listening on several interfaces</h3>
+<p><code>--web-addr</code>, <code>--ingressd-http</code> and <code>--ingressd-https</code> each take one address or a
+comma-separated list, without spaces in a service unit:</p>
+<pre><code>--web-addr 127.0.0.1:7948,100.64.0.5:7948
+--ingressd-http 127.0.0.1:8080,192.168.1.20:8080
+--ingressd-https 127.0.0.1:8443,192.168.1.20:8443
+</code></pre>
+<p>An address the host does not have yet does not stop the others. The console
+retries it; <code>ingressd</code> starts without it and is replaced, with a short break in
+ingress, once it appears. The first OpenBao setup and <code>ctl doctor</code> use a
+loopback address from the list if there is one.</p>
+<p>Publishing apps on a Tailscale (<code>100.64.0.0/10</code>) address has crashed rootless
+containerd in testing (RootlessKit 3.4.0, <code>thread exhaustion</code>). Until that is
+resolved, serve apps on <code>127.0.0.1</code> or on every interface behind a firewall. The
+web console is not affected.</p>
+<h2 id="ports">Ports</h2>
+<table>
+<thead>
+<tr>
+<th>Port</th>
+<th>Protocol</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>7946</td>
+<td>TCP (gRPC/mTLS)</td>
+<td>ctl-to-node and node-to-node RPC</td>
+</tr>
+<tr>
+<td>7947</td>
+<td>TCP</td>
+<td>Raft consensus transport</td>
+</tr>
+<tr>
+<td>7948</td>
+<td>HTTP</td>
+<td>Web console</td>
+</tr>
+<tr>
+<td>80</td>
+<td>TCP</td>
+<td>Public HTTP — host HAProxy (root); forwards to ingressd</td>
+</tr>
+<tr>
+<td>443</td>
+<td>TCP</td>
+<td>Public HTTPS — host HAProxy (root); TCP passthrough to ingressd</td>
+</tr>
+<tr>
+<td>8080</td>
+<td>TCP</td>
+<td>ingressd container HTTP bind (loopback; host HAProxy forwards here)</td>
+</tr>
+<tr>
+<td>8443</td>
+<td>TCP</td>
+<td>ingressd container HTTPS bind (loopback; host HAProxy forwards here)</td>
+</tr>
+<tr>
+<td>5353</td>
+<td>UDP+TCP</td>
+<td><code>proxyd</code> DNS server for <code>svc.local</code> (optional)</td>
+</tr>
+<tr>
+<td>30000–32767</td>
+<td>TCP/UDP</td>
+<td>Auto-assigned container host ports (loopback only)</td>
+</tr>
+<tr>
+<td>40000–42767</td>
+<td>TCP</td>
+<td>Auto-assigned service endpoint ports (<code>proxyd</code> binds these)</td>
+</tr>
+</tbody>
+</table>
+<p>All container ports and service ports bind on <code>127.0.0.1</code> only. External user traffic enters exclusively via the host HAProxy on ports 80/443.</p>
+<hr/>
+<h2 id="proxyd-flag-reference">proxyd flag reference</h2>
+<p><code>proxyd</code> is a standalone binary that runs on each node. It watches <code>&lt;data-dir&gt;/proxy/config.json</code> and reacts within milliseconds to config changes.</p>
+<table>
+<thead>
+<tr>
+<th>Flag</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--config</code></td>
+<td><em>(required)</em></td>
+<td>Path to <code>proxy/config.json</code> written by the orchestrator</td>
+</tr>
+<tr>
+<td><code>--node-id</code></td>
+<td><em>(required)</em></td>
+<td>This node's ID — used to filter which service entries to bind locally</td>
+</tr>
+</tbody>
+</table>
+<p>proxyd manages:
+- One TCP listener per service at <code>&lt;data-ip&gt;:&lt;system-port&gt;</code> → proxied to a local container port or a remote node's Service listener
+- A UDP+TCP DNS server on <code>--dns-addr</code> answering <code>*.svc.local</code> A/SRV and <code>*.mesh</code> A queries. Record updates replace the lookup table without restarting listeners; failed listeners retry automatically.</p>
+<p><strong>Listener reloads.</strong> A service whose backend changes (for example after a redeploy) keeps its listening socket; the new backend serves the next connection. A listener is closed before its address can be reused. A port that cannot be bound, or whose listener dies, is retried every 2 seconds until it works, whether or not <code>config.json</code> changes. proxyd records each service port's state in <code>&lt;data-dir&gt;/proxy/listeners.json</code> (refreshed at least every 15 seconds). <code>ctl network troubleshoot</code> and the web console's troubleshooter show it as <strong>SERVICE LISTENERS</strong>: <code>[FAIL]</code> rows give the bind error and the number of failed attempts, and a status that has stopped updating means proxyd is not running.</p>
+<p>For a TCP Service targeting a replica group, <code>*.svc.local</code> returns the data IPs of nodes with running replicas. Each node forwards the Service port to its own replica; a node without a replica forwards to a replica node. DNS clients choose an address, so this provides discovery across replicas rather than guaranteed per-connection balancing. Ingress rules targeting a replica group use HAProxy round-robin across live mesh IPs, with health checks; when no replica is available, the route returns 503.</p>
+<p>With the container mesh backend and DNS enabled, <code>meshrouterd</code> also serves both
+zones at the node's mesh gateway on UDP/TCP port 53 inside the RootlessKit
+network namespace. Managed mesh containers and Compose services use this
+gateway as their nameserver, with <code>svc.local</code> followed by <code>mesh</code> as search domains. No host
+port 53 or host-root capability is required. Explicit Compose <code>dns</code> settings
+take precedence. Public names are forwarded through the host <code>proxyd</code> listener,
+so its configured address must be reachable at the node's data IP.</p>
+<p><strong>Resolver order.</strong> Rootless nerdctl always lists rootlesskit's own resolver
+(<code>10.0.2.1</code>) first in a container's <code>resolv.conf</code>, ahead of any <code>--dns</code> or
+Compose <code>dns:</code> setting. Go and glibc programs stop at the first definitive
+answer, so on a host whose upstream answers NXDOMAIN for <code>svc.local</code> they would
+fail with <code>no such host</code> even though the gateway is listed second (musl-based
+images such as Alpine ask every nameserver at once and hide the problem). The
+agent therefore rewrites each managed container's <code>resolv.conf</code> in place so the
+gateway is the first nameserver and the original ones stay as fallbacks. It
+does this right after <code>run</code> and <code>compose up</code>, and again on every 15-second state
+poll, so containers placed before an upgrade are repaired without being
+recreated. It only does so when the resolver is on port 53, which is the mesh
+gateway; a resolver on another port cannot be written to a <code>resolv.conf</code>.
+Containers the orchestrator did not place, including <code>meshrouterd</code> itself, are
+left alone.</p>
+<p>Each node shares its container state with all other nodes over the existing
+authenticated NodeService RPCs. Discovery omits unreachable/removed nodes and
+reports older than two minutes. A temporary container inspection failure keeps
+the last good report rather than publishing an empty IP table.</p>
+<h3 id="mesh-discovery-names">Mesh discovery names</h3>
+<p>With <code>--mesh</code> and DNS enabled, managed containers reach each other across nodes
+by name and container port, with no Service, IngressRule or published port. The
+server must listen on its container interface (for example <code>0.0.0.0:8080</code>).</p>
+<table>
+<thead>
+<tr>
+<th>Target</th>
+<th>Name</th>
+<th>Answer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Standalone workload <code>web</code></td>
+<td><code>web.mesh</code></td>
+<td>its mesh IP, or every replica's</td>
+</tr>
+<tr>
+<td>Standalone replica <code>web-0</code></td>
+<td><code>web-0.mesh</code></td>
+<td>that instance</td>
+</tr>
+<tr>
+<td>Compose service <code>api</code> in stack <code>shop</code></td>
+<td><code>api.shop.mesh</code></td>
+<td>every running <code>api</code> instance, across all <code>shop</code> replicas</td>
+</tr>
+<tr>
+<td>Compose ordinal 1 of <code>api</code> in <code>shop</code></td>
+<td><code>api-1.shop.mesh</code></td>
+<td>that container (non-replicated stacks only)</td>
+</tr>
+<tr>
+<td><code>api</code> in stack replica <code>shop-0</code></td>
+<td><code>api.shop-0.mesh</code>, <code>api-1.shop-0.mesh</code></td>
+<td>that stack instance / ordinal</td>
+</tr>
+</tbody>
+</table>
+<p>A bare stack name (<code>shop.mesh</code>) and a bare service name (<code>api.mesh</code>) are never
+published: a stack's services stay separate records, and Compose-local aliases
+(<code>api</code> inside <code>shop</code>) keep working as before. Use the qualified <code>.mesh</code> name for
+cross-node calls; the search order (<code>svc.local</code>, then <code>mesh</code>) is unchanged.
+Answers carry TTL 5 and list every eligible instance; multi-A answers are
+discovery, not load balancing or retry. Only running instances whose mesh IP is
+in the reporting node's subnet, whose identity resolves to a current Raft
+workload placed on that node, and whose node is healthy or draining are
+published. Names are case-insensitive and must be valid DNS labels; an invalid
+name, or one claimed by two workloads (for example a singleton <code>web-0</code> next to
+replica group <code>web</code>), is suppressed and logged by the orchestrator as
+<code>mesh DNS record suppressed</code>. New submissions whose names would collide this
+way are rejected by the leader.</p>
+<p>Host <code>proxyd</code> does <strong>not</strong> dial mesh addresses: the mesh bridge and routes live
+inside the RootlessKit namespace. Services and IngressRules keep using the local
+loopback port or the remote node's SystemPort. ingressd, which is attached to
+<code>mesh0</code>, still dials standalone workloads' mesh IPs directly.</p>
+<h3 id="headless-services">Headless Services</h3>
+<p>The console's <strong>Services</strong> menu groups three ways to reach workloads:
+<strong>Headless Services</strong> (mesh DNS aliases), <strong>NodePorts</strong> (the former TCP
+Services: a stable TCP port across nodes) and <strong>Ingress</strong> (the former Web
+Services: HTTP/HTTPS routing by domain and path). Existing NodePorts and
+ingress rules keep their IDs, ports and configuration; the old
+<code>#tcp-services</code>/<code>#web-services</code> page IDs still work.</p>
+<p>A headless service is a persistent alias <code>&lt;name&gt;.mesh</code> for chosen mesh
+endpoints. Pick a workload (for a stack, one Compose service), then either
+<strong>Replica group</strong> — every eligible instance as the workload scales — or
+<strong>Specific replica</strong> — one logical instance (for a replicated stack, the stack
+replica plus the service ordinal). The form previews the resolved endpoints and
+the connection address; a valid target can be saved while nothing is running.
+<strong>Edit target</strong> repoints an alias deliberately.</p>
+<table>
+<thead>
+<tr>
+<th>Selection</th>
+<th>Example alias</th>
+<th>Answers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Replica group <code>payments</code></td>
+<td><code>payments-internal.mesh</code></td>
+<td>eligible IPs of payments-0, -1, -2</td>
+</tr>
+<tr>
+<td>Specific replica <code>payments-2</code></td>
+<td><code>payments-pinned.mesh</code></td>
+<td>payments-2 only, wherever it runs</td>
+</tr>
+<tr>
+<td>Stack <code>shop</code>, service <code>api</code></td>
+<td><code>shop-api.mesh</code></td>
+<td>every api instance across the stack group</td>
+</tr>
+<tr>
+<td>Stack replica <code>shop-0</code>, <code>api</code> ordinal 1</td>
+<td><code>shop-api-pinned.mesh</code></td>
+<td>that one api container</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>The target is bound to the workload by kind and name (the replica group's
+  parent for replicated workloads), plus replica index, Compose service and
+  ordinal — never by container ID. Workloads are updated by removing and
+  redeploying them, so an alias reconnects automatically when a workload of
+  the same kind and name is deployed again, still pinned to the same replica
+  index or ordinal. A pinned replica follows recreation and moves between
+  nodes; while its workload is absent, scaled below it, or ambiguous (two
+  workloads with that name predating the uniqueness check), the alias stays
+  configured, answers NOERROR with no records, and shows <em>Unavailable</em> with
+  the reason. It never switches to a different replica. Because the binding is
+  by name, deploying an unrelated workload under a removed workload's name
+  also attaches its aliases — rename or delete aliases you no longer want.</li>
+<li>Aliases saved before name binding are converted by the leader to the name
+  of their current workload; one whose workload was already removed keeps its
+  old binding and stays unavailable until you edit its target.</li>
+<li>Answers are the endpoints' mesh IPs (TTL 5) with the same eligibility as
+  automatic mesh names. Clients connect on the container port directly, over
+  TCP or UDP: no port, virtual IP, proxy or TLS is added. An HTTPS client still
+  needs a hostname the backend's certificate covers.</li>
+<li>Names are single DNS labels, unique case-insensitively among aliases and
+  automatic standalone/replica names (<code>web</code>, <code>web-0</code>). Conflicting aliases and
+  later conflicting workload submissions are rejected. Deleting an alias leaves
+  its workloads alone. Aliases are included in export/import, referenced by
+  workload name and kind.</li>
+<li>Mixed versions: only upgraded nodes apply alias changes and serve aliases.</li>
+</ul>
+<h3 id="mesh-peer-addresses">Mesh peer addresses</h3>
+<p>Each node sends to the other nodes' <code>--mesh-endpoint</code> (by default its data
+address and <code>--mesh-listen-port</code>) and keeps sending there. WireGuard would
+otherwise switch to the address a peer's packets appear to come from, which
+behind RootlessKit is a port that does not accept the replies, so no traffic
+passes. A node whose peers cannot be reached at their endpoint, such as peers
+behind NAT, needs <code>--mesh-roaming</code> to learn their addresses instead. Set it on
+the node doing the learning, not on the node behind NAT.</p>
+<h3 id="mesh-privileges">Mesh privileges</h3>
+<p>The general constraints (no <code>CAP_NET_ADMIN</code>, no ports below 1024) apply to the
+host process. The one exception is the managed <code>meshrouterd</code> container, which
+runs in the rootless user's RootlessKit network namespace with namespaced
+<code>NET_ADMIN</code> (TUN <code>wg0</code>, routes, IP forwarding, the gateway address) and, with
+DNS enabled, namespaced <code>NET_BIND_SERVICE</code> for the gateway resolver on port 53.
+None of this reaches the host namespace: no host routes, firewall rules or
+privileged host ports are configured.</p>
+<h3 id="mesh-upgrades-migration-and-recovery">Mesh upgrades, migration and recovery</h3>
+<p><strong>Identity labels.</strong> Compose services now carry <code>orchestrator.workload-id</code>, and
+nodes report each service's Compose project, service and ordinal. Stacks created
+by an older version have neither, so they are not published until recreated:
+redeploy the stack (remove and resubmit, or redeploy its template). Standalone
+containers started before mesh attachment or gateway DNS are likewise listed
+under <em>needs recreation</em> in diagnostics. Editing saved YAML does not change
+running containers. During a rolling upgrade, standalone records keep working;
+Compose discovery appears per node as its containers are recreated.</p>
+<p><strong>Peer identity.</strong> Followers report their mesh public key and endpoint on every
+heartbeat, and the leader for itself. A changed pair is committed with a narrow
+Raft update that leaves the subnet, drain state and addresses alone; every node
+re-renders its WireGuard peers within seconds, without restarts. A partial or
+malformed pair is rejected. Keys persist in <code>&lt;data-dir&gt;/mesh/private.key</code>; do
+not delete it as an upgrade shortcut. Mixed-version caveat: a follower still on
+an older version applies the leader's full node copy instead, which is
+equivalent unless a drain lands at the same instant.</p>
+<p><strong>Network drift.</strong> The orchestrator rechecks <code>mesh0</code> every 30 s (subnet, gateway,
+<code>--internal</code>, mesh route, MTU) and retries failures every 2 s. When it drifted:</p>
+<ol>
+<li>Placement attachment is disabled and lifecycle operations wait.</li>
+<li>Attached containers are classified first. If any unmanaged container pins
+   <code>mesh0</code>, nothing is changed and the error names them; remove or disconnect
+   them and the next check proceeds.</li>
+<li>Compose projects to restore are recorded in
+   <code>&lt;data-dir&gt;/mesh/pending-compose.json</code> <em>before</em> anything is removed.</li>
+<li>ingressd (and meshrouterd, if attached) is suspended through its controller;
+   it is restored only if its saved desired state is running, so an intentional
+   Stop survives the migration and orchestrator restarts.</li>
+<li>Managed standalone containers are removed (the leader re-places them), and
+   the network is rebuilt.</li>
+<li>Recorded Compose projects are re-upped from their materialized files (gaining
+   the identity label) until they succeed or the stack is no longer placed on
+   this node — also after a daemon restart. The migration is not complete while
+   <code>pending_compose</code> is non-empty.</li>
+</ol>
+<h3 id="mesh-diagnostics">Mesh diagnostics</h3>
+<pre><code class="language-bash">ctl network troubleshoot                      # includes the MESH section on mesh nodes, and SERVICE LISTENERS (proxyd)
+ctl network troubleshoot --target api.shop.mesh:8080
+</code></pre>
+<p>The web console's Networks → troubleshooter shows the same data. The MESH section
+separates configuration from traffic: subnet/gateway, network check and drift,
+pending Compose recovery, containers needing recreation, peers configured vs.
+other nodes, the RootlessKit UDP forward, and meshrouterd's own status file
+(<code>&lt;data-dir&gt;/mesh/status.json</code>: gateway address, gateway DNS listener, per-peer
+last handshake and byte counters). <code>traffic</code> is <code>verified</code> only after a recent
+handshake with data received; <code>configured</code> means no recent handshake, which is
+idle or unverified rather than an outage; <code>single-node</code> is valid with no peers;
+<code>unknown</code> means the router status is missing or stale. Status files and reports
+never contain private or preshared keys.</p>
+<p>Connectivity probes attached to <code>mesh0</code> use the same gateway resolver as
+workloads. Each result reports DNS (resolver, answers or error) separately from
+the connection, and a failed stage: <code>discovery</code>, <code>route-gateway</code>,
+<code>tunnel-or-forwarding</code> (timeout), <code>destination-listener</code> (refused) or <code>probe</code>.</p>
+<p>The console's <strong>System services</strong> Start/Stop actions share a controller with
+automatic recovery. Stop saves the stopped state in
+<code>&lt;data-dir&gt;/system/services.json</code>, stops and removes the managed container, and
+releases its owned runtime resources. Configuration and certificates in the
+bind-mounted data directory are retained. The service stays stopped across
+orchestrator restarts until Start is selected. Start creates a missing container
+or resumes an unchanged stopped container. Unexpected stops are recovered while
+the desired state is running.</p>
+<p>If nerdctl reports an orphaned name reservation, recovery verifies that both its
+container ID and service name are absent before backing up the record. Repairs
+use the configured nerdctl data root and canonical containerd socket's store;
+other stores are not modified. Backups are retained under that store's
+<code>orphaned-names/&lt;namespace&gt;/</code> directory. Runtime and cleanup errors are returned
+to the console and recorded in orchestrator logs.</p>
+<hr/>
+<h2 id="ingressd-flag-reference">ingressd flag reference</h2>
+<p><code>ingressd</code> runs as the entrypoint of a container that also contains HAProxy. It watches <code>&lt;data-dir&gt;/ingress/config.json</code> and manages the HAProxy child process.</p>
+<table>
+<thead>
+<tr>
+<th>Flag</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--config</code></td>
+<td><em>(required)</em></td>
+<td>Path to <code>ingress/config.json</code> written by the orchestrator</td>
+</tr>
+<tr>
+<td><code>--haproxy-bin</code></td>
+<td><code>haproxy</code></td>
+<td>Path to the HAProxy binary</td>
+</tr>
+<tr>
+<td><code>--haproxy-cfg</code></td>
+<td><code>&lt;config-dir&gt;/haproxy.cfg</code></td>
+<td>Path where ingressd writes the generated HAProxy config</td>
+</tr>
+<tr>
+<td><code>--certs-dir</code></td>
+<td><code>&lt;config-dir&gt;/certs</code></td>
+<td>Directory for per-domain PEM files (cert + key concatenated)</td>
+</tr>
+<tr>
+<td><code>--http-addr</code></td>
+<td><code>:80</code></td>
+<td>HAProxy HTTP bind address inside the container</td>
+</tr>
+<tr>
+<td><code>--https-addr</code></td>
+<td><code>:443</code></td>
+<td>HAProxy HTTPS bind address inside the container (empty = disabled)</td>
+</tr>
+<tr>
+<td><code>--proxy-protocol</code></td>
+<td>false</td>
+<td>Accept PROXY protocol v1/v2 headers; use when the host HAProxy sends <code>send-proxy</code></td>
+</tr>
+</tbody>
+</table>
+<p>For the <code>ingressd</code> that the orchestrator manages, do not set these flags yourself. It is started with <code>--proxy-protocol</code> by default, so whatever connects to it must send a PROXY header (<code>send-proxy</code> in HAProxy); other requests are refused. If clients connect to it directly, or your proxy cannot send the header, run the orchestrator with <code>--ingressd-proxy-protocol=false</code> (or <code>install.sh --no-ingressd-proxy-protocol</code>) on that node. The container is replaced when the setting changes.</p>
+<h3 id="how-ingressd-manages-haproxy">How ingressd manages HAProxy</h3>
+<p>ingressd is the container entrypoint (PID 1). It starts HAProxy as a child process (no daemon mode). On config change:</p>
+<p>Each ingress rule can set a response timeout in seconds in the web console, or with <code>ctl ingress create --response-timeout SECONDS</code>. This controls HAProxy's <code>timeout server</code> for that rule: how long it waits without a response from the backend. Omit it to use the existing 30-second default. Values up to 86400 seconds are accepted; the 5-second backend connection timeout is unchanged. If a host HAProxy forwards public traffic to ingressd, set its client and server idle timeouts above the largest rule timeout; the <a href="deploy.html#configure-the-host-haproxy">deployment example</a> uses 86405 seconds.</p>
+<ol>
+<li>Cert files are written to <code>--certs-dir</code> (one <code>.pem</code> per domain: cert + key concatenated).</li>
+<li>A new <code>haproxy.cfg</code> is generated and written atomically.</li>
+<li>If the config is unchanged (SHA-256 match), the reload is skipped.</li>
+<li>Otherwise a new HAProxy process is started with <code>-sf &lt;old-pid&gt;</code> — HAProxy's graceful reload. The old process finishes draining active connections, then exits.</li>
+</ol>
+<p>SIGTERM/SIGINT forwarded to ingressd are passed to the HAProxy child so it drains cleanly before the container stops.</p>
+<h3 id="tls-https">TLS / HTTPS</h3>
+<p>Domains with TLS certs stored in cluster state (via <code>ctl domain</code>, the web console, or <a href="#lets-encrypt-acme-certificates">Let's Encrypt</a>) are written as <code>&lt;id&gt;.pem</code> files in <code>--certs-dir</code>. HAProxy loads all <code>.pem</code> files from the directory and performs SNI-based certificate selection automatically.
+An ingress rule created with <code>ctl ingress create --host</code> uses the certificate of an enabled domain with the same hostname.</p>
+<p>The generated HTTPS listener requires TLS 1.2 or newer, permits only ECDHE AEAD cipher suites for TLS 1.2, and rejects connections whose SNI does not match a loaded certificate. For hostnames with a certificate, the HTTP listener redirects requests to HTTPS with status 308. HTTPS responses include <code>Strict-Transport-Security: max-age=31536000</code>, and both listeners set <code>X-Forwarded-Proto</code> for the backend. Routes without a certificate remain available over HTTP. No HTTPS listener or redirect is generated when <code>--https-addr</code> is empty.</p>
+<p>In the admin console, open <strong>Networking → HTTPS policy</strong> to change the minimum TLS version, narrow or reorder the approved TLS 1.2 and 1.3 cipher suites, require matching SNI, control HTTP redirects, and set the HSTS max-age. The policy is stored in Raft and pushed to ingressd through its watched config file; saving it reloads HAProxy without rebuilding the image. Cipher inputs accept only the forward-secret AEAD suites in the default lists.</p>
+<p>The web console generates a self-signed domain certificate when none is supplied. Public sites need a certificate and complete chain from a CA trusted by their clients. Domain certificate imports must include the domain in the leaf certificate's Subject Alternative Name and use a currently valid certificate paired with the stored private key.</p>
+<pre><code class="language-bash"># Ingress with TLS — domain cert must exist in cluster state
+ctl domain create api.example.com --cert cert.pem --key key.pem
+ctl ingress create --host api.example.com --path / --fqdn api --port 80
+ctl domain list      # name, certificate source, expiry
+</code></pre>
+<p>To have a CA sign a request while the private key stays in the cluster:</p>
+<pre><code class="language-bash">ctl domain create api.example.com               # self-signed placeholder, plus a CSR
+ctl domain csr api.example.com --output api.csr # send this to your CA
+ctl domain import-cert api.example.com --cert signed-fullchain.pem
+</code></pre>
+<p><code>import-cert</code> refuses a certificate that does not match the stored key, does not cover the name, or is outside its validity period. Manual certificates are not renewed; repeat the steps before they expire. Both commands are refused for domains managed by ACME or OpenBao (turn that management off first).</p>
+<h3 id="lets-encrypt-acme-certificates">Let's Encrypt (ACME) certificates</h3>
+<p>The cluster can get and renew a domain's certificate itself, using the ACME HTTP-01 challenge (Let's Encrypt by default).</p>
+<pre><code class="language-bash"># Try it against Let's Encrypt staging first (untrusted certificates, generous limits)
+ctl domain create api.example.com --acme --email ops@example.com --accept-tos --staging
+ctl domain status api.example.com --wait      # exit 0 when issued, 7 if the attempt failed, 8 on timeout
+
+# Then switch the same domain to production
+ctl domain cert api.example.com --acme --email ops@example.com --accept-tos
+# Existing domains work too; the current certificate stays in place until the new one arrives
+ctl domain renew api.example.com               # issue now, ahead of schedule
+ctl domain cert api.example.com --off          # stop managing it; the certificate stays
+</code></pre>
+<p>The web console has the same options under Domains (create form) and on a domain's page (<strong>Let's Encrypt</strong>). <code>--json</code> is accepted everywhere. <code>--directory URL</code> selects another ACME CA.</p>
+<p><strong>What has to be true</strong></p>
+<ul>
+<li>The name is a public DNS name pointing at the cluster. Wildcards, IP addresses and single-label names are refused; wildcards need DNS-01, which is not built.</li>
+<li>Port 80 reaches <code>ingressd</code>. The CA fetches <code>http://&lt;name&gt;/.well-known/acme-challenge/&lt;token&gt;</code>, and the request can land on any node that the name resolves to.</li>
+<li>Behind the host HAProxy, the TCP-passthrough setup in <a href="deploy.html#configure-the-host-haproxy">deploy.md</a> already forwards port 80 to ingressd. If the host HAProxy terminates TLS instead, give port 80 a frontend that forwards at least <code>/.well-known/acme-challenge/</code> to <code>127.0.0.1:8080</code>, and let ingressd keep the certificate for the names it serves, or keep using <code>certbot</code> there.</li>
+<li>Every node runs this release or newer. ACME domains need cluster protocol 6; until all nodes report it, the request is refused (or, for an existing domain, the issue waits) rather than risk an older node dropping the ACME settings. Nodes whose <code>ingressd</code> is the embedded image pick up the new image on upgrade; an <code>ingressd</code> you run by hand must be rebuilt, or it will not answer challenges.</li>
+</ul>
+<p><strong>How it works</strong></p>
+<ol>
+<li>The leader checks every ACME domain every 15 seconds. A domain is due when it has no certificate, when an issue was requested, or when less than a third of the certificate's lifetime is left (30 days for Let's Encrypt's 90-day certificates).</li>
+<li>It opens an order and writes the challenge token and key authorization into the domain record in Raft. Every node writes it into <code>ingress/config.json</code>, and <code>ingressd</code> answers that path on its HTTP listener, ahead of the HTTPS redirect and any route. This works before the domain has a route or a certificate.</li>
+<li>The leader waits 10 seconds for the challenge to reach every ingressd, then asks the CA to validate. On success the certificate and a fresh key replace the old ones and the challenge is removed; HAProxy reloads gracefully.</li>
+<li>A failed attempt (unreachable port 80, wrong DNS, CA error) keeps the current certificate, records the reason (<code>ctl domain status</code>, shown on the domain's page) and retries after 5 minutes, doubling up to 6 hours. This keeps a misconfigured domain well below Let's Encrypt's limit on failed validations. <code>ctl domain renew</code> or saving the configuration again resets the backoff.</li>
+<li>A leader change mid-order simply starts a new order; the old challenge is cleared. The account key is created once per domain and reused for renewals.</li>
+</ol>
+<p><strong>Limits</strong></p>
+<ul>
+<li>HTTP-01 only. There is no wildcard support and no TLS-ALPN-01.</li>
+<li>The ACME account key is stored in the Raft log in plaintext, like domain private keys. Protect Raft snapshots and backups accordingly.</li>
+<li>Each ACME domain has its own account, so a cluster with many domains makes many registrations (Let's Encrypt allows 10 per 3 hours per IP).</li>
+<li>Export bundles carry the account email and CA but not the account key; an imported ACME domain registers a new account and is issued on the importing cluster.</li>
+<li>Changing a domain's name drops its certificate (it would not cover the new name) and requests a new one; the host is served over plain HTTP until it arrives.</li>
+</ul>
+<hr/>
+<h2 id="security">Security</h2>
+<h3 id="admin-token-controlservice-web-console">Admin token (ControlService + web console)</h3>
+<p>All <code>ctl</code> commands and web console API calls require a bearer token. On first bootstrap the token is auto-generated and saved to <code>&lt;data-dir&gt;/admin-token</code>. It is printed only if it cannot be saved.</p>
+<p><strong>Distribute the token to operators:</strong></p>
+<pre><code class="language-bash"># Save for ctl use (picked up automatically)
+mkdir -p ~/.config/orchestrator
+cat /var/lib/orchestrator/admin-token &gt; ~/.config/orchestrator/token
+chmod 600 ~/.config/orchestrator/token
+
+# Or set per-session
+export ORCHESTRATOR_TOKEN=$(cat /var/lib/orchestrator/admin-token)
+
+# Or pass explicitly
+ctl --token &lt;token&gt; ps
+</code></pre>
+<p><strong>Token rotation:</strong> replace <code>&lt;data-dir&gt;/admin-token</code> with a new random value and restart the orchestrator. All connected clients need to update their stored token. Currently a single token is supported — all operators share it.</p>
+<h3 id="signing-in-with-ctl-login-api-tokens-and-contexts">Signing in with <code>ctl login</code> (API tokens and contexts)</h3>
+<p>To get <code>ctl</code> on a machine that is not a node, see <a href="install.html#client-only">Client only</a>. Instead of sharing the admin token, each person or script can have its own <strong>revocable token</strong>. Signing in uses the same accounts as the web console (the bootstrap <code>admin</code> password, or an LDAP / Active Directory user with MFA) and saves a token for a named cluster, a <em>context</em>:</p>
+<pre><code class="language-bash"># First time: see the node's certificate pin, compare it with the node's startup log, then save it
+ctl --server 10.0.0.5:7946 login
+ctl --server 10.0.0.5:7946 login --pin sha256:…
+
+# Sign in and save the context (asks for the password, and the MFA code if the account has one)
+ctl --server 10.0.0.5:7946 login --context prod --user alice
+
+ctl ps                          # uses the current context (the first one you add)
+ctl --context staging ps        # or ORCHESTRATOR_CONTEXT=staging
+ctl context list                # * marks the current one
+ctl context use staging         # needs a terminal; scripts and agents pass --context instead
+ctl --context prod logout       # revokes the token on the cluster and deletes the local copy
+</code></pre>
+<ul>
+<li><strong>Where things go.</strong> <code>~/.config/orchestrator/ctl.json</code> holds each context's server, web address and the path of its token file, next to the certificate pins. The token itself is in <code>~/.config/orchestrator/tokens/&lt;context&gt;</code> (owner-only). Signing in again to the same name replaces the token and revokes the old one (<code>--keep-old</code> keeps it).</li>
+<li><strong>Precedence.</strong> <code>--server</code>, <code>--web</code> and <code>--token</code> come first, then <code>ORCHESTRATOR_TOKEN</code>, then the context, then the defaults. A context's token is never sent to a different <code>--server</code>, and a context with no token never falls back to the default token file.</li>
+<li><strong>The password.</strong> The web console address must be <code>https://</code> (or this machine); <code>ctl login</code> refuses to send a password over plain http to another host unless you pass <code>--insecure-http</code>. Over https, <code>ctl</code> accepts the certificate that matches the saved pin or one that verifies normally. For scripts, <code>--password-stdin</code> reads the password from stdin.</li>
+<li><strong>Tokens.</strong> Tokens expire after 90 days by default (<code>--expires-days</code>, 0 = never) and have a role: <code>admin</code>, or <code>readonly</code>, which can only use <code>ctl</code>'s read commands (not the web API, since some of its GET routes return private keys). <code>ctl token list</code>, <code>ctl token create --name ci --role readonly</code>, <code>ctl token revoke ID</code>, and the <strong>Tokens</strong> page in the console list and revoke them. A token stops working at once when it is revoked, expires, or its owner's account is disabled or deleted. Only a hash is stored, in the Raft log.</li>
+<li><strong>Upgrading.</strong> Tokens need cluster protocol 7: every node must be upgraded before the first token is created. The shared admin token keeps working beside them, as a break-glass credential; rotate it as below.</li>
+<li><strong>Not covered.</strong> Tokens are not scoped to part of a cluster, there is no per-token audit trail or last-used time, and <code>ctl mcp</code> uses whatever context was in effect when it started.</li>
+</ul>
+<h3 id="mtls-between-nodes">mTLS between nodes</h3>
+<p>Every node generates a self-signed ECDSA P-256 certificate on first start, stored in <code>&lt;data-dir&gt;/node.{crt,key}</code>; its pin (<code>sha256:</code> + the SHA-256 of the DER certificate) is logged at startup as <code>TLS identity ready … pin=</code>. All node-to-node traffic, gRPC and Raft alike, uses mutual TLS with cert pinning. Each node's certificate is stored in the Raft state when it joins, and later connections are verified against it. The certificates are self-signed and carry no hostname, so trust is by exact certificate, never by CA or name.</p>
+<p><strong>Raft</strong> runs over TLS 1.3 with a client certificate required in both directions. A peer is accepted only if its certificate is pinned in cluster state, or is in <code>&lt;data-dir&gt;/raft/trusted-peers.json</code>. That file holds every member certificate the node has seen, plus the leader certificate a joining node learned from its verified heartbeat. It exists so a restarted node, which has not replayed its log yet, still accepts members that joined after its last snapshot. Plain-TCP Raft is no longer supported (see Upgrading the binary).</p>
+<p><strong>Joining.</strong> A joining node verifies the node it contacts before sending the join token. It uses the pin from a <code>TOKEN@sha256:PIN</code> join string or, on later restarts, the pin it recorded for that address in <code>&lt;data-dir&gt;/known-seeds.json</code>, much like SSH's <code>known_hosts</code>. With a bare token and no recorded pin, the first contact is trust-on-first-use and the node logs a warning. When a follower redirects it to the leader, the response carries the leader's certificate from cluster state, so the leader is verified too.</p>
+<p>Every NodeService RPC (workload placement/removal, state reports, cron execution, HTTP/TCP forwarding, and any method added later) requires the caller's client certificate to be pinned in cluster state. The only exception is <code>Heartbeat</code>, the join path, which authenticates itself:</p>
+<ul>
+<li>the caller must present a client certificate, and the certificate it registers is the one presented on the connection (a <code>tls_cert</code> claim that differs is rejected);</li>
+<li>a heartbeat for an already-registered node ID must come from that node's pinned certificate;</li>
+<li>a new node is admitted only with the correct join token.</li>
+</ul>
+<p>Because a node's identity is its pinned certificate, deleting <code>&lt;data-dir&gt;/node.{crt,key}</code> locks that node out of the cluster; rejoin it under a new node ID. Certificate rotation is not supported yet.</p>
+<h3 id="verifying-the-server-from-ctl">Verifying the server from <code>ctl</code></h3>
+<p><code>ctl</code> verifies the server's certificate pin before it sends the admin token, using the first of:</p>
+<ol>
+<li><code>--server-pin sha256:...</code></li>
+<li>a pin saved for that <code>HOST:PORT</code> with <code>ctl login</code></li>
+<li>for an address of the machine ctl runs on (localhost or one of its interface IPs), the local node's certificate in <code>--data-dir</code> (default <code>~/.local/share/orchestrator</code>)</li>
+</ol>
+<p>Any other server is refused. To manage a remote node, read the pin from that node's startup log (or let <code>ctl login</code> show it, then compare it with the log), and save it:</p>
+<pre><code class="language-bash">ctl --server 192.168.1.11:7946 login                       # shows the pin the server presents
+ctl --server 192.168.1.11:7946 login --pin sha256:...      # verifies the server and saves the pin in ~/.config/orchestrator/ctl.json
+</code></pre>
+<p><code>--insecure-skip-verify</code> turns verification off and prints a warning. Use it only when you accept that the token goes to whoever answers.</p>
+<h3 id="join-token">Join token</h3>
+<p>The join token is a 128-bit random hex string generated on bootstrap and written to <code>&lt;data-dir&gt;/join-token</code>. Every incoming heartbeat from a new node is checked against this token. Nodes that present the wrong token are rejected with <code>Unauthenticated</code>.</p>
+<p>Any node can become leader, so every node needs the token: joining nodes persist the <code>--join-token</code> they were started with into their own <code>&lt;data-dir&gt;/join-token</code>. A leader with no join token configured refuses to admit new nodes (<code>PermissionDenied</code>); already-registered nodes keep working. Nodes joined before the token was persisted on joining nodes should be given <code>--join-token</code> (or the file) once, so a later leadership change does not block new joins.</p>
+<p>If the token file is lost: stop all nodes, delete all <code>&lt;data-dir&gt;/join-token</code> files, restart the bootstrap node (it generates a new token file), then rejoin all other nodes with the new token. The Raft log and workload state are preserved.</p>
+<h3 id="firewall-rules">Firewall rules</h3>
+<p>Only the following ports need to be reachable between cluster nodes:
+- <code>7946/tcp</code> — gRPC (mTLS-protected)
+- <code>7947/tcp</code> — Raft (mTLS-protected)</p>
+<p>The ingress proxy (<code>8080</code>) and web console (<code>7948</code>) should be behind a load balancer or firewall that restricts access as appropriate for your environment. The DNS port (<code>5353</code>) only needs to be reachable from containers on the same host.</p>
+<hr/>
+<h2 id="cli-reference">CLI reference</h2>
+<p>All commands default to <code>localhost:7946</code>. Use <code>--server HOST:PORT</code> to point at a remote node.</p>
+<pre><code class="language-bash">ctl [--server HOST:PORT] COMMAND [flags]
+</code></pre>
+<h3 id="workloads">Workloads</h3>
+<pre><code class="language-bash"># Run a container (host port is auto-assigned from 30000–32767)
+ctl run --name nginx nginx:alpine -p 80
+
+# Run with environment variables and a volume
+ctl run --name api myimage:latest \
+  -p 3000 \
+  -e DATABASE_URL=postgres://db:5432/app \
+  -v /data/uploads:/app/uploads
+
+# Deploy a Compose stack
+ctl stack --name myapp -f docker-compose.yml
+
+# List all workloads
+ctl ps
+
+# Filter by phase
+ctl ps --phase running
+
+# Show full cluster state
+ctl status
+
+# Remove a workload (add --keep-volumes to keep its anonymous volumes)
+ctl rm [--keep-volumes] WORKLOAD_ID [WORKLOAD_ID...]
+
+# Choose what happens when the container exits (default: always)
+ctl run --name job --restart on-failure alpine sh -c 'do-work'
+
+# Change a running stack's compose file in place (same ID, node, secrets, volumes)
+ctl stack --update --name shop -f docker-compose.yml --wait
+
+# Why is it not running? Placement error, per-service state and exit codes, app health
+ctl inspect WORKLOAD            # an ID or a name; --json for scripts
+
+# Recent container output, read from the node that runs it (admin token)
+ctl logs WORKLOAD [--service NAME] [--tail N]
+</code></pre>
+<p><strong>Updating a stack in place.</strong> <code>ctl stack</code> refuses a name that exists. <code>ctl stack --update --name NAME -f FILE</code> replaces the definition of that stack instead of removing and recreating it, so you do not have to <code>ctl rm</code>, restore from Deleted items and resubmit:</p>
+<ul>
+<li><strong>Checked first.</strong> The new file is parsed (it must declare services), and its <code>ports:</code>, secret declarations and OpenBao readiness are checked as for a new submission, before anything is stopped. A refusal changes nothing.</li>
+<li><strong>Same workload.</strong> The stack keeps its ID, so its name, its per-service OpenBao identities (<code>NAME.SERVICE</code>), <code>ctl service</code> endpoints, ingress rules and mesh names carry on; nothing is deleted from OpenBao or moved to Deleted items. Secret and config flags you leave out (<code>--workload-secret</code>, <code>--global-secret</code>, <code>--secret</code>, <code>--secret-mount</code>, <code>--config</code>, <code>--secret-owner</code>) keep the values the stack was created with. Naming any flag of a kind replaces all of that kind.</li>
+<li><strong>Same node, same volumes.</strong> It is stopped and started on the node it runs on, never moved, so its volumes are still there. Named volumes, including those declared in the compose file, are never deleted. Anonymous volumes (a <code>VOLUME</code> in an image, <code>-v /path</code>) are also kept, but the new containers do not reuse them, so they are left behind for <code>nerdctl volume ls</code>: put data you need in a named volume. A node that is not available refuses the update; bring it back first. Volumes cannot follow a stack to another node, which is why an update never moves it.</li>
+<li><strong>Failure and rollback.</strong> If the old containers cannot be stopped, the old definition stays and the error says <code>unchanged</code>. If the new definition fails to start (an image that cannot be pulled, a port that is taken), the previous definition is started again and the command exits 7 with <code>update of workload ID failed: &lt;reason&gt;; rolled back to the previous definition, which is running again</code> (<code>"rolled_back": true</code> with <code>--json</code>). If that start fails too, the message says so and the cluster keeps retrying the previous definition; see <code>ctl inspect</code>. A stack with <code>--replicas</code> above 1 is rolled one replica per reconcile cycle instead and has no immediate rollback; changing between one instance and several is refused.</li>
+<li><strong>Other limits.</strong> The containers are recreated even when the file is unchanged, so expect a short outage. The leader must run a version that knows <code>--update</code> (an older one rejects the name as already used). The MCP tool is <code>update_stack</code>.</li>
+</ul>
+<p><strong>Checking a deployment before and after.</strong> <code>ctl doctor</code> is read-only and runs from the node you are connected to (<code>--server</code>), making no change anywhere. It prints PASS, FAIL, WARN or SKIP per check, the commands that fix a failure, and whether the fault is in the cluster or <strong>outside</strong> it (public DNS, a provider firewall, the host HAProxy), and exits 7 if any check failed. <code>--json</code> gives the same as data, and the MCP tool is <code>run_doctor</code>. It needs the admin token because it opens connections.</p>
+<pre><code class="language-bash">ctl doctor --image ghcr.io/acme/api:v1 --domain app.example.com --secrets
+ctl doctor -f docker-compose.yml      # tests every image the file names
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Check</th>
+<th>What it does</th>
+<th>Scope of a failure</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>registry</code></td>
+<td>For each <code>--image</code> (and each <code>image:</code> in <code>-f FILE</code>): asks the registry whether the manifest can be read with the login the cluster would send, following the registry's own token service. It reports no login, a refused login, a missing tag and an unreachable registry separately. Passwords are never printed.</td>
+<td>cluster (login) or outside (network)</td>
+</tr>
+<tr>
+<td><code>openbao</code></td>
+<td>With <code>--secrets</code>: OpenBao must be configured, reachable, unsealed and able to deliver workload secrets. Without it a missing OpenBao is only skipped.</td>
+<td>cluster</td>
+</tr>
+<tr>
+<td><code>dns</code></td>
+<td>Whether the managed containers on this node resolve <code>svc.local</code> first (see Resolver order).</td>
+<td>cluster</td>
+</tr>
+<tr>
+<td><code>listeners</code></td>
+<td>Whether proxyd has bound every service port on this node.</td>
+<td>cluster</td>
+</tr>
+<tr>
+<td><code>service</code></td>
+<td>Each <code>ctl service</code>: its target workload exists, runs, is healthy and publishes the port; otherwise the same explanation as <code>ctl inspect</code>.</td>
+<td>cluster</td>
+</tr>
+<tr>
+<td><code>proxy-protocol</code></td>
+<td>Sends one request to this node's ingressd HTTP bind plainly and behind a PROXY v1 header to learn which it accepts, and reads the host HAProxy configuration (<code>--haproxy-config</code>, default <code>/etc/haproxy/haproxy.cfg</code>) for <code>send-proxy</code> on the server lines for that bind. A mismatch, which makes every request through the host proxy fail with HTTP 400, is a failure with the line to change. If the file cannot be read it says what to verify instead. A managed ingressd requires it unless the orchestrator runs with <code>--ingressd-proxy-protocol=false</code>.</td>
+<td>outside (host config)</td>
+</tr>
+<tr>
+<td><code>acme</code></td>
+<td>For <code>--domain</code> (default: every Let's Encrypt domain): the public DNS record, a request to <code>http://DOMAIN/.well-known/acme-challenge/...</code> on port 80, and a reading of the last Let's Encrypt error (timeout, refused, DNS, rate limit, wrong answer).</td>
+<td>outside, unless port 80 answers HTTP 400</td>
+</tr>
+</tbody>
+</table>
+<p>What <code>ctl doctor</code> cannot know: the port 80 probe comes from the node itself, so a provider firewall that blocks only the internet is invisible to it. A timeout is reported as "probably blocked outside the cluster", with the ports to open, but the tool never claims to manage or have inspected a provider's firewall. Registry access is tested from this node; another node may have a different network. Each check runs on one node, so run <code>ctl --server NODE doctor</code> on the node that serves ingress or runs the workload to test that node.</p>
+<p><strong>Diagnosing a workload without SSH.</strong> <code>ctl inspect</code> asks the leader and prints one problem line followed by the evidence: the last placement error and how many consecutive attempts failed, the services of a stack with their state, exit code and health, the reason the reconciler last re-placed it and how many times, whether the node is still reporting, and, for an app, the release it belongs to with that release's status and error. A replicated workload shows its parent and then each replica. <code>ctl run --wait</code>, <code>ctl stack --wait</code> and <code>ctl wait</code> include the same problem line when a workload fails. <code>ctl logs</code> returns the newest <code>--tail</code> lines (default 100, at most 5000) of each container, from the node that runs them, so it works from any machine that can reach the leader. A container that cannot be read, a workload not yet on a node, an unreachable node, and a node too old to have this feature are each reported on their own entry rather than failing the rest. Total output is capped at about 3 MiB; older lines are dropped first and the entry is marked truncated.</p>
+<p>What they never show: environment values, mounted secret files, config values or the compose file. A placement error that quotes a resolved secret or config value has that value replaced with <code>***</code> before it is stored. The leader keeps errors and retry reasons in memory only, so after a leader change <code>ctl inspect</code> still shows the live service state but the previous leader's error history is gone until the next attempt. A read-only token may use <code>ctl inspect</code>; <code>ctl logs</code> needs the admin token, because container output is whatever the application chose to print. The MCP tools are <code>inspect_workload</code> and <code>workload_logs</code>. Upgrade every node before relying on <code>ctl logs</code>: older nodes answer that they cannot return logs.</p>
+<p><strong>What removing a workload deletes.</strong> <code>ctl rm</code> removes the container (or the whole stack) and the things made only for it: a stack's networks (waited for, up to 30 s), the staged secret files, and the <strong>anonymous volumes</strong> of its containers. Anonymous volumes are the ones nerdctl creates for <code>-v /path</code> with no source, and for a <code>VOLUME</code> an image declares (the <code>postgres</code> and <code>redis</code> images do). Data in them is deleted with the workload, so keep data in a <strong>named volume</strong> (<code>-v data:/var/lib/postgresql/data</code>), or remove with <code>ctl rm --keep-volumes</code> to leave the anonymous volumes in place (they are then yours to find with <code>nerdctl volume ls</code> and delete). The same choice is <code>keep_volumes: true</code> on the MCP <code>remove_workload</code> tool and <code>?keep_volumes=true</code> on <code>POST /api/workloads/{id}/remove</code>; the web console has no button for it yet. The choice is stored with the workload, so a teardown that fails and is retried later still keeps them. Upgrade every node before relying on it: an older leader ignores the option and an older node never deletes volumes. Named volumes, and a stack's volumes declared in its compose file, are never removed. Removal waits until nerdctl no longer lists the anonymous volumes. If one will not go (it is still in use), the removal still succeeds and the node's log names the volume (<code>nerdctl volume rm</code>), because the volume cannot be found again once its container is gone. Volumes left by workloads removed before this behaviour are not cleaned up. Replacing a container of the same name when a workload is placed again does not delete its volumes either.</p>
+<p><strong>Restart policy.</strong> A container's <code>--restart</code> policy (<code>restart_policy</code> in the API and in templates) is enforced by the reconciler, not by nerdctl, so it behaves the same on every node. The reconciler checks every 30 s, which also spaces out restarts of a container that keeps crashing.</p>
+<table>
+<thead>
+<tr>
+<th>Policy</th>
+<th>Container exits with 0</th>
+<th>Container exits non-zero</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>always</code> (default)</td>
+<td>restarted in place</td>
+<td>restarted in place</td>
+</tr>
+<tr>
+<td><code>on-failure</code></td>
+<td>workload <code>stopped</code></td>
+<td>restarted in place</td>
+</tr>
+<tr>
+<td><code>never</code></td>
+<td>workload <code>stopped</code></td>
+<td>workload <code>stopped</code></td>
+</tr>
+</tbody>
+</table>
+<p>A container with a health check (an app with <code>health</code>, or one labelled <code>orchestrator.health=/path</code>) is also restarted, with <code>nerdctl restart</code>, when it fails the check three times in a row: not under <code>never</code>, not in the first two minutes after a start, further apart each time (up to 30 minutes), and not while its app has a release in progress. Stacks have no health checks here.</p>
+<p>"In place" means the same container on the same node is started again, so its writable layer survives. A <code>stopped</code> workload is left alone until it is removed. If its container is started again (for example from the console), it goes back to <code>running</code>. Stacks do not use this setting: a service that is missing or exited non-zero is always restarted, and a service that exited 0 counts as finished (see Stack self-heal).</p>
+<p><strong>CPU and memory limits.</strong> <code>ctl run --cpus 0.5 --memory 256m</code> limits each instance and reserves the same amount on its node. CPUs are a decimal number (0.01 or more); memory takes <code>k</code>, <code>m</code>, <code>g</code> (binary) or bytes, at least <code>6m</code>. The web console's Submit Container form and definitions API (<code>cpus</code>, <code>memory</code>), the MCP <code>run_container</code> tool and app files accept the same values. A stack uses the Compose keys its services already have: <code>deploy.resources.limits</code> (or <code>cpus</code> and <code>mem_limit</code>), which nerdctl enforces; <code>deploy.resources.reservations</code>, when present, is what gets reserved instead. A stack reserves the sum over its services (times <code>deploy.replicas</code> or <code>scale</code>), leaving out services behind <code>profiles</code>; a value containing <code>$</code> is filled in on the node and is not counted. Limits need the <code>cpu</code> and <code>memory</code> cgroup controllers delegated to the user, which <code>install.sh</code> checks.</p>
+<p><strong>Placement.</strong> A node's capacity is its CPU count and total memory (<code>ctl nodes</code> shows both, and how much is reserved). A workload with limits goes only to a node with that much unreserved, choosing the one that ends up least full; if none has room, <code>ctl run</code> and <code>ctl stack</code> are refused with what each node has free, and a replica, app release or failed workload waits, with the reason in <code>ctl inspect</code>. Nothing is overcommitted. A workload without limits reserves nothing and goes to the healthy node with the fewest assigned workloads (ties broken by node ID). Only workload limits are counted: not the memory the OS, the orchestrator, its system containers or cron jobs use, so leave headroom. An update that asks for more than its node has left is refused before anything is stopped; an app without volumes is restarted on another node with room instead. A failed workload is retried on its assigned node while that node is healthy, and moves only when it is not.</p>
+<p><strong>Stack self-heal.</strong> Agents report each Compose service's state (<code>running</code>, <code>exited</code> plus its exit code, …), exited services included. Every 30 s the reconciler checks each running stack against the services its compose file declares. If any service is missing or has exited with a non-zero code, the stack is marked failed and re-placed on the same node, where <code>compose up -d</code> recreates missing services and restarts exited ones in place. A service that exited 0 counts as a finished one-shot job. Services behind <code>profiles</code> are ignored. Reports taken before the last placement are ignored, and so are reports from nodes too old to send service state.</p>
+<p><strong>Agent restarts.</strong> An agent works out which stacks it owns from three sources: the workloads assigned to it in its local Raft state, the <code>orchestrator.workload-id</code> label on its compose containers, and its in-memory placement cache. A restarted agent therefore keeps reporting a surviving stack straight away, and the stack is not marked failed and moved to another node.</p>
+<p><strong>Idempotent placement.</strong> The leader sends a hash of the workload with each placement, computed from its stored spec, host ports and secret/config reference names, never their resolved values. The container is labelled <code>orchestrator.spec-hash</code> with it. Placing the same workload again leaves a running container alone and starts a stopped one in place, re-staging its secret files first. A different hash, a different workload's container under the same name, or a container from an older version without the label is replaced, as before. Stacks rely on <code>compose up -d</code>, which recreates only the services whose own config changed. A rotated secret does not change the hash, so placement does not recreate anything for it.</p>
+<p><strong>Stranded placements.</strong> If a leader dies after assigning a workload but before placing it, the workload is left <code>scheduled</code>. The next leader waits one reconcile interval, and skips any placement it still has in flight itself. Then, if a fresh report shows the workload running on its node, it is marked <code>running</code>; otherwise it is placed again on the same node, which is idempotent. While that node is not healthy, the workload stays assigned to it. Each agent runs placements and removals for a given workload one at a time, so a late RPC from a deposed leader and the new leader's retry cannot interleave.</p>
+<p><strong>Stack ports.</strong> Rootless nodes cannot pick host ports, so the cluster assigns each <code>ports:</code> entry of a stack a loopback binding (<code>127.0.0.1:&lt;allocated&gt;:&lt;container port&gt;</code>) and rewrites the compose file at placement. The host side you write is ignored. Short form (<code>"5432"</code>, <code>"8080:80/udp"</code>, <code>"127.0.0.1:8080:80"</code>), long form (<code>target:</code> with optional <code>protocol:</code>), and inline (<code>ports: ["5432"]</code>) or block lists all work. <code>ctl stack</code> refuses a file with a container-side port range (<code>"8000-8010"</code>), a variable (<code>"${PORT}:80"</code>), a protocol other than tcp/udp/sctp, or a <code>ports:</code> alias, and names the service and entry. Point <code>ctl service create --fqdn service.stack --port &lt;container port&gt;</code> at the container port.</p>
+<p><strong>Replicas.</strong> <code>ctl run --replicas N</code> and <code>ctl stack --replicas N</code> store a parent workload that never runs itself; the reconciler keeps N children (<code>&lt;id&gt;-r0</code> … <code>&lt;id&gt;-rN-1</code>) on healthy nodes, each with its own host ports. They are spread out first: a node gets a second one only when no node with room has fewer. Replicas that would collide never share a node, so need one each: those with volumes, and stacks with <code>container_name</code> or <code>network_mode: host</code>. <code>proxyd</code> shares a node's traffic between its local replicas (upgrade <code>proxyd</code> too: an older one sends it all to the first). Every 30 s it re-creates missing children (so nodes added later are used without resubmitting), re-places failed ones without doubling up on a node, and removes children beyond N. The parent shows <code>running</code> only when all N children are running, and <code>pending</code> otherwise — for example while no node has room, or there are fewer nodes than replicas that cannot share. Removing the parent removes every child.</p>
+<p><strong>Rolling redeploy.</strong> A saved template with more than one replica can be redeployed without deleting its parent workload. The reconciler removes and replaces one outdated child per cycle, waiting for a fresh node report that every remaining child is running before continuing. The parent stays <code>pending</code> while children differ from its new spec. A failed or unhealthy replacement pauses the rollout for retry. Single-instance redeploys and changes from multiple replicas to one still remove the old workload before creating the new one; these can interrupt service. There is no readiness probe beyond the node's running/stack-service status report.</p>
+<p><strong>Removal.</strong> <code>ctl rm</code> first marks the workload (and, for a replica parent, every child) <code>removing</code>, then tears it down on its node. Its record is dropped only after the teardown succeeds. If the teardown fails, <code>ctl rm</code> reports the nerdctl error and the reconciler retries the teardown every 30 s until it succeeds. A <code>removing</code> workload is never re-placed and cannot return to another phase. A replica parent is dropped only after all of its children are gone. For a stack, teardown waits up to 30 s after <code>compose down</code> for project-owned networks to disappear; external networks are unaffected. The compose file, <code>.env</code> and staged secret files remain until that wait succeeds, so a retry can finish cleanup. A workload whose node has left the cluster is dropped without a teardown.</p>
+<h3 id="nodes">Nodes</h3>
+<pre><code class="language-bash"># List nodes
+ctl nodes
+
+# Move a node's workloads elsewhere and place nothing new on it
+ctl drain --wait NODE_ID
+
+# Let it take workloads again (moved ones stay where they are)
+ctl undrain NODE_ID
+</code></pre>
+<h3 id="ingress-http-routing">Ingress (HTTP routing)</h3>
+<p>The ingress proxy matches requests by <code>Host</code> header and URL path prefix, longest-prefix-wins.</p>
+<p><code>--fqdn</code> names the target container: a single container's workload name, or <code>service.workload</code> for one service of a Compose stack.</p>
+<pre><code class="language-bash"># Route all traffic to a workload
+ctl ingress create --fqdn WORKLOAD --port 80
+
+# Route by host
+ctl ingress create --fqdn WORKLOAD --port 3000 --host api.example.com
+
+# Route by path prefix
+ctl ingress create --fqdn WORKLOAD --port 8080 --path /app
+
+# List rules
+ctl ingress list
+
+# Delete a rule
+ctl ingress delete RULE_ID
+</code></pre>
+<p>After creating an ingress rule, send traffic to any node's ingress address (e.g. <code>http://192.168.1.10:8080</code>). The proxy will route to the correct container even if it is running on a different node — cross-node requests tunnel through mTLS gRPC automatically.</p>
+<h3 id="service-discovery-tcp-dns">Service discovery (TCP + DNS)</h3>
+<p>Services provide stable named endpoints for TCP traffic (databases, caches, internal APIs). The system auto-assigns a port in the 40000–42767 range.</p>
+<p><code>--fqdn</code> takes the same form as for ingress rules: <code>workload</code>, or <code>service.workload</code> for a stack service.</p>
+<pre><code class="language-bash"># Expose a workload's port as a named service
+ctl service create --name db --fqdn WORKLOAD --port 5432
+# → created service abc123ef (system port 40000)
+
+# List services
+ctl service list
+
+# Delete a service
+ctl service delete SERVICE_ID
+</code></pre>
+<p>From inside any container (glibc-based), the service is reachable by name:</p>
+<pre><code class="language-bash"># DNS resolves api.svc.local to the node's data IP
+psql -h db.svc.local -p 40000 mydb
+
+# Or query the SRV record to discover the port dynamically
+dig _db._tcp.svc.local SRV
+</code></pre>
+<p>For musl/Alpine containers where <code>options port:N</code> is not supported, connect directly using the node's data IP and the system port shown in <code>ctl service list</code>.</p>
+<hr/>
+<h3 id="scheduled-jobs-cron">Scheduled jobs (cron)</h3>
+<pre><code class="language-bash"># Run an image on a 5-field cron schedule, on whichever healthy node has the fewest workloads
+ctl cron create --name nightly-backup --schedule "0 3 * * *" --timeout 10m \
+  -e TARGET=s3://bucket alpine:latest sh -c 'backup.sh'
+
+ctl cron list
+ctl cron status JOB_ID         # recent firings: status, exit code, duration, output tail
+ctl cron run-now JOB_ID
+ctl cron pause|resume JOB_ID
+ctl cron delete JOB_ID
+</code></pre>
+<p>How it behaves today:</p>
+<ul>
+<li>The leader evaluates schedules every 5 s. Each firing is claimed through Raft before it runs, and the FSM rejects a second live claim for the same job and scheduled time, so two leaders cannot both start the same firing. A job with a firing still claimed or running is skipped (no overlap).</li>
+<li>A newly elected leader schedules forward from the moment it took over; missed schedules are not replayed.</li>
+<li>The job runs as <code>nerdctl run --rm</code> on the chosen node. Output is collected as a bounded 4 KiB tail of combined stdout/stderr. On timeout the job's container is removed and the firing is marked failed.</li>
+<li>Exit code 0 is <code>succeeded</code>; a nonzero exit, a timeout or a rejected start is <code>failed</code> and is never retried. If the outcome cannot be known (see below), the firing is <code>lost</code> under <code>--delivery at-least-once</code> (default), which retries it up to 3 attempts in total, and <code>failed</code> under <code>--delivery at-most-once</code>, which never retries.</li>
+<li>The last 50 finished firings per job are kept. A finished firing's status is final: a late result cannot overwrite it.</li>
+</ul>
+<p><strong>Execution journal and leader changes.</strong> The node runs each firing in its agent, bound to the job's timeout rather than to the leader's RPC, so a leader dying mid-run does not kill the job. Before the container starts, the agent writes <code>&lt;data-dir&gt;/cron/&lt;firing-id&gt;.json</code>, and it rewrites that file with the result when the run ends. A firing ID the node already knows is never started twice: a repeated request attaches to the run in progress or returns the stored result. Entries are deleted once the cluster has recorded the result, or after 7 days.</p>
+<p>Every leader, a new one included, checks each claimed or running firing that it is not executing itself against its node's journal every 5 s:</p>
+<table>
+<thead>
+<tr>
+<th>Node reports</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>finished</td>
+<td>the stored result is committed; the job is not rerun</td>
+</tr>
+<tr>
+<td>still running</td>
+<td>the leader attaches and waits for the result</td>
+</tr>
+<tr>
+<td>never started (and the claim is over 30 s old)</td>
+<td>at-least-once: <code>lost</code>, so a new attempt runs; at-most-once: <code>failed</code> ("not started")</td>
+</tr>
+<tr>
+<td>started, but its agent restarted before the run ended</td>
+<td>outcome unknown: at-least-once <code>lost</code>, at-most-once <code>failed</code></td>
+</tr>
+<tr>
+<td>node unreachable past the job timeout + 40 s</td>
+<td>outcome unknown: at-least-once <code>lost</code>, at-most-once <code>failed</code></td>
+</tr>
+</tbody>
+</table>
+<p>A node also refuses to start a firing that its copy of the cluster state already shows as resolved, which covers a late dispatch from a deposed leader.</p>
+<p><strong>Guarantees.</strong> The orchestrator starts each attempt of a firing at most once. External effects happen exactly once only for at-most-once jobs whose result was recovered. An at-least-once job's effects can happen up to 3 times, once per attempt, so make such jobs idempotent. Losing a node's data directory loses its journal; the leader then cannot tell "never started" from "ran", so treat that as at-least-once.</p>
+<h2 id="private-registries">Private registries</h2>
+<p>Add a registry's login once and nodes use it to pull images, so nobody runs <code>nerdctl login</code> on each node:</p>
+<pre><code class="language-bash">echo "$GHCR_TOKEN" | ctl registry add ghcr --url https://ghcr.io --username me --password-stdin
+ctl registry list [--json]
+echo "$NEW_TOKEN" | ctl registry update ghcr --password-stdin
+ctl registry rm ghcr
+</code></pre>
+<p>There is deliberately no <code>--password</code> flag: an argument shows in the process list and the shell history. The same records are managed on the web console's Registries page.</p>
+<ul>
+<li><strong>Which login a workload gets.</strong> The leader matches each image to a registry by its host (<code>ghcr.io/me/app</code> to the registry whose URL is <code>https://ghcr.io</code>; an image with no host is Docker Hub, also matched by <code>docker.io</code>, <code>index.docker.io</code> and <code>registry-1.docker.io</code>). A workload gets only the logins its own images need, so an image from a registry you have not added is pulled without one.</li>
+<li><strong>What a node receives.</strong> The leader sends the login with the placement, to the node that is placing the workload and no other. The node writes it to a private docker config file (mode 0600 in a mode 0700 directory) for one pull and deletes it afterwards. It is not kept in memory with the workload, not stored in the cluster state, and never on a command line or in a log. A docker client sends a login only to its own registry host. This covers containers, compose stacks, cron jobs and the secret-fetcher pull.</li>
+<li><strong>Where the password is kept.</strong> In OpenBao when it is configured, at <code>orchestrator/registry/&lt;id&gt;</code>, with only the path in the cluster state. Without OpenBao it is kept in the cluster state, readable by every node, and <code>ctl registry add</code> says so. A registry added before OpenBao was configured stays that way until you run <code>ctl registry update NAME --password-stdin</code>, which moves it. If OpenBao is configured but unreachable, adding or updating a password fails rather than quietly storing it somewhere weaker.</li>
+<li><strong>When OpenBao is sealed.</strong> Placements still go ahead, without the login. A private image then fails with the registry's own message, unless the node has a login of its own. Images already on a node are unaffected.</li>
+<li><strong>Logins made by hand.</strong> A <code>nerdctl login</code> on a node keeps working for any registry the cluster has no login for. For a registry it does have, the cluster's login wins.</li>
+<li><strong>Use a read-only token.</strong> For GitHub, a token with only <code>read:packages</code>.</li>
+<li><strong>Export.</strong> <code>ctl export</code> leaves out a password kept in OpenBao; add it again with <code>ctl registry update</code> after an import.</li>
+<li><strong>Upgrades.</strong> Upgrade every node. A node that has not been upgraded ignores the login and needs its own <code>nerdctl login</code>.</li>
+<li><strong>Agents.</strong> <code>list_registries</code>, <code>add_registry</code>, <code>update_registry</code> and <code>remove_registry</code> are MCP tools (see <a href="agents.html">agents.md</a>); passwords come from a file, never an argument.</li>
+<li><strong>Not covered yet.</strong> The build node pushing to a private registry.</li>
+</ul>
+<h2 id="workload-secrets">Workload secrets</h2>
+<p>Each service gets its own OpenBao identity and reads its secrets from <code>/run/secrets</code>. Usage is in <a href="templates-secrets-config.html">templates-secrets-config.md</a>, the OpenBao setup in <a href="openbao-setup.html">openbao-setup.md</a>, and the design and its limits in <a href="workload-secrets-design.html">workload-secrets-design.md</a>. Upgrade every node before using them: the leader will not place such a workload on an older agent.</p>
+<pre><code class="language-bash">ctl secret set|unset --workload NAME [--service SERVICE] --name SECRET
+ctl deleted list|restore|delete
+</code></pre>
+<h2 id="web-console">Web console</h2>
+<p>The web console listens on <code>127.0.0.1:7948</code>. Reach it through an SSH tunnel
+(<code>ssh -L 7948:127.0.0.1:7948 user@&lt;node&gt;</code>), or start the node with
+<code>--web-addr 0.0.0.0:7948 --web-tls</code>. Up to v0.1.12 it listened on all interfaces by
+default: a node started without <code>--web-addr</code> is now reachable only locally.</p>
+<p>It provides:
+- Cluster overview (leader, node count, workload phases)
+- Workload list with port allocation details
+- Node list with resource info
+- Ingress rule management (create, delete)
+- Service management (create, delete)</p>
+<p>The console reads state from the local node; it shows the same view as <code>ctl status</code>.</p>
+<hr/>
+<h2 id="operations-playbook">Operations playbook</h2>
+<h3 id="adding-a-node-mid-cluster">Adding a node mid-cluster</h3>
+<p>Start the new node with <code>--join</code> pointing at any existing node (not just the leader — any node will report the current leader address back). No intervention needed on existing nodes.</p>
+<h3 id="removing-a-node">Removing a node</h3>
+<ol>
+<li>Move its workloads off: <code>ctl drain --wait NODE_ID</code>. It names any that stay and why. Workloads that declare volumes stay unless they were submitted with <code>--relocatable</code>; <code>ctl rm</code> and resubmit those yourself once their data is safe.</li>
+<li>Stop the orchestrator process on the node.</li>
+<li>The node will eventually appear as <code>unreachable</code> in <code>ctl nodes</code></li>
+</ol>
+<p><strong>What drain moves.</strong> While a drained node is reporting, the leader moves its workloads one at a time: it stops the old containers, keeping their anonymous volumes, and starts the workload on another node. So a single instance has a short outage, and a replicated one moves one replica at a time while the others serve. A workload stays where it is, still running and looked after, when it declares volumes and is not <code>--relocatable</code>, when no other node has room for it (a replica that cannot share a node also needs one without a sibling), or when its other replicas are not all running; <code>ctl inspect</code> shows which. A relocatable workload starts with empty volumes on its new node; the data stays on the old one. System containers such as ingressd are not moved. <code>ctl drain --wait</code> exits 8 if something has not moved by <code>--timeout</code>.</p>
+<h3 id="node-failure-and-fencing">Node failure and fencing</h3>
+<p>A workload on a node that has stopped answering is ambiguous: the node may be partitioned rather than dead, and the workload may still be running there. Moving it could leave two copies running, or two writers on the same data. So by default the leader never moves a workload off its node on its own. A workload moves only when:</p>
+<ul>
+<li>its node was drained (<code>ctl drain</code>). Workloads are moved while the node reports (see Removing a node), and those still there once it has been silent for two minutes move then.</li>
+<li><code>--node-dead-after</code> is set and the node has sent no state report for that long. A newly elected leader first waits that long itself, because it starts with no reports.</li>
+<li>it is a replica without volumes. Losing one replica is what replicas are for, so a failed replica is re-placed on another node.</li>
+</ul>
+<p>Even when one of those conditions holds, a workload that declares volumes (container <code>-v</code> volumes other than secret/config files, or any compose volume) moves only if it was submitted with <code>--relocatable</code> (<code>relocatable: true</code> in the API, templates and exports). Otherwise the reconciler logs why it is leaving the workload where it is. Until then a failed workload is retried on its own node. This includes replicas, and redeploying a workload with volumes (from a definition, or by import with overwrite) updates it on the node it is on. A change that would leave the data behind is refused until you remove the workload: between one instance and several, between a container and a stack, or while its node is unavailable. A drained node that still reports restarts such a workload itself, relocatable or not.</p>
+<h3 id="restarting-a-node">Restarting a node</h3>
+<p>Just restart the binary with the same flags (no <code>--bootstrap</code>). The node replays its Raft log, reconnects to the cluster, and resumes participating within a few seconds. Containers that were running before the restart are not affected (they continue running under <code>nerdctl</code>/<code>containerd</code>).</p>
+<h3 id="upgrading-the-binary">Upgrading the binary</h3>
+<p>Rolling upgrade is safe between versions that share a Raft transport:
+1. Rebuild the binary
+2. On each non-leader node: stop orchestrator, replace binary, restart
+3. On the leader: stop orchestrator (triggers leader election), replace binary, restart
+4. Verify with <code>ctl status</code></p>
+<p><strong>Upgrading to Raft over mTLS needs a full-cluster restart.</strong> A plain-TCP Raft node and a TLS one cannot talk to each other, so a rolling upgrade would split the cluster. Stop the orchestrator on every node, replace the binary everywhere, then start every node again. The Raft data and the pinned certificates are kept, so the only cost is one restart's worth of downtime. After the upgrade:</p>
+<ul>
+<li><code>ctl</code> against anything other than the local node needs a saved pin (<code>ctl login</code>).</li>
+<li>New nodes should join with the join string from <code>&lt;data-dir&gt;/join-string</code> on any existing node.</li>
+</ul>
+<p>The Raft log and BoltDB store are forward-compatible as long as the command types and state schema have not changed.</p>
+<p><strong>Protocol versions.</strong> Each node reports a protocol version, shown by <code>ctl nodes</code> (<code>—</code> means an older build, or one that has not reported yet). A node that meets a Raft command it does not know now stops with <code>unknown command type</code> instead of skipping it; upgrade that node and start it again. Builds from before this change still skip unknown commands silently. To protect them, the leader refuses newer features until every node has reported a current version, naming the nodes that have not: workload secrets, deleting or restoring definitions, headless services, the HTTPS ingress policy, OpenBao-managed certificates and node removal. Until every node is current, the leader also writes workloads without checking that they are unchanged since it read them, so a slow placement can still overwrite a newer change. Other newer settings on existing objects (restart policy, <code>relocatable</code>, response timeouts) are not checked, so still finish the upgrade promptly. An older node cannot join a cluster.</p>
+<p><strong>What "stops on an unknown command" means.</strong> Nothing upgrades itself: the process exits with an error, and exits again on restart until you install a newer binary. Its containers keep running. Only the leader writes commands, and it refuses newer ones while any node is older, so this should happen only after a downgrade. Downgrading is unsupported.</p>
+<h3 id="removing-a-node-from-the-cluster">Removing a node from the cluster</h3>
+<pre><code class="language-bash">ctl nodes rm node3            # refused while workloads are assigned to it
+ctl nodes rm --force node3    # they are treated as lost and may be moved
+</code></pre>
+<p>The node leaves the Raft cluster and its certificate is revoked, including on open connections. The leader cannot be removed. Use <code>--force</code> only when the node is powered off: otherwise a workload can end up running twice, and replicas with volumes start empty elsewhere. To remove several old, dead nodes, name them in one command.</p>
+<p><strong>Removal is not containment.</strong> The node keeps the data it already received, which includes TLS private keys, registry passwords, the OpenBao credential and the join and admin tokens. Containers on it keep running. The join token still admits a new certificate. If the node was lost or may be compromised, change the join and admin tokens, the OpenBao credential, registry passwords and TLS keys.</p>
+<h3 id="backup-and-restore">Backup and restore</h3>
+<p>The full cluster state is in the Raft log. Back up <code>&lt;data-dir&gt;/raft/</code> on every node. The most important files are <code>raft.db</code> (BoltDB) and the <code>snapshots/</code> directory.</p>
+<p>To restore a node from backup: stop the process, replace <code>&lt;data-dir&gt;/raft/</code> with the backup, delete <code>&lt;data-dir&gt;/agent/assignments.json</code>, restart. The file records the newest workload revisions the node has acted on; left in place, the node refuses requests made from the older state. If restoring the entire cluster from a snapshot, restore on all nodes simultaneously to avoid log divergence.</p>
+<hr/>
+<h2 id="limits-and-hardening">Limits and hardening</h2>
+<ul>
+<li>The built-in registry is read-only: it serves only the images embedded in the
+  binary, and nodes pull them by digest. <code>docker push</code> to it is refused.</li>
+<li>A new secret or config value name may use letters, digits, <code>.</code>, <code>_</code> and <code>-</code>,
+  up to 128 characters, not starting with <code>.</code> or <code>-</code>. Existing names keep working.</li>
+<li>The web console accepts request bodies up to 10 MiB (64 KiB on login and MFA)
+  and allows one minute to send a request.</li>
+<li>An ingress request forwarded to another node is limited to about 4 MiB.</li>
+<li>Disabling or deleting a user, or resetting their MFA, ends their sessions. The
+  bootstrap <code>admin</code> session lasts until it expires (8 hours) or logs out.</li>
+<li>Nodes forward traffic only to ports allocated to their own workloads.</li>
+<li>The web console allows 10 failed sign-ins per address and username, and 50 per
+  address, in 5 minutes. Behind a reverse proxy all users share its address.</li>
+<li>Ingress host names may not contain spaces or punctuation other than <code>.</code>, <code>-</code>,
+  <code>_</code>, a leading <code>*.</code> and a <code>:port</code>. Path prefixes must start with <code>/</code> and may not
+  contain spaces, quotes, <code>#</code>, <code>\</code> or braces. Stored rules that break this are
+  left out of the proxy configuration and logged.</li>
+</ul>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<p><strong>Node shows as <code>unreachable</code> but is running</strong></p>
+<p>Check that <code>--grpc-addr</code> is set to a routable address (not <code>127.0.0.1</code>) and that port 7946 is reachable between nodes.</p>
+<p><strong>Workload stuck in <code>scheduled</code> phase</strong></p>
+<p>The leader sent a placement RPC to the agent but did not get a success response. Check the target node's logs for nerdctl errors. Common causes: image pull failure, port already in use, invalid compose YAML.</p>
+<p><strong><code>not the leader</code> error from ctl</strong></p>
+<p>The node you are talking to is not currently the leader. Use <code>ctl status</code> to find the current leader's address, then: <code>ctl --server LEADER_ADDR:7946 ...</code>. Alternatively, any command that hits a non-leader will report the leader address in the error message.</p>
+<p><strong>Ingress returns 502 Bad Gateway</strong></p>
+<ul>
+<li><code>no matching ingress rule</code> — no rule matches the Host header + path. Check <code>ctl ingress list</code>.</li>
+<li><code>workload not scheduled</code> — the target workload has no <code>node_id</code>. It may be in <code>pending</code> or <code>failed</code> phase.</li>
+<li><code>no allocated port for container port</code> — the port in the ingress rule does not match any port the container declared with <code>-p</code>.</li>
+</ul>
+<p><strong>DNS not resolving <code>*.mesh</code> or <code>*.svc.local</code></strong></p>
+<p>Confirm <code>--dns-addr</code> is set. DNS settings are injected when containers are
+created; recreate existing workloads after enabling DNS or upgrading from the
+host-port resolver. A plain container restart retains its old DNS configuration.</p>
+<p><code>ctl network troubleshoot</code> lists every managed container's nameservers in order
+under <strong>CONTAINER RESOLVERS</strong>, and says why one cannot resolve: no <code>--dns-addr</code>
+on the node, a resolver on a port other than 53, or a first nameserver that is
+not the <code>svc.local</code> resolver. After upgrading a node, containers whose first
+nameserver was <code>10.0.2.1</code> are corrected by the agent within one poll (15
+seconds); no recreation is needed for that. To test a name from inside the
+network, add <code>--target db.svc.local:5432</code> to <code>ctl network troubleshoot</code>: it
+resolves and dials the target from a throwaway container on each network and
+reports the resolver used and the answers it got. Or look directly:</p>
+<pre><code class="language-bash">nerdctl --namespace orchestrator exec CONTAINER_NAME -- cat /etc/resolv.conf
+# Container mesh backend: nameserver &lt;node mesh gateway&gt;, search svc.local mesh
+# Queries use standard UDP/TCP port 53, without an options port:N dependency.
+</code></pre>
+<p>For other backends, containers still use the host data IP. If that listener uses
+a nonstandard port such as 5353, clients that ignore <code>options port:N</code> require a
+port-53 listener or forwarding rule.</p>
+<p>When deploying the gateway DNS change, rebuild the <code>meshrouterd</code> image along
+with <code>orchestrator</code> and <code>proxyd</code>. Routine builds retain committed image tars;
+rebuild the mesh image explicitly before building the embedded orchestrator:</p>
+<pre><code class="language-bash">make internal/localregistry/images/amd64/meshrouterd.tar REBUILD_IMAGES=1
+make build
+</code></pre>
+<p>Use <code>arm64</code> in the image path when building for arm64. Release builds already
+rebuild the images. Check <code>meshrouterd</code> logs for the gateway DNS listener and
+<code>proxyd</code> logs for host listener errors; a transient bind error retries each second.</p>
+<p><strong>Join token rejected</strong></p>
+<p>The joining node's <code>--join-token</code> does not match the cluster's stored token. Read the correct token from <code>&lt;data-dir&gt;/join-token</code> on the bootstrap node.</p>
+<p>If the error is <code>PermissionDenied: this leader has no join token configured</code>, the current leader has no <code>&lt;data-dir&gt;/join-token</code>. Copy the cluster's token into that node's data directory (or pass <code>--join-token</code>) and restart it.</p>
+<p><strong>proxyd listener not starting for a service</strong></p>
+<p>Check that the service workload is in <code>running</code> phase (<code>ctl ps</code>) and that <code>&lt;data-dir&gt;/proxy/config.json</code> contains an entry for it. proxyd only binds ports for entries whose <code>node_id</code> matches its <code>--node-id</code> flag.</p>
+<pre><code class="language-bash"># Inspect the live proxy config
+cat ~/.local/share/orchestrator/proxy/config.json | jq .
+</code></pre>
+<p><strong>ingressd container keeps restarting</strong></p>
+<p>Check ingressd logs for HAProxy startup errors:</p>
+<pre><code class="language-bash">nerdctl logs ingressd
+</code></pre>
+<p>Common causes:
+- <code>haproxy.cfg</code> is malformed (should not happen — file a bug)
+- <code>--certs-dir</code> is not writable from inside the container (check volume mount permissions)
+- HAProxy binary not found (the container image must be rebuilt if <code>haproxy</code> was not installed)</p>
+<p><strong>HTTPS returns a certificate error</strong></p>
+<p>The domain's TLS cert must be stored in cluster state and the ingress rule must reference the domain. Check:</p>
+<pre><code class="language-bash">ctl domain list      # confirm cert is present and enabled
+ctl ingress list     # confirm the rule has the correct domain ID
+</code></pre>
+<p>Also verify <code>&lt;data-dir&gt;/ingress/certs/&lt;rule-id&gt;.pem</code> exists inside the container (or on the mounted volume).</p>
+<p><strong>Real client IP shows as 127.0.0.1 in container logs</strong></p>
+<p>The host HAProxy is forwarding without PROXY protocol. Either:
+- Add <code>send-proxy</code> to the host HAProxy backend stanzas <strong>and</strong> make sure the orchestrator does not run with <code>--ingressd-proxy-protocol=false</code> (for an <code>ingressd</code> you run by hand, pass it <code>--proxy-protocol</code>)
+- Or accept that <code>X-Forwarded-For</code> reflects the host HAProxy's IP rather than the real client (harmless for most use cases)</p>
+<h2 id="log-forwarding-to-loki">Log forwarding to Loki</h2>
+<p>Set <code>--loki-url</code> on each node whose logs you want. All containers in the node's namespace are forwarded, labelled <code>node</code>, <code>container</code> and <code>workload_id</code>. Add Loki as a data source in Grafana to query them. Use <code>https</code> when authenticating, since basic auth over <code>http</code> sends the password in clear text.</p>
+<p>Forwarding never slows a container. The newest delivered position is saved in <code>&lt;data-dir&gt;/logforward/position.json</code>, so after an agent restart it resumes from the container's own log. Lines can still be lost when:</p>
+<ul>
+<li>Loki is unreachable long enough to fill the 5,000-line buffer, which drops the oldest lines (logged by the agent);</li>
+<li>Loki rejects a batch (4xx other than 429), for example for lines older than it accepts;</li>
+<li>a container is removed or recreated before its lines are delivered.</li>
+</ul>
+<p>A crash can resend the last second or so of lines.</p><footer><a href="agents.html">← Scripts and AI agents</a><a href="openbao-setup.html">OpenBao setup →</a></footer></div>
+<aside><small>ON THIS PAGE</small><a href="#overview">Overview</a><a href="#prerequisites">Prerequisites</a><a href="#building">Building</a><a href="#single-node-quickstart">Single-node quickstart</a><a href="#multi-node-cluster">Multi-node cluster</a><a href="#running-as-a-systemd-service">Running as a systemd service</a><a href="#flag-reference">Flag reference</a><a href="#ports">Ports</a><a href="#proxyd-flag-reference">proxyd flag reference</a><a href="#ingressd-flag-reference">ingressd flag reference</a><a href="#security">Security</a><a href="#cli-reference">CLI reference</a><a href="#private-registries">Private registries</a><a href="#workload-secrets">Workload secrets</a><a href="#web-console">Web console</a><a href="#operations-playbook">Operations playbook</a><a href="#limits-and-hardening">Limits and hardening</a><a href="#troubleshooting">Troubleshooting</a><a href="#log-forwarding-to-loki">Log forwarding to Loki</a></aside></main>
+<script src="search.js"></script></html>

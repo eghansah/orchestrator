@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Deploy an app · Orchestrator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090d10;color:#f5f7fa;font:16px Arial,sans-serif;--mint:#6fffd2;--line:#253036}
+main,nav{width:min(1160px,90%);margin:auto}
+nav,.brand,.actions,nav a,button,.command{display:flex;align-items:center;gap:12px}
+nav{height:86px;border-bottom:1px solid var(--line);gap:34px;font-size:14px}
+a{color:inherit;text-decoration:none}
+a:hover,button:hover{color:var(--mint)}
+.brand{margin-right:auto;font-size:22px;letter-spacing:-1px;font-weight:bold}
+.brand svg{color:var(--mint)}
+.outline,button{background:transparent;border:1px solid #39434a;border-radius:8px;padding:12px 18px;color:white;font:inherit;cursor:pointer}
+header{position:relative;display:grid;grid-template-columns:49% 51%;align-items:center;padding:55px 0 65px}
+small{font:12px monospace;letter-spacing:1.6px;color:var(--mint)}
+h1{font-size:clamp(54px,5.9vw,84px);letter-spacing:-.064em;line-height:1.02;margin:24px 0}
+span{color:var(--mint)}
+p{color:#a5afb9;line-height:1.6;margin:0}
+header p{font-size:19px;max-width:465px}
+.actions{margin-top:34px;font-weight:bold;font-size:15px}
+.actions>*{padding:16px 22px;border-radius:8px}
+.primary{background:var(--mint);color:#071713}
+.primary:hover{background:white;color:black}
+canvas{width:110%;margin-left:-5%;aspect-ratio:1;pointer-events:none}
+section{display:grid;grid-template-columns:repeat(3,1fr);border-block:1px solid var(--line);padding:40px 0}
+article{padding:0 34px;border-left:1px solid var(--line)}
+article:first-child{padding-left:0;border:0}
+article svg{stroke:var(--mint);fill:none;width:30px;height:30px;stroke-width:1.6}
+h2{font-size:22px;letter-spacing:-.7px;margin:18px 0 10px}
+dialog{background:#11191e;color:white;border:1px solid #354149;border-radius:16px;width:min(600px,94%);padding:28px}
+dialog::backdrop{background:#020508cc}
+.command{margin:18px 0;background:#060a0c;padding:14px;overflow-wrap:anywhere}
+dialog a{color:var(--mint)}
+@media(max-width:800px){
+nav{gap:14px;height:72px}nav a:nth-child(2){display:none}.brand{font-size:18px;gap:6px}nav .outline{padding:9px}
+header,section{display:block}header{padding:54px 0 0}canvas{display:block;width:100%;margin:0}article{border:0;padding:16px 0}.actions>*{padding:14px}header p{font-size:17px}
+}
+</style>
+<style>
+nav{width:94%;max-width:1440px}
+main{display:grid;grid-template-columns:240px minmax(0,1fr) 210px;gap:4vw;width:94%;max-width:1440px;margin:0 auto}
+aside{position:sticky;top:0;max-height:100vh;overflow:auto;padding:32px 0;scrollbar-width:thin;scrollbar-color:#354149 transparent}
+aside a{display:block;font-size:14px;line-height:1.45;padding:7px 10px;color:#adb8c0;border-radius:6px}
+aside a:hover,[aria-current]{background:#16332f;color:var(--mint)}
+aside small{display:block;margin:24px 10px 10px;text-transform:uppercase}
+input{width:100%;background:#11191e;color:white;border:1px solid #354149;border-radius:7px;padding:12px}
+.doc{min-width:0;padding:48px 0 100px;line-height:1.7;color:#c3ccd1;overflow-wrap:anywhere}
+.doc h1{font-size:44px;letter-spacing:-.045em;margin:16px 0 28px}
+.doc h2{font-size:28px;margin-top:44px;border-top:1px solid var(--line);padding-top:26px}
+.doc :is(h1,h2,h3,strong){color:white;line-height:1.22}
+.doc p{color:inherit;margin:16px 0}
+.doc a{color:var(--mint);text-decoration:underline;text-underline-offset:3px}
+pre,code{background:#141e24;border-radius:5px;padding:3px 5px;font:14px/1.65 monospace}
+pre,table{overflow:auto;display:block}
+pre{padding:18px;border:1px solid #2a373f;color:#b2f9df}
+pre code{padding:0}
+table{border-collapse:collapse;font-size:14px}
+td,th{padding:10px;border:1px solid #354149;text-align:left}
+blockquote{border-left:3px solid var(--mint);padding-left:18px;margin:0}
+.doc footer{display:flex;justify-content:space-between;margin-top:48px}
+#menu{display:none}
+@media(max-width:1050px){main{grid-template-columns:230px minmax(0,1fr)}aside:last-child{display:none}}
+@media(max-width:800px){main{display:block;width:90%}aside:first-child{display:none;position:static;max-height:none}aside.open:first-child{display:block}#menu{display:block;margin-top:20px}.doc{padding-top:24px}.doc h1{font-size:34px}}
+</style><nav>
+<a class="brand" href="index.html"><svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 9 16 2 30 9 16 16Z M2 16 16 23 30 16 M2 23 16 30 30 23"/></svg>Orchestrator</a>
+<a href="index.html#features">Features</a>
+<a href="overview.html">Docs</a>
+<a class="outline" href="https://github.com/eghansah/orchestrator">GitHub ↗</a>
+</nav><main>
+<button id="menu" onclick="document.querySelector('aside').classList.toggle('open')">☰ Browse & search docs</button>
+<aside><input type="search" placeholder="Search documentation" aria-label="Search documentation">
+<div id="results" aria-live="polite"></div><div id="links"><small>Getting started</small><a  href="overview.html">Overview</a><a  href="install.html">Installation</a><a  href="server-setup.html">Public server</a><a  href="deploy.html">Manual deployment</a><small>Workloads</small><a aria-current="page" href="apps.html">Deploy an app</a><a  href="templates-secrets-config.html">Secrets and config</a><a  href="agents.html">Scripts and AI agents</a><small>Operations</small><a  href="production.html">Production guide</a><a  href="openbao-setup.html">OpenBao setup</a><a  href="mesh-acceptance.html">Mesh testing</a><small>Project</small><a  href="CHANGELOG.html">Changelog</a><a  href="roadmap.html">Roadmap</a><small>Design & development</small><a  href="app-secrets-design.html">App secrets design</a><a  href="claude-implementation-handoff.html">Claude implementation handoff</a><a  href="control-plane-worker-handoff.html">Control plane worker handoff</a><a  href="crond-design.html">Crond design</a><a  href="hardening-designs.html">Hardening designs</a><a  href="linux-workspaces-handoff.html">Linux workspaces handoff</a><a  href="log-forwarding-design.html">Log forwarding design</a><a  href="mesh-egress-fix-plan.html">Mesh egress fix plan</a><a  href="mesh-network.html">Mesh network</a><a  href="mesh-reliability-handoff.html">Mesh reliability handoff</a><a  href="mesh-wg-router.html">Mesh wg router</a><a  href="paas-design.html">Paas design</a><a  href="paas-implementation-plan.html">Paas implementation plan</a><a  href="services-menu-spec.html">Services menu spec</a><a  href="worker-roles-plan.html">Worker roles plan</a><a  href="workload-secrets-design.html">Workload secrets design</a></div></aside>
+<div class="doc"><small>WORKLOADS</small>
+<h1 id="deploying-an-app">Deploying an app</h1>
+<p><code>ctl deploy</code> runs an app described in a <a href="https://compose-spec.io">Compose</a> file:</p>
+<pre><code class="language-yaml">name: myshop
+services:
+  web:
+    image: ghcr.io/me/myshop:1.2
+    ports: ["8080"]
+    environment:
+      LOG_LEVEL: info
+    deploy:
+      replicas: 2        # spread across nodes
+    x-orchestrator:
+      health: /healthz   # optional
+      domain: shop.example.com   # optional
+</code></pre>
+<pre><code class="language-bash">ctl deploy                 # reads compose.yaml, follows the release
+ctl deploy -f other.yaml --detach
+ctl app list
+ctl app releases myshop
+ctl app export myshop      # the live release as a Compose file
+ctl app cancel myshop      # stop a deploy in progress
+ctl rollback myshop        # return to the previous good release
+ctl rollback myshop --to 3
+ctl app rm myshop          # list what would be removed
+ctl app rm myshop --yes    # remove it
+ctl app detach myshop      # keep it running, stop managing it
+</code></pre>
+<p>The image's tag is turned into a digest when you deploy, so each release means
+one exact image.</p>
+<h2 id="when-a-release-counts-as-live">When a release counts as live</h2>
+<ul>
+<li><strong>With <code>x-orchestrator.health</code>:</strong> each instance's node sends <code>GET</code> to that path,
+  every 15 seconds, on the app's port. A 2xx or 3xx answer three times running
+  is healthy, so expect about 45 seconds. Redirects are not followed.</li>
+<li><strong>Without it:</strong> every instance has stayed running for 30 seconds. That catches
+  an app that exits at once, not one that runs but answers nothing.</li>
+</ul>
+<p>The health check decides whether a release goes live. Afterwards, an instance
+that keeps failing it is restarted (see Unhealthy instances).</p>
+<h2 id="when-a-release-fails">When a release fails</h2>
+<p>A release fails if a node cannot start it, or if it is not live within five
+minutes. <strong>The last live release is then restored automatically</strong>, as a new
+release. If that one fails too, nothing more is tried. A first deploy has nothing
+to restore: the cluster keeps retrying it until you deploy a working one.</p>
+<p>If the only instances not yet up are on nodes that have stopped reporting, the
+release stays open instead, since nothing is known about them. Cancel it if you
+do not want to wait.</p>
+<p>With two or more replicas, a broken release replaces one replica and stops, so the
+others keep serving. A single-instance app is briefly down while its container is
+replaced, and down until the rollback if the new one does not work. An image that
+cannot be pulled leaves the old container running until then.</p>
+<p>A rollback restores the image and the app file's settings, including its
+environment variables. Cancelling a deploy restores nothing; run <code>ctl rollback</code>
+for that.</p>
+<h2 id="domains">Domains</h2>
+<p>Add the domain in the web console first, with its certificate: imported or
+issued by OpenBao. <code>ctl deploy</code> does not create domains or certificates. The app
+needs a port, and the name must match the domain's exactly (no wildcards).</p>
+<p>The app's ingress rule is created when the release goes live, so nothing is
+exposed before the app is up. A deploy is refused if the domain is missing,
+disabled, or already serving another target on <code>/</code>. Other rules may still use
+paths under it, such as <code>/api</code>.</p>
+<p>Changing the app's port interrupts the domain until the new release is live,
+because the rule keeps the old port until then. Removing the <code>domain</code> line
+removes the rule on the next release.</p>
+<h2 id="seeing-and-exporting-apps">Seeing and exporting apps</h2>
+<p>The web console lists apps under <strong>Workloads → Apps</strong>: the live release's
+settings, secret names and release history. It is read-only; to change an app,
+deploy its file again.</p>
+<p><code>ctl app export NAME [--release N] [--output FILE]</code>, or <strong>Export Compose file</strong>
+in the console, writes a release as an app file, with the image pinned to its
+digest. It is generated from what was recorded, so comments and ignored settings
+are not there. It includes environment values, so treat it as sensitive; secret
+values are never included.</p>
+<h2 id="secrets">Secrets</h2>
+<p>An app file names the secrets its service needs; each instance gets them as
+files in <code>/run/secrets</code>. Values never go in the file. This needs OpenBao (see
+"Per-service workload secrets" in <code>production.md</code>) and every node upgraded.</p>
+<pre><code class="language-yaml">name: myshop
+services:
+  web:
+    image: ghcr.io/me/myshop:1.2
+    secrets:
+      - SESSION_KEY                  # /run/secrets/SESSION_KEY
+      - DB_PASSWORD                  # a global secret, see below
+    environment:
+      DB_PASSWORD_FILE: /run/secrets/DB_PASSWORD
+secrets:
+  SESSION_KEY:
+    external: true                   # optional; docker compose wants it
+  DB_PASSWORD:
+    external: true
+    x-orchestrator:
+      global: shop-db-password       # copy this global secret
+</code></pre>
+<p>Set the app's own secrets before the first deploy, under the app's name:</p>
+<pre><code class="language-bash">ctl secret set --workload myshop --name SESSION_KEY --value-file -
+ctl deploy
+</code></pre>
+<ul>
+<li>A deploy or rollback is refused at once if a secret has no value.</li>
+<li>To change a value, set it and run <code>ctl deploy</code> again; setting it alone does not
+  restart the app.</li>
+<li>A rollback restores which secrets a release used, not their old values.</li>
+<li>To mount a secret elsewhere, use
+  <code>{source: tls.key, target: /etc/app/tls.key}</code>.</li>
+<li>Removing a name from the file does not delete its value, and while the app
+  still declares other secrets it is still delivered. Delete it with
+  <code>ctl secret unset --workload myshop --name NAME</code>.</li>
+<li><code>ctl app rm</code> moves the app's own secrets to Deleted items.</li>
+<li>Secrets as environment variables are not supported. The app must read a file.</li>
+</ul>
+<h2 id="what-an-app-owns">What an app owns</h2>
+<p>Its workload and its ingress rule. The console, <code>ctl rm</code> and import refuse to
+change or remove them, or to delete, rename or disable a domain the app is
+served on. Domains, certificates and global secrets are never owned or removed by
+an app.</p>
+<ul>
+<li><code>ctl app rm</code> removes the rule, then the workload, then the release history.
+  It continues on its own if a node is unreachable.</li>
+<li><code>ctl app detach</code> leaves everything running as ordinary objects. To deploy
+  under that name again, remove them first.</li>
+</ul>
+<p>An exported bundle holds each app's live release, and importing it deploys the
+app again. Release history is not exported.</p>
+<h2 id="unhealthy-instances">Unhealthy instances</h2>
+<p>After a release is live, an instance whose health check fails three times in a
+row is restarted in place. It has two minutes after each start before this
+happens again, and repeated restarts are spaced further apart, up to 30 minutes.
+<code>ctl inspect</code> shows why it was restarted. While a deploy is in progress, the
+release's own health rules apply instead.</p>
+<h2 id="what-is-supported">What is supported</h2>
+<p>Exactly one service, with <code>image</code>, <code>environment</code>, one TCP port (<code>ports</code> or
+<code>expose</code>), <code>deploy.replicas</code>, <code>secrets</code>, <code>restart: always</code>, and limits
+(<code>deploy.resources.limits</code>, or <code>cpus</code> and <code>mem_limit</code>). Anything else is
+refused by name, including <code>build</code>, <code>volumes</code>, <code>command</code> and <code>${VARIABLES}</code>.
+Keys starting <code>x-</code> are ignored, except <code>x-orchestrator</code>, which holds this
+cluster's own settings. It accepts <code>health</code> and <code>domain</code>, which both need a port.</p>
+<p>The host side of a port (<code>"9000:8080"</code>) is ignored: the cluster assigns one, so
+the same file still works with <code>docker compose</code> on your machine.</p>
+<h2 id="things-to-know">Things to know</h2>
+<ul>
+<li>Environment variables are stored in plain text. Don't put credentials there; use <code>secrets</code>.</li>
+<li>For a private registry, add its login once with <code>ctl registry add</code>; every node
+  then uses it to pull. See "Private registries" in <code>production.md</code>.</li>
+<li>The app's workload is named after the app. A deploy fails if another workload
+  already has that name.</li>
+<li>To stop an app use <code>ctl app rm</code>; <code>ctl rm</code> refuses its workload.</li>
+</ul><footer><a href="deploy.html">← Manual deployment</a><a href="templates-secrets-config.html">Secrets and config →</a></footer></div>
+<aside><small>ON THIS PAGE</small><a href="#when-a-release-counts-as-live">When a release counts as live</a><a href="#when-a-release-fails">When a release fails</a><a href="#domains">Domains</a><a href="#seeing-and-exporting-apps">Seeing and exporting apps</a><a href="#secrets">Secrets</a><a href="#what-an-app-owns">What an app owns</a><a href="#unhealthy-instances">Unhealthy instances</a><a href="#what-is-supported">What is supported</a><a href="#things-to-know">Things to know</a></aside></main>
+<script src="search.js"></script></html>

@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hardening designs · Orchestrator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090d10;color:#f5f7fa;font:16px Arial,sans-serif;--mint:#6fffd2;--line:#253036}
+main,nav{width:min(1160px,90%);margin:auto}
+nav,.brand,.actions,nav a,button,.command{display:flex;align-items:center;gap:12px}
+nav{height:86px;border-bottom:1px solid var(--line);gap:34px;font-size:14px}
+a{color:inherit;text-decoration:none}
+a:hover,button:hover{color:var(--mint)}
+.brand{margin-right:auto;font-size:22px;letter-spacing:-1px;font-weight:bold}
+.brand svg{color:var(--mint)}
+.outline,button{background:transparent;border:1px solid #39434a;border-radius:8px;padding:12px 18px;color:white;font:inherit;cursor:pointer}
+header{position:relative;display:grid;grid-template-columns:49% 51%;align-items:center;padding:55px 0 65px}
+small{font:12px monospace;letter-spacing:1.6px;color:var(--mint)}
+h1{font-size:clamp(54px,5.9vw,84px);letter-spacing:-.064em;line-height:1.02;margin:24px 0}
+span{color:var(--mint)}
+p{color:#a5afb9;line-height:1.6;margin:0}
+header p{font-size:19px;max-width:465px}
+.actions{margin-top:34px;font-weight:bold;font-size:15px}
+.actions>*{padding:16px 22px;border-radius:8px}
+.primary{background:var(--mint);color:#071713}
+.primary:hover{background:white;color:black}
+canvas{width:110%;margin-left:-5%;aspect-ratio:1;pointer-events:none}
+section{display:grid;grid-template-columns:repeat(3,1fr);border-block:1px solid var(--line);padding:40px 0}
+article{padding:0 34px;border-left:1px solid var(--line)}
+article:first-child{padding-left:0;border:0}
+article svg{stroke:var(--mint);fill:none;width:30px;height:30px;stroke-width:1.6}
+h2{font-size:22px;letter-spacing:-.7px;margin:18px 0 10px}
+dialog{background:#11191e;color:white;border:1px solid #354149;border-radius:16px;width:min(600px,94%);padding:28px}
+dialog::backdrop{background:#020508cc}
+.command{margin:18px 0;background:#060a0c;padding:14px;overflow-wrap:anywhere}
+dialog a{color:var(--mint)}
+@media(max-width:800px){
+nav{gap:14px;height:72px}nav a:nth-child(2){display:none}.brand{font-size:18px;gap:6px}nav .outline{padding:9px}
+header,section{display:block}header{padding:54px 0 0}canvas{display:block;width:100%;margin:0}article{border:0;padding:16px 0}.actions>*{padding:14px}header p{font-size:17px}
+}
+</style>
+<style>
+nav{width:94%;max-width:1440px}
+main{display:grid;grid-template-columns:240px minmax(0,1fr) 210px;gap:4vw;width:94%;max-width:1440px;margin:0 auto}
+aside{position:sticky;top:0;max-height:100vh;overflow:auto;padding:32px 0;scrollbar-width:thin;scrollbar-color:#354149 transparent}
+aside a{display:block;font-size:14px;line-height:1.45;padding:7px 10px;color:#adb8c0;border-radius:6px}
+aside a:hover,[aria-current]{background:#16332f;color:var(--mint)}
+aside small{display:block;margin:24px 10px 10px;text-transform:uppercase}
+input{width:100%;background:#11191e;color:white;border:1px solid #354149;border-radius:7px;padding:12px}
+.doc{min-width:0;padding:48px 0 100px;line-height:1.7;color:#c3ccd1;overflow-wrap:anywhere}
+.doc h1{font-size:44px;letter-spacing:-.045em;margin:16px 0 28px}
+.doc h2{font-size:28px;margin-top:44px;border-top:1px solid var(--line);padding-top:26px}
+.doc :is(h1,h2,h3,strong){color:white;line-height:1.22}
+.doc p{color:inherit;margin:16px 0}
+.doc a{color:var(--mint);text-decoration:underline;text-underline-offset:3px}
+pre,code{background:#141e24;border-radius:5px;padding:3px 5px;font:14px/1.65 monospace}
+pre,table{overflow:auto;display:block}
+pre{padding:18px;border:1px solid #2a373f;color:#b2f9df}
+pre code{padding:0}
+table{border-collapse:collapse;font-size:14px}
+td,th{padding:10px;border:1px solid #354149;text-align:left}
+blockquote{border-left:3px solid var(--mint);padding-left:18px;margin:0}
+.doc footer{display:flex;justify-content:space-between;margin-top:48px}
+#menu{display:none}
+@media(max-width:1050px){main{grid-template-columns:230px minmax(0,1fr)}aside:last-child{display:none}}
+@media(max-width:800px){main{display:block;width:90%}aside:first-child{display:none;position:static;max-height:none}aside.open:first-child{display:block}#menu{display:block;margin-top:20px}.doc{padding-top:24px}.doc h1{font-size:34px}}
+</style><nav>
+<a class="brand" href="index.html"><svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 9 16 2 30 9 16 16Z M2 16 16 23 30 16 M2 23 16 30 30 23"/></svg>Orchestrator</a>
+<a href="index.html#features">Features</a>
+<a href="overview.html">Docs</a>
+<a class="outline" href="https://github.com/eghansah/orchestrator">GitHub ↗</a>
+</nav><main>
+<button id="menu" onclick="document.querySelector('aside').classList.toggle('open')">☰ Browse & search docs</button>
+<aside><input type="search" placeholder="Search documentation" aria-label="Search documentation">
+<div id="results" aria-live="polite"></div><div id="links"><small>Getting started</small><a  href="overview.html">Overview</a><a  href="install.html">Installation</a><a  href="server-setup.html">Public server</a><a  href="deploy.html">Manual deployment</a><small>Workloads</small><a  href="apps.html">Deploy an app</a><a  href="templates-secrets-config.html">Secrets and config</a><a  href="agents.html">Scripts and AI agents</a><small>Operations</small><a  href="production.html">Production guide</a><a  href="openbao-setup.html">OpenBao setup</a><a  href="mesh-acceptance.html">Mesh testing</a><small>Project</small><a  href="CHANGELOG.html">Changelog</a><a  href="roadmap.html">Roadmap</a><small>Design & development</small><a  href="app-secrets-design.html">App secrets design</a><a  href="claude-implementation-handoff.html">Claude implementation handoff</a><a  href="control-plane-worker-handoff.html">Control plane worker handoff</a><a  href="crond-design.html">Crond design</a><a aria-current="page" href="hardening-designs.html">Hardening designs</a><a  href="linux-workspaces-handoff.html">Linux workspaces handoff</a><a  href="log-forwarding-design.html">Log forwarding design</a><a  href="mesh-egress-fix-plan.html">Mesh egress fix plan</a><a  href="mesh-network.html">Mesh network</a><a  href="mesh-reliability-handoff.html">Mesh reliability handoff</a><a  href="mesh-wg-router.html">Mesh wg router</a><a  href="paas-design.html">Paas design</a><a  href="paas-implementation-plan.html">Paas implementation plan</a><a  href="services-menu-spec.html">Services menu spec</a><a  href="worker-roles-plan.html">Worker roles plan</a><a  href="workload-secrets-design.html">Workload secrets design</a></div></aside>
+<div class="doc"><small>DESIGN & DEVELOPMENT</small>
+<h1 id="hardening-designs-workload-recovery-cron-recovery-transport-security">Hardening designs: workload recovery, cron recovery, transport security</h1>
+<p>Designs for Tasks 5, 7 and 8 of
+<a href="claude-implementation-handoff.html"><code>claude-implementation-handoff.md</code></a>. Each one
+changes a protocol or a recovery guarantee, so it is written down and reviewed
+before it is implemented. Decisions that need the maintainer are marked
+<strong>Decision</strong>, each with a recommendation.</p>
+<p>Status: <strong>implemented 2026-10-24</strong> (§A, §B, §C; see each section). Decisions, all as recommended:</p>
+<ul>
+<li>§A restart policy: reconciler-enforced <code>RestartPolicy</code>, default <code>always</code>.</li>
+<li>§A fencing: operator-only by default; <code>--node-dead-after</code> opt-in (off);
+  workloads with volumes need <code>relocatable: true</code>; replicas exempt.</li>
+<li>§B at-most-once + <code>unknown</code>: mark <code>Failed</code> ("not started"), no retry.</li>
+<li>§C: keep certificate pinning; deploy with a coordinated full-cluster restart.</li>
+</ul>
+<p>Note: <a href="control-plane-worker-handoff.html"><code>control-plane-worker-handoff.md</code></a> later
+replaces §A's "agent reads ownership from local Raft" with a durable assignment
+cache on workers. §A uses local Raft for now (every node is still a Raft peer);
+keep ownership lookup behind one function so that swap stays local.</p>
+<hr/>
+<h2 id="a-workload-recovery-and-idempotent-placement-task-5">A. Workload recovery and idempotent placement (Task 5)</h2>
+<h3 id="current-failure-modes">Current failure modes</h3>
+<ol>
+<li><strong>Stranded <code>Scheduled</code> workloads.</strong> <code>scheduleAndPlace</code>/<code>tryPlace</code> commit
+   <code>Scheduled</code> + <code>NodeID</code>, then call <code>PlaceWorkload</code>. If the leader dies between
+   the two, the record stays <code>Scheduled</code>, and the reconciler only acts on
+   <code>Pending</code>, <code>Failed</code> and <code>Running</code>, so nothing ever moves it again.</li>
+<li><strong>Agent amnesia.</strong> <code>Agent.workloads</code> is an in-memory map, empty after a
+   process restart. Containers are still found by the <code>orchestrator.workload-id</code>
+   label, but stacks are polled only from that map, so a surviving stack is not
+   reported. The reconciler then marks it <code>Failed</code> and re-places it, possibly
+   on another node.</li>
+<li><strong>Existence is treated as health.</strong> <code>ListContainers</code> uses <code>ps -a</code>, so an exited
+   container counts as present and its workload stays <code>Running</code> indefinitely.</li>
+<li><strong>Placement is not idempotent.</strong> A repeated <code>PlaceWorkload</code> for a running
+   workload stops and recreates it.</li>
+<li><strong>Teardown deletes the files a retry needs.</strong> <code>ComposeDown</code> removes the
+   project directory (holding the compose file) even when <code>compose down</code> fails,
+   so a retry cannot finish the teardown.</li>
+<li><strong>Stacks don't self-heal.</strong> Service containers that vanish are not detected,
+   because a stack with zero services is still reported as present.</li>
+</ol>
+<h3 id="design">Design</h3>
+<p><strong>Durable identity.</strong> The agent's set of workloads it owns becomes
+<code>{wl ∈ Raft state : wl.NodeID == self}</code>, merged with runtime discovery: containers
+carry <code>orchestrator.workload-id</code>, and compose services carry
+<code>com.docker.compose.project</code> plus a new <code>orchestrator.workload-id</code> label that
+<code>ComposeUp</code> injects into each service. The in-memory map stays only as a cache
+for the resolved placement payload. A restarted agent therefore reports
+everything it runs, without needing the leader.</p>
+<p><strong>Observed status, not just existence.</strong> <code>ActualContainer</code> gains <code>State</code>
+(<code>running</code>/<code>exited</code>/<code>restarting</code>/...) and <code>ExitCode</code>. Stack reports include each
+service's state; a stack with zero running services counts as not running.</p>
+<p><strong>Spec hash.</strong> At placement the agent labels runtime objects with
+<code>orchestrator.spec-hash</code> (a hash of the spec, port allocations and the <em>names</em>
+of referenced secrets/configs, never their values). <code>PlaceWorkload</code> becomes:</p>
+<table>
+<thead>
+<tr>
+<th>Runtime state</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>absent</td>
+<td>create</td>
+</tr>
+<tr>
+<td>present, same hash, running</td>
+<td>no-op, <code>Accepted</code></td>
+</tr>
+<tr>
+<td>present, same hash, stopped</td>
+<td><code>nerdctl start</code> / <code>compose up -d</code> (no recreate)</td>
+</tr>
+<tr>
+<td>present, different hash</td>
+<td>recreate</td>
+</tr>
+</tbody>
+</table>
+<p>Resolved secret values change without the hash changing; picking up a rotated
+secret is the rotation policy's job (roadmap), not placement's.</p>
+<p><strong>Reconciling <code>Scheduled</code>.</strong> A workload <code>Scheduled</code> for longer than one
+reconcile interval is checked against its assigned node's report. If it is
+running there, mark it <code>Running</code>. If it is absent and the node is healthy,
+re-place it <strong>on the same node</strong> (idempotent by the table above). If the node
+is not healthy, the fencing rule below applies. Placement re-resolves
+secret/config references every time; the Raft record only ever holds the refs.</p>
+<p><strong>Restart policy.</strong> <strong>Decision:</strong> add <code>ContainerSpec.RestartPolicy</code>
+(<code>always</code> | <code>on-failure</code> | <code>never</code>, default <code>always</code>), enforced by the
+reconciler. <em>Recommendation:</em> reconciler-enforced, because it works the same for
+containers and stacks and needs no nerdctl restart-monitor support in rootless
+mode. An exited workload is restarted in place per the policy. <code>never</code>/success
+moves it to <code>Stopped</code>, never left <code>Running</code>.</p>
+<p><strong>Fencing (stateful workloads).</strong> A workload whose node is unreachable is
+<em>ambiguous</em>: it may still be running. <strong>Decision:</strong> what may move it?
+<em>Recommendation:</em> nothing automatic by default. It moves only when the node is
+drained or removed by an operator, or after the node has been missing for longer
+than an operator-set <code>--node-dead-after</code> (off by default), and never for
+workloads that declare volumes unless they opt in with <code>relocatable: true</code>.
+Replicas are exempt (losing one replica is the case they exist for).</p>
+<p><strong>Recoverable teardown.</strong> <code>ComposeDown</code> keeps the project directory and staged
+secret files until <code>compose down</code> succeeds; only then are both deleted. A
+failed removal keeps the Raft record (as <code>RemoveWorkload</code> already does), and
+the reconciler retries removals of workloads in a new <code>Removing</code> phase, so the
+API call can return while cleanup continues. Secret files sit on tmpfs, so a
+reboot clears them even if cleanup never runs.</p>
+<p><strong>Stack self-heal.</strong> This follows directly from observed status: a stack
+reported with fewer running services than its compose file declares is
+re-<code>compose up</code>'d in place. This can land on its own, before the rest.</p>
+<h3 id="test-plan">Test plan</h3>
+<p>Fake-nerdctl tests (in the style of <code>internal/nerdctl/cron_output_test.go</code>) for
+spec-hash placement, restart policy and teardown retry. Control-package tests
+with an in-memory Peer and fake nodes (<code>internal/control/replica_test.go</code>) for:
+leader death after <code>Scheduled</code> and before runtime creation, leader death after
+runtime creation, agent restart discovering containers and stacks, and repeated
+placement leaving a running workload untouched. Live (scratch namespace): agent
+restart with a running stack; teardown retry after an injected <code>compose down</code>
+failure.</p>
+<h3 id="rollout-order">Rollout order</h3>
+<p>(1) teardown recoverability ✅ (2026-10-24), (2) stack self-heal via observed status ✅ (2026-10-24),
+(3) durable identity on the agent ✅ (2026-10-24), (4) spec-hash idempotent placement ✅ (2026-10-24),
+(5) <code>Scheduled</code> reconciliation ✅ (2026-10-24), (6) restart policy ✅ (2026-10-24), (7) fencing knobs ✅ (2026-10-24). No operator command removes a node record today, so "removed by an operator" covers only records already absent; drain plus two minutes of silence is the operator path.</p>
+<hr/>
+<h2 id="b-cron-recovery-across-leadership-changes-task-7">B. Cron recovery across leadership changes (Task 7)</h2>
+<p>Extends <a href="crond-design.html"><code>crond-design.md</code></a>.</p>
+<h3 id="current-failure-modes_1">Current failure modes</h3>
+<ol>
+<li>A new leader starts from a forward-only baseline and never looks at
+   committed <code>Claimed</code>/<code>Running</code> firings. <code>hasLiveFiring</code> then skips that job
+   forever.</li>
+<li><code>ExecuteCronFiring</code> runs on the RPC's context. When the leader dies, the RPC
+   is cancelled, the <code>nerdctl</code> client is killed, and the container <strong>keeps
+   running</strong> (verified live: killing the client leaves a <code>--rm</code> container up)
+   with nobody recording its outcome.</li>
+<li>A result that fails to commit after leadership loss is dropped.</li>
+<li><code>cmdApplyCronFiringResult</code> overwrites any status, so a stale result can
+   rewrite a terminal firing.</li>
+<li><code>latestFiring</code> picks by <code>ScheduledAt</code> only. Retries share it, so the retry
+   cap check can read attempt 1 and allow attempts beyond the cap.</li>
+</ol>
+<h3 id="design_1">Design</h3>
+<p><strong>Agent-owned execution with a journal.</strong> <code>ExecuteCronFiring</code> starts the run in
+an agent goroutine bound to the job timeout, <em>not</em> to the RPC context, and
+waits for it. Before starting the container, the agent writes
+<code>&lt;data-dir&gt;/cron/&lt;firing-id&gt;.json</code> (<code>started</code>, attempt, claim info) with
+fsync. On completion it rewrites the file with the result. The journal is pruned
+after the leader has committed the result, and otherwise after 7 days.</p>
+<p><strong>Deduplication.</strong> A second <code>ExecuteCronFiring</code> for a firing ID the journal
+knows never starts a second run: it attaches to the in-progress run or returns
+the stored result.</p>
+<p><strong>Recovery RPC.</strong> Add <code>GetCronFiring(firing_id) → unknown | running | finished(result)</code>.
+On the first tick as leader, and every tick after, each <code>Claimed</code>/<code>Running</code>
+firing is resolved against its assigned node:</p>
+<table>
+<thead>
+<tr>
+<th>Node answer</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>finished</code></td>
+<td>commit the stored result (no rerun)</td>
+</tr>
+<tr>
+<td><code>running</code></td>
+<td>keep waiting; re-attach</td>
+</tr>
+<tr>
+<td><code>unknown</code> (journal is written before start, so it never started)</td>
+<td>at-least-once: mark <code>Lost</code> (retry path); at-most-once: see Decision</td>
+</tr>
+<tr>
+<td>unreachable past <code>timeout + slack + grace</code></td>
+<td>at-least-once: <code>Lost</code>; at-most-once: <code>Failed</code> with reason "outcome unknown"</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Decision:</strong> at-most-once plus <code>unknown</code>. The journal makes "never started"
+reliable unless the agent's data dir was lost. <em>Recommendation:</em> treat it as
+<code>Failed</code> ("not started") rather than retrying. That keeps at-most-once trivially
+safe, and the next scheduled firing proceeds normally.</p>
+<p><strong>Fencing.</strong> The FSM enforces transitions: <code>Claimed → Running → terminal</code> and
+<code>Claimed → terminal</code>. A terminal firing is final, and results for unknown or
+terminal firings are rejected (deterministically, via <code>RejectedError</code>). Result
+commands carry the firing's attempt, so a late result from attempt 1 cannot
+complete attempt 2.</p>
+<p><strong>Retry selection.</strong> <code>latestFiring</code> orders by <code>(ScheduledAt, Attempt, ID)</code>, the
+same total order as history pruning, so the cap holds when attempts share a
+timestamp.</p>
+<p><strong>Implemented 2026-10-24.</strong> Beyond the above: a journal entry that says
+"started" with no run attached (agent restarted mid-run) is reported as a
+fourth state, <code>interrupted</code>, and handled like the unreachable case. A node
+refuses to start a firing its local Raft state already shows as terminal,
+which narrows the deposed-leader dispatch race. The FSM forces new claims to
+<code>Claimed</code>, and terminal-status checks make the attempt-number fence
+redundant, since each attempt has its own firing ID.</p>
+<p><strong>Guarantees, stated precisely.</strong> A committed claim plus the agent journal means
+the orchestrator <em>starts</em> a given firing at most once per attempt. External
+effects are exactly-once only for at-most-once jobs whose outcome was
+recovered. At-least-once jobs can run their effects up to <code>1 + maxCronAutoRetries</code>
+times, and the docs must say so.</p>
+<h3 id="test-plan_1">Test plan</h3>
+<p>Control tests with an in-memory Peer and a fake node implementing
+<code>ExecuteCronFiring</code>/<code>GetCronFiring</code>, covering: leader loss after the claim,
+during execution, and before the result commit (new scheduler instance against
+the same Peer); a recovered result committed without rerunning; unreachable
+nodes expiring per delivery tag; equal-timestamp retries obeying the cap; stale
+results rejected by the FSM. Agent tests for journal dedupe. Live: SIGKILL the
+leader mid-job and confirm a single run and a recovered result.</p>
+<hr/>
+<h2 id="c-transport-security-for-raft-and-the-cli-task-8">C. Transport security for Raft and the CLI (Task 8)</h2>
+<h3 id="current-state">Current state</h3>
+<ul>
+<li>Raft uses <code>raft.NewTCPTransport</code>: plain, unauthenticated TCP. Anyone who can
+  reach the Raft port can read replicated state (OpenBao config, config values,
+  node certs) or inject into consensus.</li>
+<li><code>ctl</code> dials with <code>InsecureSkipVerify: true</code> and sends the admin bearer token to
+  whoever answers.</li>
+<li>A joining node trusts the seed's certificate on first use (TOFU), so a MITM on
+  the first heartbeat captures the join token.</li>
+</ul>
+<h3 id="design_2">Design</h3>
+<p><strong>Identity stays pinning.</strong> Node identities remain the existing self-signed
+per-node certificates pinned in Raft state. <strong>Decision:</strong> pinning vs a cluster
+CA. <em>Recommendation:</em> keep pinning. It is already the gRPC trust model, needs
+no CA key custody, and the work below only extends it to Raft. A CA would be a
+bigger migration for little gain at this cluster size.</p>
+<p><strong>Raft over mTLS.</strong> Implement <code>raft.StreamLayer</code> over TLS and build the
+transport with <code>raft.NewNetworkTransport</code>. Both directions present the node
+cert and require a peer cert. A peer is accepted if its cert is pinned in the
+FSM state <em>or</em> in the node's local bootstrap trust set (below). <code>types.Node</code>
+gains <code>RaftAddress</code>, so a dialer can pin the expected cert per address.</p>
+<p><strong>Admission order.</strong> Node B joins via leader A:</p>
+<ol>
+<li>B heartbeats A over gRPC. B verifies A's cert using the join pin (next
+   paragraph), not TOFU.</li>
+<li>A commits <code>RegisterNode(B)</code>, so B's cert is now pinned in A's state.</li>
+<li>A runs <code>AddVoter(B)</code>. A dials B's Raft port; A accepts B's server cert
+   because it is pinned in A's state, and B accepts A because A's cert is in
+   B's bootstrap trust set (persisted from the authenticated heartbeat).</li>
+<li>B receives the log/snapshot and from then on trusts every pinned node.</li>
+</ol>
+<p>A peer whose cert B has not applied yet is refused, and B just doesn't vote for
+it; liveness is unaffected.</p>
+<p><strong>Authenticated join.</strong> Bootstrap prints a join string
+<code>&lt;token&gt;@sha256:&lt;pin of the bootstrap node's cert&gt;</code>. <code>--join-token</code> accepts it
+(a bare token keeps working, with a warning that the first contact is TOFU).
+The joining node verifies the seed's certificate against the pin before sending
+the token. Leader redirects carry the leader's cert inside the
+already-authenticated response.</p>
+<p><strong>CLI verification.</strong> <code>ctl</code> verifies by default, with three sources in order:
+<code>--server-pin sha256:...</code>, a pin stored by <code>ctl login --server HOST:PORT
+--pin sha256:...</code> in <code>~/.config/orchestrator/ctl.json</code> (0600), or the local
+node's cert read from <code>&lt;data-dir&gt;/tls.crt</code> when talking to localhost. Any other
+cert is rejected <strong>before</strong> the token is sent. <code>--insecure-skip-verify</code> stays
+available as an explicit, loudly warned opt-out. Pins are per server, with no
+hostname verification, since node certs are self-signed and not issued for
+hostnames.</p>
+<p><strong>Migration.</strong> Plain TCP and TLS Raft cannot talk to each other.
+<strong>Decision:</strong> coordinated restart vs dual-protocol transition. <em>Recommendation:</em>
+coordinated full-cluster restart (stop all nodes, upgrade, start). Raft data and
+pins are preserved, downtime is one restart, and nothing claims a rolling
+compatibility that hasn't been tested. Before starting, nodes registered
+without <code>RaftAddress</code> fill it in from Raft configuration on the first leader
+tick.</p>
+<p><strong>Implemented 2026-10-24</strong>, with these differences from the text above:
+<code>types.Node</code> did not gain <code>RaftAddress</code>; both ends accept any pinned member
+certificate (members already trust each other), so there is nothing to
+backfill. A local <code>trusted-peers.json</code> (every member cert seen, plus the
+leader cert learned at join) covers a restarted node that has not replayed
+its log yet. Joining nodes record verified seed pins in <code>known-seeds.json</code>
+(SSH <code>known_hosts</code> style), so bare-token restarts are verified too. Each node
+writes <code>&lt;data-dir&gt;/join-string</code>. ctl auto-pins any address of the local
+machine, not only localhost, and <code>ctl login</code> without <code>--pin</code> shows the
+presented pin rather than saving it. The heartbeat response gained
+<code>leader_tls_cert</code>, which also fixes a pre-existing bug: a follower redirect
+pinned the follower's certificate for the leader, failing every later
+heartbeat. Live-verified on two local nodes: wrong pin refused before the
+token, join over mTLS Raft, leadership moving both ways, replication after a
+restart, certless clients refused on the Raft port, ctl refusing a
+mismatched server.</p>
+<p><strong>Certificate rotation.</strong> Out of scope for the first cut. Document instead that
+a node with a new cert must be removed and rejoined under a new ID. A
+<code>ctl node rotate-cert</code> flow (old cert signs over the new one, committed through
+Raft) can follow.</p>
+<h3 id="test-plan_2">Test plan</h3>
+<p>In-process tests with three real Raft peers over the TLS stream layer on
+loopback: bootstrap, join, replicate, restart a node, kill the leader and elect
+a new one. An unknown cert is refused at the Raft layer. A <code>ctl</code> client against
+a test server: wrong pin fails before any token is sent (the server records no
+authorization header); right pin succeeds; localhost auto-pin works. Live: a
+3-node cluster on the real hosts, upgraded with the documented coordinated
+restart.</p><footer><a href="crond-design.html">← Crond design</a><a href="linux-workspaces-handoff.html">Linux workspaces handoff →</a></footer></div>
+<aside><small>ON THIS PAGE</small><a href="#a-workload-recovery-and-idempotent-placement-task-5">A. Workload recovery and idempotent placement (Task 5)</a><a href="#b-cron-recovery-across-leadership-changes-task-7">B. Cron recovery across leadership changes (Task 7)</a><a href="#c-transport-security-for-raft-and-the-cli-task-8">C. Transport security for Raft and the CLI (Task 8)</a></aside></main>
+<script src="search.js"></script></html>

@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Roadmap · Orchestrator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090d10;color:#f5f7fa;font:16px Arial,sans-serif;--mint:#6fffd2;--line:#253036}
+main,nav{width:min(1160px,90%);margin:auto}
+nav,.brand,.actions,nav a,button,.command{display:flex;align-items:center;gap:12px}
+nav{height:86px;border-bottom:1px solid var(--line);gap:34px;font-size:14px}
+a{color:inherit;text-decoration:none}
+a:hover,button:hover{color:var(--mint)}
+.brand{margin-right:auto;font-size:22px;letter-spacing:-1px;font-weight:bold}
+.brand svg{color:var(--mint)}
+.outline,button{background:transparent;border:1px solid #39434a;border-radius:8px;padding:12px 18px;color:white;font:inherit;cursor:pointer}
+header{position:relative;display:grid;grid-template-columns:49% 51%;align-items:center;padding:55px 0 65px}
+small{font:12px monospace;letter-spacing:1.6px;color:var(--mint)}
+h1{font-size:clamp(54px,5.9vw,84px);letter-spacing:-.064em;line-height:1.02;margin:24px 0}
+span{color:var(--mint)}
+p{color:#a5afb9;line-height:1.6;margin:0}
+header p{font-size:19px;max-width:465px}
+.actions{margin-top:34px;font-weight:bold;font-size:15px}
+.actions>*{padding:16px 22px;border-radius:8px}
+.primary{background:var(--mint);color:#071713}
+.primary:hover{background:white;color:black}
+canvas{width:110%;margin-left:-5%;aspect-ratio:1;pointer-events:none}
+section{display:grid;grid-template-columns:repeat(3,1fr);border-block:1px solid var(--line);padding:40px 0}
+article{padding:0 34px;border-left:1px solid var(--line)}
+article:first-child{padding-left:0;border:0}
+article svg{stroke:var(--mint);fill:none;width:30px;height:30px;stroke-width:1.6}
+h2{font-size:22px;letter-spacing:-.7px;margin:18px 0 10px}
+dialog{background:#11191e;color:white;border:1px solid #354149;border-radius:16px;width:min(600px,94%);padding:28px}
+dialog::backdrop{background:#020508cc}
+.command{margin:18px 0;background:#060a0c;padding:14px;overflow-wrap:anywhere}
+dialog a{color:var(--mint)}
+@media(max-width:800px){
+nav{gap:14px;height:72px}nav a:nth-child(2){display:none}.brand{font-size:18px;gap:6px}nav .outline{padding:9px}
+header,section{display:block}header{padding:54px 0 0}canvas{display:block;width:100%;margin:0}article{border:0;padding:16px 0}.actions>*{padding:14px}header p{font-size:17px}
+}
+</style>
+<style>
+nav{width:94%;max-width:1440px}
+main{display:grid;grid-template-columns:240px minmax(0,1fr) 210px;gap:4vw;width:94%;max-width:1440px;margin:0 auto}
+aside{position:sticky;top:0;max-height:100vh;overflow:auto;padding:32px 0;scrollbar-width:thin;scrollbar-color:#354149 transparent}
+aside a{display:block;font-size:14px;line-height:1.45;padding:7px 10px;color:#adb8c0;border-radius:6px}
+aside a:hover,[aria-current]{background:#16332f;color:var(--mint)}
+aside small{display:block;margin:24px 10px 10px;text-transform:uppercase}
+input{width:100%;background:#11191e;color:white;border:1px solid #354149;border-radius:7px;padding:12px}
+.doc{min-width:0;padding:48px 0 100px;line-height:1.7;color:#c3ccd1;overflow-wrap:anywhere}
+.doc h1{font-size:44px;letter-spacing:-.045em;margin:16px 0 28px}
+.doc h2{font-size:28px;margin-top:44px;border-top:1px solid var(--line);padding-top:26px}
+.doc :is(h1,h2,h3,strong){color:white;line-height:1.22}
+.doc p{color:inherit;margin:16px 0}
+.doc a{color:var(--mint);text-decoration:underline;text-underline-offset:3px}
+pre,code{background:#141e24;border-radius:5px;padding:3px 5px;font:14px/1.65 monospace}
+pre,table{overflow:auto;display:block}
+pre{padding:18px;border:1px solid #2a373f;color:#b2f9df}
+pre code{padding:0}
+table{border-collapse:collapse;font-size:14px}
+td,th{padding:10px;border:1px solid #354149;text-align:left}
+blockquote{border-left:3px solid var(--mint);padding-left:18px;margin:0}
+.doc footer{display:flex;justify-content:space-between;margin-top:48px}
+#menu{display:none}
+@media(max-width:1050px){main{grid-template-columns:230px minmax(0,1fr)}aside:last-child{display:none}}
+@media(max-width:800px){main{display:block;width:90%}aside:first-child{display:none;position:static;max-height:none}aside.open:first-child{display:block}#menu{display:block;margin-top:20px}.doc{padding-top:24px}.doc h1{font-size:34px}}
+</style><nav>
+<a class="brand" href="index.html"><svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 9 16 2 30 9 16 16Z M2 16 16 23 30 16 M2 23 16 30 30 23"/></svg>Orchestrator</a>
+<a href="index.html#features">Features</a>
+<a href="overview.html">Docs</a>
+<a class="outline" href="https://github.com/eghansah/orchestrator">GitHub ↗</a>
+</nav><main>
+<button id="menu" onclick="document.querySelector('aside').classList.toggle('open')">☰ Browse & search docs</button>
+<aside><input type="search" placeholder="Search documentation" aria-label="Search documentation">
+<div id="results" aria-live="polite"></div><div id="links"><small>Getting started</small><a  href="overview.html">Overview</a><a  href="install.html">Installation</a><a  href="server-setup.html">Public server</a><a  href="deploy.html">Manual deployment</a><small>Workloads</small><a  href="apps.html">Deploy an app</a><a  href="templates-secrets-config.html">Secrets and config</a><a  href="agents.html">Scripts and AI agents</a><small>Operations</small><a  href="production.html">Production guide</a><a  href="openbao-setup.html">OpenBao setup</a><a  href="mesh-acceptance.html">Mesh testing</a><small>Project</small><a  href="CHANGELOG.html">Changelog</a><a aria-current="page" href="roadmap.html">Roadmap</a><small>Design & development</small><a  href="app-secrets-design.html">App secrets design</a><a  href="claude-implementation-handoff.html">Claude implementation handoff</a><a  href="control-plane-worker-handoff.html">Control plane worker handoff</a><a  href="crond-design.html">Crond design</a><a  href="hardening-designs.html">Hardening designs</a><a  href="linux-workspaces-handoff.html">Linux workspaces handoff</a><a  href="log-forwarding-design.html">Log forwarding design</a><a  href="mesh-egress-fix-plan.html">Mesh egress fix plan</a><a  href="mesh-network.html">Mesh network</a><a  href="mesh-reliability-handoff.html">Mesh reliability handoff</a><a  href="mesh-wg-router.html">Mesh wg router</a><a  href="paas-design.html">Paas design</a><a  href="paas-implementation-plan.html">Paas implementation plan</a><a  href="services-menu-spec.html">Services menu spec</a><a  href="worker-roles-plan.html">Worker roles plan</a><a  href="workload-secrets-design.html">Workload secrets design</a></div></aside>
+<div class="doc"><small>PROJECT</small>
+<h1 id="roadmap-features-not-yet-implemented">Roadmap — features not yet implemented</h1>
+<p>A running list of planned features that are <strong>designed or intended but not yet
+built</strong>. Implemented features live in the code and <code>production.md</code>; this file is
+only for what's still ahead. Keep it current: when a feature ships, remove it
+here (and document the shipped behavior in <code>production.md</code>).</p>
+<p>Status legend: 🟢 designed (doc exists) · 🟡 sketched (notes only) · 🔴 idea (not yet thought through)</p>
+<hr/>
+<h2 id="per-service-workload-secrets">🟢 Per-service workload secrets</h2>
+<p>One OpenBao AppRole and path per service, fetched into <code>/run/secrets</code> by a
+small init binary, so values no longer pass through the leader.</p>
+<ul>
+<li><strong>Design:</strong> <a href="workload-secrets-design.html"><code>workload-secrets-design.md</code></a></li>
+<li><strong>Status:</strong> built for containers and compose stacks (<code>ctl</code>, web console,
+  installer, export/import); released in v0.2.0. Remaining: env delivery and
+  retiring <code>--secret ENV=name</code>. Later items are in the design doc.</li>
+</ul>
+<h2 id="paas-style-app-deployment">🟢 PaaS-style app deployment</h2>
+<p><code>ctl deploy</code> from a Compose file: build from GitHub, roll out, serve on a domain,
+attach a database, roll back.</p>
+<ul>
+<li><strong>Design:</strong> <a href="paas-design.html"><code>paas-design.md</code></a></li>
+<li><strong>Status:</strong> deploying an existing image works, see <a href="apps.html"><code>apps.md</code></a>.</li>
+<li><strong>Needs:</strong> rootless BuildKit, Postgres add-on, deploy tokens.</li>
+</ul>
+<h2 id="multi-service-apps">🟢 Multi-service apps</h2>
+<p><code>ctl deploy</code> takes one service today. We want to support a whole Compose file,
+running as one stack on one node, so a web app with a worker and a cache behaves
+as it does locally. Placing services separately across nodes can follow.</p>
+<ul>
+<li><strong>Status:</strong> wanted; not designed. Comes after the phases in
+  <a href="paas-implementation-plan.html"><code>paas-implementation-plan.md</code></a>. Until then,
+  <code>ctl stack</code> runs multi-service files without releases.</li>
+</ul>
+<h2 id="app-files-secrets-volumes-and-service-names">🟡 App files: secrets, volumes and service names</h2>
+<p>An app file (<code>ctl deploy</code>) holds one service. Several things a real app needs are
+not there yet. The workarounds use <code>ctl stack</code>, which has no releases or rollback.</p>
+<ul>
+<li><strong>Secrets.</strong> App files mount secrets as files (<a href="apps.html"><code>apps.md</code></a>). Want:
+  delivery as environment variables, generated values, and a console view. See
+  <a href="app-secrets-design.html"><code>app-secrets-design.md</code></a>. Rotating a secret that signs
+  sessions (such as a JWT key) logs everyone out; see the rotation policies below.</li>
+<li><strong>Volumes and databases.</strong> Apps cannot have volumes, so there is no Postgres as
+  an app. Use an external database, or a <code>ctl stack</code> workload with a volume
+  pinned to one node. The Postgres add-on under PaaS-style app deployment is the
+  same gap.</li>
+<li><strong>A stable internal address.</strong> An app cannot register itself as a named
+  service. <code>ctl service create</code> by hand gives it a port from 40000–42767, which
+  you learn afterwards. Want: a line in the app file that registers the service,
+  with a name and port known in advance.</li>
+</ul>
+<h2 id="app-releases-ordering">🟡 App releases: ordering</h2>
+<ul>
+<li><strong>Pre-deploy step and ordering.</strong> There is no migration job before a release
+  and no ordering between apps, so sequence deploys yourself, or run migrations
+  when the app starts.</li>
+</ul>
+<h2 id="control-plane-and-worker-roles-in-one-binary">🟢 Control-plane and worker roles in one binary</h2>
+<p>Run the same <code>orchestrator</code> binary as control plane, worker, or both. Keep Raft
+voting membership on control-plane nodes; deliver authenticated, node-scoped
+configuration and durable assignments to workers. Align node UI terminology
+with Kubernetes where behavior matches (Control Plane, Worker, Ready, Cordon,
+Uncordon and actual Drain).</p>
+<ul>
+<li><strong>Handoff:</strong> <a href="control-plane-worker-handoff.html"><code>control-plane-worker-handoff.md</code></a></li>
+<li><strong>Status:</strong> stage 1 (internal refactor) started; no worker role yet. Progress:
+  <a href="worker-roles-plan.html"><code>worker-roles-plan.md</code></a>.</li>
+<li><strong>Needs:</strong> agent/Raft decoupling, versioned worker protocol, scoped role
+  authorization, safe membership migration and multi-node acceptance. Preserve
+  combined-mode compatibility and existing mesh/Services behavior.</li>
+</ul>
+<h2 id="linux-workspaces-and-image-capture">🟢 Linux workspaces and image capture</h2>
+<p>Create an editable Linux container, access it through a browser terminal or
+optional SSH, install/test a legacy app through custom ports, then capture and
+publish an image for fresh deployments.</p>
+<ul>
+<li><strong>Handoff:</strong> <a href="linux-workspaces-handoff.html"><code>linux-workspaces-handoff.md</code></a></li>
+<li><strong>Status:</strong> proposed; runtime implementation and live compatibility pending.</li>
+<li><strong>Needs:</strong> non-destructive mutable-container lifecycle, authenticated PTY
+  sessions, ports that can change without losing edits, capture/publication
+  recovery and a durable registry. Systemd-dependent app compatibility is not
+  yet established.</li>
+</ul>
+<h2 id="mesh-network-userland-cross-node-private-network">🟢 Mesh network (userland cross-node private network)</h2>
+<p>Give every container its own cluster-routable private address over an
+unprivileged WireGuard overlay, so containers can listen on a real network
+instead of <code>localhost</code> and reach each other directly across nodes.</p>
+<ul>
+<li><strong>Design:</strong> <a href="mesh-network.html"><code>mesh-network.md</code></a></li>
+<li><strong>Reliability completion spec:</strong> <a href="mesh-reliability-handoff.html"><code>mesh-reliability-handoff.md</code></a>
+  (Compose and instance discovery, peer refresh, recovery, proxy compatibility,
+  diagnostics: implemented and unit-tested, see "Mesh discovery names" and
+  following sections in <code>production.md</code>). <strong>Pending:</strong> the live two-node
+  acceptance in <a href="mesh-acceptance.html"><code>mesh-acceptance.md</code></a> and the
+  <code>meshrouterd</code>/<code>nettest</code> image rebuild at the next release tag.</li>
+<li><strong>Unlocks:</strong> multiple replicas of a workload spread across nodes; clustered /
+  stateful apps that need to advertise their own address.</li>
+<li><strong>Default address range:</strong> <code>100.64.0.0/10</code> (configurable; must not overlap the
+  host LAN — this cluster's hosts use <code>10.*</code> and <code>192.168.*</code>).</li>
+<li><strong>Build order:</strong>
+  1. ✅ <code>Mesh*</code> fields on <code>types.Node</code> (pubkey, endpoint, subnet, addr) + proto/convert plumbing
+     (Node + HeartbeatRequest carry <code>mesh_pub_key</code>/<code>mesh_endpoint</code>; subnet/addr leader-assigned).
+  2. ✅ Leader-side <code>/24</code> allocator from the mesh CIDR (<code>allocMeshSubnet</code> in <code>internal/raft/fsm.go</code>,
+     assigned on <code>cmdRegisterNode</code>, stable across re-registration).
+  3. ◑ <code>meshd</code> reconcile loop (<code>internal/meshd</code>): persistent keypair + publish pubkey/endpoint via
+     self-register/heartbeat; bring up a userland WireGuard device and sync peers from Raft state on a
+     2 s loop (<code>--mesh</code> flag, off by default). <strong>Done:</strong> keypair, publish, peer sync, netstack-backed
+     device (no privileges). <strong>Deferred to step 4:</strong> the real kernel-TUN inside the rootlesskit netns so
+     <em>containers</em> (not just the orchestrator process) ride the mesh — <code>meshd.Device</code> is an interface, so
+     this is a second <code>DeviceFactory</code> alongside <code>NewNetstackDevice</code>.
+  4. ◑ Per-node <code>mesh0</code> nerdctl network on the node's <code>/24</code>; attach containers. <strong>Done:</strong> <code>meshNetworkLoop</code>
+     waits for the leader-assigned subnet, then <code>nc.EnsureMeshNetwork</code> creates/recreates <code>mesh0</code>
+     (subnet=node's /24, gateway=node's MeshAddr); single-container runs attach via <code>--network mesh0</code>
+     (<code>buildRunArgs</code>); compose stacks attach via <code>injectMeshNetwork</code> (rewrites YAML: adds
+     <code>mesh0: {external: true}</code> to top-level networks, appends <code>mesh0</code> to each service — preserving
+     <code>default</code> when the service had no prior networks key); all paths tested.
+     <strong>Remaining (needs a live rootless host — untestable in CI):</strong> the cross-node data path — put
+     <code>wg0</code> + a <code>&lt;meshCIDR&gt;→wg0</code> route inside the RootlessKit netns and forward inbound WireGuard UDP
+     into it, so a <code>mesh0</code> container on node A reaches node B's containers (the netstack device only
+     gives the <em>orchestrator process</em> mesh reachability). Approach: a managed WireGuard router
+     container (<code>meshrouterd</code>, <code>--network host</code> = RootlessKit netns) — design + tasks (4b) in
+     <a href="mesh-wg-router.html"><code>mesh-wg-router.md</code></a>.
+     <strong>Shipped since:</strong> <code>meshrouterd</code> (embedded image) and the <code>--internal</code> mesh0 + conflist route
+     injection fix; verified on a single host. <strong>Still pending:</strong> verification of cross-node container
+     traffic on a real multi-node cluster.
+  5. ✅ <code>Replicas</code> field on <code>Workload</code> + reconciler fan-out across distinct nodes (continuously
+     reconciled; see "Replicas" in <code>production.md</code>).
+  6. ◑ <code>*.mesh</code> DNS → standalone workload/replica-group/instance names and
+     Compose service/ordinal names (<code>api.shop</code>, <code>api-1.shop</code>, <code>api.shop-0</code>),
+     multi-A. Implemented; awaiting live two-node acceptance.
+  7. Retire east-west <code>ForwardHTTP</code> tunneling + internal <code>SystemPort</code> remaps after
+     direct mesh reachability is verified for each caller. The reliability
+     completion spec preserves reachable published-port backends for host proxyd.</li>
+<li><strong>Open questions:</strong> load-balancing style (multi-A DNS by default vs. optional
+  <code>--vip</code>); NAT traversal / relay for nodes behind routers (deferred); MTU
+  default (~1380); kernel-WireGuard fast path when the module is present.</li>
+</ul>
+<h2 id="openbao-secret-rotation-policies">🟡 OpenBao secret rotation policies</h2>
+<p>The Level 1 foundation (token auth, KV v2, orchestrator-mediated injection) has
+shipped. What remains is the per-secret rotation policy system:</p>
+<ul>
+<li><strong>Rotation = per-secret policy (no global default; chosen at <code>ctl secret create</code>):</strong>
+  | Policy | Behavior | For |
+  |---|---|---|
+  | <code>manual</code> | store new version, report stale set; no auto restart | config / non-critical |
+  | <code>restart</code> | rolling restart of dependents | secrets where old &amp; new can briefly coexist, or values only read at boot |
+  | <code>cutover</code> | stop dependents → run self-rotation hook → start them | mutual shared credentials (e.g. DB password) the system can rotate itself |
+  | <code>external</code> | rotated out-of-band; watch the OpenBao path, restart/reload dependents on change | credentials the user genuinely cannot change |</li>
+<li><strong>DB secrets default to <code>cutover</code>.</strong> No DB root, but a login user can change its
+    <strong>own</strong> password (<code>ALTER ROLE CURRENT_USER PASSWORD …</code> / <code>ALTER USER USER() …</code>), so
+    the hook connects <em>as the app user</em> and self-rotates, then updates OpenBao, then
+    restarts dependents. The user controls timing → tight window, not a surprise.</li>
+<li><strong>Why not the elegant options:</strong> <code>dynamic</code> (per-instance leases) and overlapping
+    credentials both need <code>CREATE ROLE</code>/admin on the DB, which the user lacks — off the
+    table. <code>cutover</code> is a single shared credential, so a brief window where un-restarted
+    apps hold the old password is unavoidable (no zero-downtime overlap without CREATEROLE).</li>
+<li><strong>Caveats:</strong> self-password-change breaks under external/IAM auth and some managed DBs;
+  replicas exist, but there is no rolling-restart orchestration across them yet, so
+  <code>restart</code>/<code>cutover</code> would be a brief blip per instance rather than a coordinated roll.</li>
+<li><strong>Needs:</strong> design doc; rolling-restart support across replicas.</li>
+</ul>
+<h2 id="local-users-sign-in-without-a-directory">🟡 Local users (sign-in without a directory)</h2>
+<p>Console and <code>ctl login</code> users exist only as an LDAP/AD allowlist today: the
+password is checked against the directory, and the one other login is the shared
+<code>admin</code> password, which stops working once any user exists. A site with no
+directory has no way to give people their own accounts.</p>
+<ul>
+<li><strong>Idea:</strong> local users as a second, <strong>opt-in</strong> provider next to LDAP. Same
+  accounts list and MFA; passwords set with <code>ctl user create</code> / <code>ctl user passwd</code>
+  (with <code>--json</code>); the shared <code>admin</code> login stays as first-run and break-glass.</li>
+<li><strong>Open decision, where the hash lives:</strong></li>
+<li><em>In the cluster state</em> (argon2id, salted): simple, but the hash is on every
+    node, in the Raft log and in snapshots and backups, and an old hash stays in
+    the log until compaction. Needs a new Raft command (and a protocol bump), so every
+    node is upgraded first; check how an older binary handles an unknown command
+    before shipping.</li>
+<li><em>In OpenBao userpass</em>: no hash ever enters the cluster state, but nobody can
+    sign in with a password while OpenBao is sealed (after every reboot), and it
+    is a single instance that not every cluster has.</li>
+<li><strong>Also wanted either way:</strong> send logins to the leader. The failed-attempt
+  limiter and the sessions live in each node's memory, so guesses spread across N
+  nodes get N times the allowance. This applies to LDAP logins today too.</li>
+<li><strong>Must not leak:</strong> the hash stays out of the API, the export bundle and logs;
+  an unknown user takes as long to refuse as a wrong password.</li>
+<li><strong>Status:</strong> discussed, not designed. No design doc yet. Local accounts also
+  lose the directory's central lockout and instant offboarding, so disabling a
+  leaver becomes a manual step; the docs would have to say so.</li>
+</ul>
+<h2 id="network-isolation-per-workload-network-segmentation">🔴 Network isolation (per-workload network segmentation)</h2>
+<p>Let a user create named networks and assign a workload to one at creation
+time, so unrelated workloads aren't reachable from each other by default.</p>
+<ul>
+<li><strong>Current state:</strong> no isolation exists. Every container that joins <code>mesh0</code>
+  shares one flat cluster-wide overlay; compose stacks only get whatever
+  default network <code>nerdctl compose</code> creates per project (unmanaged).</li>
+<li><strong>Split into two different problems:</strong></li>
+<li>Local isolation (a workload not on <code>mesh0</code>, or on a second nerdctl bridge
+    network) is cheap: a <code>Network</code> field on <code>ContainerSpec</code>/<code>ComposeStackSpec</code>
+    plus <code>nerdctl network create</code>.</li>
+<li>Cross-node isolation is the hard part — rootless mode has no
+    iptables/<code>CAP_NET_ADMIN</code>, so segmenting the WireGuard overlay itself means
+    either per-network mesh subnets/keys or an allow-list layer in
+    <code>meshrouterd</code>, not just a flag.</li>
+<li><strong>Needs:</strong> decide scope (local-only first vs. full mesh segmentation);
+  design doc once scoped.</li>
+</ul>
+<p><strong>Wanted: DMZ / server farm / database segmentation.</strong> The usual three tiers as
+a real security boundary. Isolation above is only part of it; it also needs:</p>
+<ul>
+<li>choosing nodes for a workload by label (not designed);</li>
+<li>DMZ nodes that hold no cluster secrets and cannot command other nodes (the
+  worker role below). Today every member gets the whole cluster state;</li>
+<li>the same for a database zone, including managed databases from the PaaS plan.</li>
+</ul>
+<p>Node labels alone would look like segmentation without protecting anything.
+Until then, keep the DMZ and the database outside the cluster. Revisit after the
+PaaS phases.</p>
+<h2 id="log-forwarding-live">🟢 Log forwarding (live)</h2>
+<p>Ship each workload's log lines, as produced, to a cluster-configured
+destination — Grafana/Loki, syslog, or a generic webhook — instead of the
+current per-node, on-demand <code>nerdctl logs</code> fetch.</p>
+<ul>
+<li><strong>Design:</strong> <a href="log-forwarding-design.html"><code>log-forwarding-design.md</code></a></li>
+<li><strong>Settled:</strong> agent-local <code>nerdctl logs -f</code> tail per forwarding-enabled
+  container, best-effort delivery (never blocks the container), three sink
+  types (<code>syslog</code>, <code>webhook</code>, <code>loki</code> — <code>loki</code> direct-pushes to Grafana's
+  usual log backend without needing Promtail/Alloy as a middle hop).
+  Directly relevant to <a href="crond-design.html">crond</a>, whose firing history
+  currently only stores a captured stderr/stdout <em>tail</em> per firing.</li>
+<li><strong>Scope note:</strong> explicitly live-forwarding only. Long-term/archival storage
+  (e.g. rotating per-workload-per-day files periodically copied somewhere
+  like SharePoint) is a <strong>separate</strong> future problem with a different
+  reliability bar — see the next entry.</li>
+<li><strong>Needs:</strong> implementation, following the rollout order in the design doc.</li>
+</ul>
+<h2 id="log-archival-long-term-retention">🔴 Log archival (long-term retention)</h2>
+<p>Durable, queryable-later storage of logs beyond what a live log-forwarding
+destination (e.g. Loki) retains — e.g. rotating flat files per workload/day,
+uploaded to external document/object storage once closed out.</p>
+<ul>
+<li><strong>Why separate from live forwarding:</strong> archival wants completeness (don't
+  lose data); live forwarding is explicitly best-effort (never block the
+  container). Conflating the two would drag live forwarding's reliability
+  bar up for no benefit, or archival's down to something unsafe to rely on.</li>
+<li><strong>Notes from initial discussion:</strong> open-source log stores (Loki,
+  VictoriaLogs, OpenSearch) all use internal chunk/index formats, not
+  human-readable per-source files — none of them are natively "copyable" to
+  something like SharePoint. A real archival path likely means a distinct
+  rotating-file sink plus a periodic upload job (a natural fit for
+  <a href="crond-design.html">crond</a>) rather than exporting from the
+  live log store after the fact. SharePoint itself isn't a supported backend
+  for any of those log stores (no S3/GCS/Blob-compatible API) — if the goal
+  is "keep it in Microsoft's cloud," Azure Blob Storage is the actual fit,
+  not SharePoint.</li>
+<li><strong>Needs:</strong> scoping — what "long-term" means (retention window, compliance
+  driver?), design doc once scoped.</li>
+</ul>
+<h2 id="follow-ups-to-ctl-inspect-ctl-logs-ctl-doctor-and-ctl-stack-update">🟡 Follow-ups to <code>ctl inspect</code>, <code>ctl logs</code>, <code>ctl doctor</code> and <code>ctl stack --update</code></h2>
+<p>Shipped in v0.4.7 (see <code>production.md</code>); these are what was left out.</p>
+<ul>
+<li><strong>Web console views.</strong> The three diagnostics and the stack update exist in
+  <code>ctl</code>, <code>--json</code> and MCP only. The console has no workload "why is it not
+  running" panel, log viewer, readiness page or stack update button.</li>
+<li><strong>Durable error history.</strong> <code>ctl inspect</code> takes the last placement error and
+  retry reason from the leader's memory, so a leader change empties them. Keeping
+  them in the Raft log would cost a write per failed attempt; a bounded
+  per-workload "last failure" record is the likely shape.</li>
+<li><strong>Cluster-wide <code>ctl doctor</code>.</strong> Each run checks the node it is connected to
+  (registry access, resolver order, listeners, the host HAProxy). Running it on
+  every node and merging the results would need a node-to-node call, like the one
+  <code>ctl logs</code> uses.</li>
+<li><strong>Stack update gaps.</strong> A replicated stack rolls one replica per cycle with no
+  immediate rollback. Anonymous volumes are kept on update but not reused by the
+  new containers.</li>
+<li><strong>arm64 node releases.</strong> <code>make release</code> needs QEMU or an arm64 builder for the
+  arm64 embedded images; v0.4.x ships linux/amd64 nodes only.</li>
+<li><strong>Live verification.</strong> <code>ctl logs</code> and <code>ctl stack --update</code> were tested with
+  fakes only, not against a multi-node cluster with real nerdctl.</li>
+</ul>
+<hr/>
+<h2 id="how-to-use-this-file">How to use this file</h2>
+<ul>
+<li>Add a feature here the moment it's planned, even as a 🔴 one-liner.</li>
+<li>Link to its design doc once one exists; promote 🔴 → 🟡 → 🟢 as it firms up.</li>
+<li>When it ships: delete the entry and record the real behavior in <code>production.md</code>.</li>
+</ul><footer><a href="CHANGELOG.html">← Changelog</a><a href="app-secrets-design.html">App secrets design →</a></footer></div>
+<aside><small>ON THIS PAGE</small><a href="#per-service-workload-secrets">🟢 Per-service workload secrets</a><a href="#paas-style-app-deployment">🟢 PaaS-style app deployment</a><a href="#multi-service-apps">🟢 Multi-service apps</a><a href="#app-files-secrets-volumes-and-service-names">🟡 App files: secrets, volumes and service names</a><a href="#app-releases-ordering">🟡 App releases: ordering</a><a href="#control-plane-and-worker-roles-in-one-binary">🟢 Control-plane and worker roles in one binary</a><a href="#linux-workspaces-and-image-capture">🟢 Linux workspaces and image capture</a><a href="#mesh-network-userland-cross-node-private-network">🟢 Mesh network (userland cross-node private network)</a><a href="#openbao-secret-rotation-policies">🟡 OpenBao secret rotation policies</a><a href="#local-users-sign-in-without-a-directory">🟡 Local users (sign-in without a directory)</a><a href="#network-isolation-per-workload-network-segmentation">🔴 Network isolation (per-workload network segmentation)</a><a href="#log-forwarding-live">🟢 Log forwarding (live)</a><a href="#log-archival-long-term-retention">🔴 Log archival (long-term retention)</a><a href="#follow-ups-to-ctl-inspect-ctl-logs-ctl-doctor-and-ctl-stack-update">🟡 Follow-ups to ctl inspect, ctl logs, ctl doctor and ctl stack --update</a><a href="#how-to-use-this-file">How to use this file</a></aside></main>
+<script src="search.js"></script></html>

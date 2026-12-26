@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mesh testing · Orchestrator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090d10;color:#f5f7fa;font:16px Arial,sans-serif;--mint:#6fffd2;--line:#253036}
+main,nav{width:min(1160px,90%);margin:auto}
+nav,.brand,.actions,nav a,button,.command{display:flex;align-items:center;gap:12px}
+nav{height:86px;border-bottom:1px solid var(--line);gap:34px;font-size:14px}
+a{color:inherit;text-decoration:none}
+a:hover,button:hover{color:var(--mint)}
+.brand{margin-right:auto;font-size:22px;letter-spacing:-1px;font-weight:bold}
+.brand svg{color:var(--mint)}
+.outline,button{background:transparent;border:1px solid #39434a;border-radius:8px;padding:12px 18px;color:white;font:inherit;cursor:pointer}
+header{position:relative;display:grid;grid-template-columns:49% 51%;align-items:center;padding:55px 0 65px}
+small{font:12px monospace;letter-spacing:1.6px;color:var(--mint)}
+h1{font-size:clamp(54px,5.9vw,84px);letter-spacing:-.064em;line-height:1.02;margin:24px 0}
+span{color:var(--mint)}
+p{color:#a5afb9;line-height:1.6;margin:0}
+header p{font-size:19px;max-width:465px}
+.actions{margin-top:34px;font-weight:bold;font-size:15px}
+.actions>*{padding:16px 22px;border-radius:8px}
+.primary{background:var(--mint);color:#071713}
+.primary:hover{background:white;color:black}
+canvas{width:110%;margin-left:-5%;aspect-ratio:1;pointer-events:none}
+section{display:grid;grid-template-columns:repeat(3,1fr);border-block:1px solid var(--line);padding:40px 0}
+article{padding:0 34px;border-left:1px solid var(--line)}
+article:first-child{padding-left:0;border:0}
+article svg{stroke:var(--mint);fill:none;width:30px;height:30px;stroke-width:1.6}
+h2{font-size:22px;letter-spacing:-.7px;margin:18px 0 10px}
+dialog{background:#11191e;color:white;border:1px solid #354149;border-radius:16px;width:min(600px,94%);padding:28px}
+dialog::backdrop{background:#020508cc}
+.command{margin:18px 0;background:#060a0c;padding:14px;overflow-wrap:anywhere}
+dialog a{color:var(--mint)}
+@media(max-width:800px){
+nav{gap:14px;height:72px}nav a:nth-child(2){display:none}.brand{font-size:18px;gap:6px}nav .outline{padding:9px}
+header,section{display:block}header{padding:54px 0 0}canvas{display:block;width:100%;margin:0}article{border:0;padding:16px 0}.actions>*{padding:14px}header p{font-size:17px}
+}
+</style>
+<style>
+nav{width:94%;max-width:1440px}
+main{display:grid;grid-template-columns:240px minmax(0,1fr) 210px;gap:4vw;width:94%;max-width:1440px;margin:0 auto}
+aside{position:sticky;top:0;max-height:100vh;overflow:auto;padding:32px 0;scrollbar-width:thin;scrollbar-color:#354149 transparent}
+aside a{display:block;font-size:14px;line-height:1.45;padding:7px 10px;color:#adb8c0;border-radius:6px}
+aside a:hover,[aria-current]{background:#16332f;color:var(--mint)}
+aside small{display:block;margin:24px 10px 10px;text-transform:uppercase}
+input{width:100%;background:#11191e;color:white;border:1px solid #354149;border-radius:7px;padding:12px}
+.doc{min-width:0;padding:48px 0 100px;line-height:1.7;color:#c3ccd1;overflow-wrap:anywhere}
+.doc h1{font-size:44px;letter-spacing:-.045em;margin:16px 0 28px}
+.doc h2{font-size:28px;margin-top:44px;border-top:1px solid var(--line);padding-top:26px}
+.doc :is(h1,h2,h3,strong){color:white;line-height:1.22}
+.doc p{color:inherit;margin:16px 0}
+.doc a{color:var(--mint);text-decoration:underline;text-underline-offset:3px}
+pre,code{background:#141e24;border-radius:5px;padding:3px 5px;font:14px/1.65 monospace}
+pre,table{overflow:auto;display:block}
+pre{padding:18px;border:1px solid #2a373f;color:#b2f9df}
+pre code{padding:0}
+table{border-collapse:collapse;font-size:14px}
+td,th{padding:10px;border:1px solid #354149;text-align:left}
+blockquote{border-left:3px solid var(--mint);padding-left:18px;margin:0}
+.doc footer{display:flex;justify-content:space-between;margin-top:48px}
+#menu{display:none}
+@media(max-width:1050px){main{grid-template-columns:230px minmax(0,1fr)}aside:last-child{display:none}}
+@media(max-width:800px){main{display:block;width:90%}aside:first-child{display:none;position:static;max-height:none}aside.open:first-child{display:block}#menu{display:block;margin-top:20px}.doc{padding-top:24px}.doc h1{font-size:34px}}
+</style><nav>
+<a class="brand" href="index.html"><svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 9 16 2 30 9 16 16Z M2 16 16 23 30 16 M2 23 16 30 30 23"/></svg>Orchestrator</a>
+<a href="index.html#features">Features</a>
+<a href="overview.html">Docs</a>
+<a class="outline" href="https://github.com/eghansah/orchestrator">GitHub ↗</a>
+</nav><main>
+<button id="menu" onclick="document.querySelector('aside').classList.toggle('open')">☰ Browse & search docs</button>
+<aside><input type="search" placeholder="Search documentation" aria-label="Search documentation">
+<div id="results" aria-live="polite"></div><div id="links"><small>Getting started</small><a  href="overview.html">Overview</a><a  href="install.html">Installation</a><a  href="server-setup.html">Public server</a><a  href="deploy.html">Manual deployment</a><small>Workloads</small><a  href="apps.html">Deploy an app</a><a  href="templates-secrets-config.html">Secrets and config</a><a  href="agents.html">Scripts and AI agents</a><small>Operations</small><a  href="production.html">Production guide</a><a  href="openbao-setup.html">OpenBao setup</a><a aria-current="page" href="mesh-acceptance.html">Mesh testing</a><small>Project</small><a  href="CHANGELOG.html">Changelog</a><a  href="roadmap.html">Roadmap</a><small>Design & development</small><a  href="app-secrets-design.html">App secrets design</a><a  href="claude-implementation-handoff.html">Claude implementation handoff</a><a  href="control-plane-worker-handoff.html">Control plane worker handoff</a><a  href="crond-design.html">Crond design</a><a  href="hardening-designs.html">Hardening designs</a><a  href="linux-workspaces-handoff.html">Linux workspaces handoff</a><a  href="log-forwarding-design.html">Log forwarding design</a><a  href="mesh-egress-fix-plan.html">Mesh egress fix plan</a><a  href="mesh-network.html">Mesh network</a><a  href="mesh-reliability-handoff.html">Mesh reliability handoff</a><a  href="mesh-wg-router.html">Mesh wg router</a><a  href="paas-design.html">Paas design</a><a  href="paas-implementation-plan.html">Paas implementation plan</a><a  href="services-menu-spec.html">Services menu spec</a><a  href="worker-roles-plan.html">Worker roles plan</a><a  href="workload-secrets-design.html">Workload secrets design</a></div></aside>
+<div class="doc"><small>OPERATIONS</small>
+<h1 id="mesh-two-node-acceptance-runbook">Mesh two-node acceptance runbook</h1>
+<p>Live acceptance for <a href="mesh-reliability-handoff.html">mesh-reliability-handoff.md</a>.
+Unit tests and the isolated userspace WireGuard test do not cover kernel TUN,
+CNI forwarding, RootlessKit UDP forwarding or two physical hosts; this does.
+Do not mark the mesh verified until every check below passes and its evidence
+is recorded in the results table at the end.</p>
+<h2 id="prerequisites">Prerequisites</h2>
+<ul>
+<li>Two Linux hosts, <code>node-a</code> and <code>node-b</code>, rootless nerdctl, cgroup v2,
+  <code>/dev/net/tun</code>, the same release <code>dist/orchestrator-full</code> and <code>dist/proxyd</code>.</li>
+<li>Both started with <code>--mesh --dns-addr &lt;data-ip&gt;:5353</code>, distinct data IPs, and
+  WireGuard UDP (<code>--mesh-listen-port</code>, default 51820) reachable between them.</li>
+<li>The test image needs <code>socat</code>; mirror one into a reachable registry or allow
+  the <code>apk add</code> below. Run all <code>ctl</code> commands against the leader.</li>
+</ul>
+<p>Record before starting:</p>
+<pre><code class="language-bash">date -u +%FT%TZ
+orchestrator --version; nerdctl version --format '{{.Client.Version}}'
+uname -r; cat /etc/os-release | head -2
+ctl nodes                                   # IDs, subnets
+ctl network troubleshoot &gt; before-&lt;node&gt;.txt  # on each node: MESH section
+</code></pre>
+<p>Expected: each node shows its own <code>/24</code>, <code>network: ok</code>, <code>peers: 1 configured of
+1 other nodes</code>, <code>udp forward: ok</code>, <code>router … gateway: ok</code>, <code>dns: ok</code>. Record the
+namespace (<code>--namespace</code>, default <code>orchestrator</code>) and mesh CIDR.</p>
+<h2 id="workloads">Workloads</h2>
+<p>No IngressRules, Services or <code>-p</code> published ports are created.</p>
+<pre><code class="language-bash">ECHO='apk add --no-cache socat &gt;/dev/null &amp;&amp; (socat UDP-RECVFROM:9001,fork EXEC:cat &amp;) &amp;&amp; exec socat TCP-LISTEN:9000,fork,reuseaddr EXEC:cat'
+ctl run --name echo --replicas 2 alpine:3.20 sh -c "$ECHO"     # echo-0, echo-1: one per node
+ctl run --name client --replicas 2 alpine:3.20 sh -c 'apk add --no-cache socat bind-tools &gt;/dev/null &amp;&amp; sleep infinity'
+
+cat &gt; shop.yml &lt;&lt;EOF
+services:
+  api:
+    image: alpine:3.20
+    command: ["sh", "-c", "$ECHO"]
+  db:
+    image: alpine:3.20
+    command: ["sh", "-c", "$ECHO"]
+EOF
+sed 's/^  api:/  web:/' shop.yml &gt; blog.yml
+ctl stack --name shop -f shop.yml
+ctl stack --name blog -f blog.yml
+ctl ps     # shop and blog must be on different nodes; least-loaded placement alternates.
+</code></pre>
+<p>If <code>shop</code> and <code>blog</code> landed on the same node, <code>ctl rm</code> the later one and
+resubmit after the other node gains load. Note which node runs <code>echo-0</code>,
+<code>client-0</code>, <code>shop</code> and <code>blog</code>.</p>
+<h2 id="matrix">Matrix</h2>
+<p>Run each probe from a container on one node to a target on the <strong>other</strong> node,
+then swap directions. <code>X</code> is the client container on the source node (for
+example <code>client-0</code>, or <code>shop-api-1</code> for a Compose source).</p>
+<pre><code class="language-bash">probe() {  # probe &lt;container&gt; &lt;name-or-ip&gt;
+  nerdctl --namespace orchestrator exec "$1" sh -c "
+    getent hosts $2 || nslookup $2;
+    echo tcp-$$ | socat -T3 - TCP:$2:9000;
+    echo udp-$$ | socat -T3 - UDP:$2:9001"
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Source</th>
+<th>Destination</th>
+<th>Commands (both directions)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Standalone</td>
+<td>Standalone</td>
+<td><code>probe client-0 echo-1.mesh</code>; <code>probe client-0 &lt;echo-1 mesh IP&gt;</code></td>
+</tr>
+<tr>
+<td>Standalone</td>
+<td>Compose</td>
+<td><code>probe client-0 api.shop.mesh</code>; <code>probe client-0 api-1.shop.mesh</code>; direct IP</td>
+</tr>
+<tr>
+<td>Compose</td>
+<td>Standalone</td>
+<td><code>probe shop-api-1 echo-1.mesh</code>; direct IP</td>
+</tr>
+<tr>
+<td>Compose</td>
+<td>Compose (other stack)</td>
+<td><code>probe shop-api-1 web.blog.mesh</code>; <code>probe blog-web-1 api.shop.mesh</code>; direct IP</td>
+</tr>
+<tr>
+<td>Any</td>
+<td>Replica group / instances</td>
+<td><code>nslookup echo.mesh</code> lists both IPs exactly; <code>probe client-0 echo-0.mesh</code> and <code>echo-1.mesh</code></td>
+</tr>
+</tbody>
+</table>
+<p>Each probe must print the resolved IP and echo back both payloads. Also check
+<code>db.shop.mesh</code> answers only the db IP, <code>shop.mesh</code> and <code>api.mesh</code> are NXDOMAIN,
+and <code>ctl network troubleshoot --target api.shop.mesh:9000</code> on each node reports
+<code>OK</code> for <code>bridge+mesh0</code>. Capture <code>traffic=verified</code> and the peer <code>handshake</code>,
+<code>rx</code>, <code>tx</code> values before and after the probes; never capture <code>private.key</code>.</p>
+<h2 id="recovery-scenarios">Recovery scenarios</h2>
+<p>Repeat the relevant probes after each, recording the time to convergence
+(target ≤ 45 s for healthy changes; ≤ 135 s for report-loss expiry with a fresh,
+non-caching resolver):</p>
+<ol>
+<li><strong>Recreated target:</strong> <code>nerdctl rm -f echo-1</code>; wait for re-placement; the
+   <code>echo-1.mesh</code> answer changes to the new IP.</li>
+<li><strong>Restarts, one at a time:</strong> orchestrator on node-b; <code>nerdctl restart
+   meshrouterd</code>; reboot node-b. Status shows router recovery (<code>observed</code> fresh,
+   <code>gateway: ok</code>, <code>dns: ok</code>).</li>
+<li><strong>Endpoint/key change:</strong> restart node-b with a different <code>--mesh-endpoint</code>
+   port (forwarded), then with a restored older <code>private.key</code> backup. <code>ctl nodes</code>
+   shows the new facts with the <strong>same</strong> subnet; traffic resumes without
+   restarting node-a.</li>
+<li><strong>Report loss:</strong> stop node-b's orchestrator; its records disappear from
+   node-a's DNS within 135 s. (There is no node-removal command yet; when one
+   exists, its peer must also disappear from node-a's status.)</li>
+<li><strong>Network drift:</strong> on node-a, pin the network with an unmanaged container,
+   <code>nerdctl run -d --name pin --network mesh0 alpine sleep 1d</code>, then corrupt the
+   route (<code>sed -i 's/"routes": \[.*\]/"routes": []/'</code> on the mesh0 conflist from
+   <code>nerdctl network inspect --mode native mesh0</code>). Status reports drift and the
+   blocking <code>pin</code> container; no workload is removed. <code>nerdctl rm -f pin</code>: the
+   migration runs, ingressd returns, workloads are re-placed, Compose stacks are
+   restored (<code>pending_compose</code> empties).</li>
+<li><strong>Failed Compose recovery:</strong> during a migration, make <code>shop</code> fail (for
+   example temporarily point its image at an unreachable registry in
+   <code>&lt;data-dir&gt;/stacks/shop/docker-compose.yml</code>); <code>pending_compose</code> stays <code>[shop]</code>
+   across an orchestrator restart and clears once fixed.</li>
+<li><strong>Stopped ingressd:</strong> stop ingressd in the console, restart the orchestrator
+   and trigger a migration: ingressd stays stopped; mesh probes still succeed.</li>
+</ol>
+<p>Finally verify ordinary egress (<code>nerdctl exec client-0 wget -qO- https://example.com</code>),
+Compose-local aliases (<code>nerdctl exec shop-api-1 getent hosts db</code>), an existing
+<code>.svc.local</code> TCP Service, and ingress through each node.</p>
+<h2 id="cleanup">Cleanup</h2>
+<pre><code class="language-bash">ctl rm &lt;echo id&gt; &lt;client id&gt; &lt;shop id&gt; &lt;blog id&gt;
+nerdctl --namespace orchestrator rm -f pin 2&gt;/dev/null
+</code></pre>
+<h2 id="results">Results</h2>
+<table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Node pair / direction</th>
+<th>Timestamp</th>
+<th>Result</th>
+<th>Evidence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(fill in)</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table><footer><a href="openbao-setup.html">← OpenBao setup</a><a href="CHANGELOG.html">Changelog →</a></footer></div>
+<aside><small>ON THIS PAGE</small><a href="#prerequisites">Prerequisites</a><a href="#workloads">Workloads</a><a href="#matrix">Matrix</a><a href="#recovery-scenarios">Recovery scenarios</a><a href="#cleanup">Cleanup</a><a href="#results">Results</a></aside></main>
+<script src="search.js"></script></html>

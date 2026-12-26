@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mesh wg router · Orchestrator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090d10;color:#f5f7fa;font:16px Arial,sans-serif;--mint:#6fffd2;--line:#253036}
+main,nav{width:min(1160px,90%);margin:auto}
+nav,.brand,.actions,nav a,button,.command{display:flex;align-items:center;gap:12px}
+nav{height:86px;border-bottom:1px solid var(--line);gap:34px;font-size:14px}
+a{color:inherit;text-decoration:none}
+a:hover,button:hover{color:var(--mint)}
+.brand{margin-right:auto;font-size:22px;letter-spacing:-1px;font-weight:bold}
+.brand svg{color:var(--mint)}
+.outline,button{background:transparent;border:1px solid #39434a;border-radius:8px;padding:12px 18px;color:white;font:inherit;cursor:pointer}
+header{position:relative;display:grid;grid-template-columns:49% 51%;align-items:center;padding:55px 0 65px}
+small{font:12px monospace;letter-spacing:1.6px;color:var(--mint)}
+h1{font-size:clamp(54px,5.9vw,84px);letter-spacing:-.064em;line-height:1.02;margin:24px 0}
+span{color:var(--mint)}
+p{color:#a5afb9;line-height:1.6;margin:0}
+header p{font-size:19px;max-width:465px}
+.actions{margin-top:34px;font-weight:bold;font-size:15px}
+.actions>*{padding:16px 22px;border-radius:8px}
+.primary{background:var(--mint);color:#071713}
+.primary:hover{background:white;color:black}
+canvas{width:110%;margin-left:-5%;aspect-ratio:1;pointer-events:none}
+section{display:grid;grid-template-columns:repeat(3,1fr);border-block:1px solid var(--line);padding:40px 0}
+article{padding:0 34px;border-left:1px solid var(--line)}
+article:first-child{padding-left:0;border:0}
+article svg{stroke:var(--mint);fill:none;width:30px;height:30px;stroke-width:1.6}
+h2{font-size:22px;letter-spacing:-.7px;margin:18px 0 10px}
+dialog{background:#11191e;color:white;border:1px solid #354149;border-radius:16px;width:min(600px,94%);padding:28px}
+dialog::backdrop{background:#020508cc}
+.command{margin:18px 0;background:#060a0c;padding:14px;overflow-wrap:anywhere}
+dialog a{color:var(--mint)}
+@media(max-width:800px){
+nav{gap:14px;height:72px}nav a:nth-child(2){display:none}.brand{font-size:18px;gap:6px}nav .outline{padding:9px}
+header,section{display:block}header{padding:54px 0 0}canvas{display:block;width:100%;margin:0}article{border:0;padding:16px 0}.actions>*{padding:14px}header p{font-size:17px}
+}
+</style>
+<style>
+nav{width:94%;max-width:1440px}
+main{display:grid;grid-template-columns:240px minmax(0,1fr) 210px;gap:4vw;width:94%;max-width:1440px;margin:0 auto}
+aside{position:sticky;top:0;max-height:100vh;overflow:auto;padding:32px 0;scrollbar-width:thin;scrollbar-color:#354149 transparent}
+aside a{display:block;font-size:14px;line-height:1.45;padding:7px 10px;color:#adb8c0;border-radius:6px}
+aside a:hover,[aria-current]{background:#16332f;color:var(--mint)}
+aside small{display:block;margin:24px 10px 10px;text-transform:uppercase}
+input{width:100%;background:#11191e;color:white;border:1px solid #354149;border-radius:7px;padding:12px}
+.doc{min-width:0;padding:48px 0 100px;line-height:1.7;color:#c3ccd1;overflow-wrap:anywhere}
+.doc h1{font-size:44px;letter-spacing:-.045em;margin:16px 0 28px}
+.doc h2{font-size:28px;margin-top:44px;border-top:1px solid var(--line);padding-top:26px}
+.doc :is(h1,h2,h3,strong){color:white;line-height:1.22}
+.doc p{color:inherit;margin:16px 0}
+.doc a{color:var(--mint);text-decoration:underline;text-underline-offset:3px}
+pre,code{background:#141e24;border-radius:5px;padding:3px 5px;font:14px/1.65 monospace}
+pre,table{overflow:auto;display:block}
+pre{padding:18px;border:1px solid #2a373f;color:#b2f9df}
+pre code{padding:0}
+table{border-collapse:collapse;font-size:14px}
+td,th{padding:10px;border:1px solid #354149;text-align:left}
+blockquote{border-left:3px solid var(--mint);padding-left:18px;margin:0}
+.doc footer{display:flex;justify-content:space-between;margin-top:48px}
+#menu{display:none}
+@media(max-width:1050px){main{grid-template-columns:230px minmax(0,1fr)}aside:last-child{display:none}}
+@media(max-width:800px){main{display:block;width:90%}aside:first-child{display:none;position:static;max-height:none}aside.open:first-child{display:block}#menu{display:block;margin-top:20px}.doc{padding-top:24px}.doc h1{font-size:34px}}
+</style><nav>
+<a class="brand" href="index.html"><svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 9 16 2 30 9 16 16Z M2 16 16 23 30 16 M2 23 16 30 30 23"/></svg>Orchestrator</a>
+<a href="index.html#features">Features</a>
+<a href="overview.html">Docs</a>
+<a class="outline" href="https://github.com/eghansah/orchestrator">GitHub ↗</a>
+</nav><main>
+<button id="menu" onclick="document.querySelector('aside').classList.toggle('open')">☰ Browse & search docs</button>
+<aside><input type="search" placeholder="Search documentation" aria-label="Search documentation">
+<div id="results" aria-live="polite"></div><div id="links"><small>Getting started</small><a  href="overview.html">Overview</a><a  href="install.html">Installation</a><a  href="server-setup.html">Public server</a><a  href="deploy.html">Manual deployment</a><small>Workloads</small><a  href="apps.html">Deploy an app</a><a  href="templates-secrets-config.html">Secrets and config</a><a  href="agents.html">Scripts and AI agents</a><small>Operations</small><a  href="production.html">Production guide</a><a  href="openbao-setup.html">OpenBao setup</a><a  href="mesh-acceptance.html">Mesh testing</a><small>Project</small><a  href="CHANGELOG.html">Changelog</a><a  href="roadmap.html">Roadmap</a><small>Design & development</small><a  href="app-secrets-design.html">App secrets design</a><a  href="claude-implementation-handoff.html">Claude implementation handoff</a><a  href="control-plane-worker-handoff.html">Control plane worker handoff</a><a  href="crond-design.html">Crond design</a><a  href="hardening-designs.html">Hardening designs</a><a  href="linux-workspaces-handoff.html">Linux workspaces handoff</a><a  href="log-forwarding-design.html">Log forwarding design</a><a  href="mesh-egress-fix-plan.html">Mesh egress fix plan</a><a  href="mesh-network.html">Mesh network</a><a  href="mesh-reliability-handoff.html">Mesh reliability handoff</a><a aria-current="page" href="mesh-wg-router.html">Mesh wg router</a><a  href="paas-design.html">Paas design</a><a  href="paas-implementation-plan.html">Paas implementation plan</a><a  href="services-menu-spec.html">Services menu spec</a><a  href="worker-roles-plan.html">Worker roles plan</a><a  href="workload-secrets-design.html">Workload secrets design</a></div></aside>
+<div class="doc"><small>DESIGN & DEVELOPMENT</small>
+<h1 id="mesh-wireguard-router-meshrouterd-design">Mesh WireGuard Router (<code>meshrouterd</code>) — Design</h1>
+<blockquote>
+<p>How the mesh's cross-node data path is built without the orchestrator ever
+entering a network namespace by hand. The orchestrator stays in control; a
+small managed container carries the actual WireGuard tunnel. Read
+<a href="mesh-network.html"><code>mesh-network.md</code></a> first for the why; this doc is the how for
+the container approach (option B).</p>
+</blockquote>
+<h2 id="the-problem-this-solves">The problem this solves</h2>
+<p>A container on <code>mesh0</code> (node A) gets a <code>100.64.x</code> address, but it can't yet reach
+a container on node B. For that, <code>wg0</code> and the route <code>meshCIDR → wg0</code> must live
+<strong>inside the RootlessKit network namespace</strong> — the same namespace where the
+<code>mesh0</code> bridge lives and where containers actually route — and inbound WireGuard
+UDP must be forwarded from the host into that namespace.</p>
+<p>The orchestrator process runs in the <strong>host</strong> netns, outside RootlessKit. The two
+hard parts of doing this from the orchestrator directly are (1) entering the
+RootlessKit userns+netns from Go and (2) forwarding inbound UDP into it. Both are
+things <strong>nerdctl/RootlessKit already automate</strong> for containers. So we let a
+container do it.</p>
+<pre><code>            host netns                         RootlessKit netns
+ ┌───────────────────────────┐      ┌────────────────────────────────────┐
+ │ orchestrator (meshd)      │      │  mesh0 bridge  100.64.A.1/24        │
+ │  - owns WG keypair        │      │     ├── web   100.64.A.2            │
+ │  - derives peers from Raft│ file │     └── db    100.64.A.3            │
+ │  - writes peers config ───┼─────▶│  meshrouterd (container)           │
+ │                           │  -v  │     wg0  +  route meshCIDR→wg0      │
+ └───────────────────────────┘      └──────────────┬─────────────────────┘
+        host :51820/udp ───────(RootlessKit -p)────┘   encrypted to peers
+</code></pre>
+<h2 id="components">Components</h2>
+<table>
+<thead>
+<tr>
+<th>Piece</th>
+<th>Where</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>internal/meshd</code> (<code>Manager</code>)</td>
+<td>orchestrator process</td>
+<td>Owns the keypair, derives the peer set from Raft, renders config. <strong>Unchanged in spirit</strong> — only its <code>Device</code> backend changes (see below).</td>
+</tr>
+<tr>
+<td><code>meshrouterd</code></td>
+<td>managed container, <code>--network host</code> (= RootlessKit netns)</td>
+<td>Holds <code>wg0</code>, the <code>meshCIDR → wg0</code> route, and the WireGuard UDP listener. Reloads peers from a watched file.</td>
+</tr>
+<tr>
+<td>peers config file</td>
+<td><code>&lt;dataDir&gt;/mesh/peers.conf</code> (bind-mounted)</td>
+<td>The dynamic contract between the two. meshd writes; <code>meshrouterd</code> reloads.</td>
+</tr>
+<tr>
+<td><code>reconcileMeshRouter</code></td>
+<td>orchestrator process</td>
+<td>Supervises the container (pull, run, replace on change) — modeled exactly on <code>reconcileIngressd</code>.</td>
+</tr>
+</tbody>
+</table>
+<p><code>meshrouterd</code> is a userspace WireGuard runner: it imports the same
+<code>golang.zx2c4.com/wireguard</code> device + <code>internal/meshd</code> rendering already in the
+tree, creates a <strong>real</strong> <code>wg0</code> TUN (<code>tun.CreateTUN</code>), assigns the interface,
+installs the route via netlink, and feeds peers to the device over its UAPI.
+No kernel WireGuard module is required.</p>
+<h2 id="why-a-container-recap-of-the-trade-off">Why a container (recap of the trade-off)</h2>
+<p>The two hardest, most failure-prone parts of the hand-rolled <code>setns</code> approach are
+solved here by the platform:</p>
+<ul>
+<li><strong>Netns entry:</strong> a rootless container with <code>--network host</code> <em>is</em> the RootlessKit
+  netns. nerdctl/RootlessKit handle all userns/netns entry. No <code>setns</code>, no
+  <code>nsenter</code> helper, no child-PID discovery.</li>
+<li><strong>Inbound UDP:</strong> <code>-p 51820:51820/udp</code> makes RootlessKit's port driver forward
+  host UDP into the netns. No RootlessKit API calls.</li>
+</ul>
+<p>It also fits the established pattern: <code>ingressd</code>, <code>proxyd</code>, and the local registry
+are already separate, config-file-driven components the orchestrator supervises.
+<code>meshrouterd</code> is the same shape — meshd writes a config file (like <code>proxycfg</code> /
+<code>ingresscfg</code>), the container watches and reloads it.</p>
+<h2 id="how-the-container-is-run">How the container is run</h2>
+<h3 id="why-not-network-host-p">Why not <code>--network host -p</code></h3>
+<p>Inspection of the nerdctl v2.3.1 OCI hook (<code>pkg/ocihook/ocihook.go</code>) shows that
+port forwarding (<code>exposePortsRootless</code> → rootlesskit port API) is only wired up
+when <code>opts.cni != nil</code>. For <code>--network host</code> the hook takes the <code>NOP</code> branch
+(<code>nettype.Host</code>), so <code>opts.cni</code> is never set and <code>-p</code> flags are silently ignored.
+<strong><code>-p 51820:51820/udp</code> with <code>--network host</code> does nothing in rootless nerdctl.</strong></p>
+<h3 id="correct-approach-network-nspath-direct-rootlesskit-port-api-call">Correct approach: <code>--network ns:&lt;path&gt;</code> + direct rootlesskit port API call</h3>
+<p><code>nerdctl run --network ns:&lt;path&gt;</code> is the supported way to place a container in an
+arbitrary existing network namespace. The RootlessKit netns path is always at
+<code>$XDG_RUNTIME_DIR/containerd-rootless/netns</code> (confirmed present on this host).
+Using this instead of <code>--network host</code> puts meshrouterd in the same netns where
+<code>mesh0</code> lives — identical semantics, but nerdctl actually honours it.</p>
+<p>For inbound WireGuard UDP, meshd calls the rootlesskit API socket directly
+(<code>$XDG_RUNTIME_DIR/containerd-rootless/api.sock</code>, HTTP over Unix) to register
+the port forward — the same call nerdctl makes for bridge containers, just
+invoked by meshd rather than by the CNI hook. The running rootlesskit on this
+host uses the <code>builtin</code> driver with <code>protos: [tcp, tcp4, tcp6, udp, udp4, udp6]</code>
+— UDP is supported.</p>
+<p><code>reconcileMeshRouter</code> (mirrors <code>reconcileIngressd</code>) pulls the embedded image and
+runs:</p>
+<pre><code>nerdctl run -d --name meshrouterd \
+  --restart always \
+  --network ns:$XDG_RUNTIME_DIR/containerd-rootless/netns \   # explicit RootlessKit netns
+  --cap-add NET_ADMIN \                  # namespaced cap; create TUN + routes
+  --device /dev/net/tun \
+  --insecure-registry \
+  -v &lt;dataDir&gt;/mesh:/data/mesh \         # private key + peers.conf, watched
+  &lt;registry&gt;/meshrouterd:&lt;version&gt; \
+  --mesh-addr 100.64.A.1 --mesh-cidr 100.64.0.0/10 \
+  --listen-port 51820 --config /data/mesh/peers.conf \
+  --private-key-file /data/mesh/private.key
+</code></pre>
+<p>Immediately after starting the container, <code>reconcileMeshRouter</code> calls the
+rootlesskit API to add the UDP port forward:</p>
+<pre><code>POST http+unix://$XDG_RUNTIME_DIR/containerd-rootless/api.sock/v1/ports
+{"proto":"udp","parentIP":"","parentPort":51820,"childIP":"","childPort":51820}
+</code></pre>
+<p>On container removal the corresponding DELETE call removes it.</p>
+<p>Static facts (mesh address, CIDR, listen port, netns path) are <strong>run args</strong> —
+they change only when the leader re-slots the node, which triggers a container
+replace. The dynamic peer set is the <strong>watched file</strong>, reloaded in place without
+restarting.</p>
+<p>Replacement detection reuses the <code>reconcileIngressd</code> mechanism: persist a small
+<code>&lt;dataDir&gt;/system/meshrouterd.json</code> recording the image digest + run args; replace
+the container when the embedded image digest or any static arg changes.</p>
+<h2 id="the-config-contract">The config contract</h2>
+<p><strong>Static, passed as args/files (rarely change):</strong>
+- <code>--private-key-file</code> → <code>&lt;dataDir&gt;/mesh/private.key</code> (0600, bind-mounted). The
+  key never leaves the node; the container shares the node's trust boundary.
+- <code>--mesh-addr</code> → the node's own mesh address (the <code>mesh0</code> gateway, <code>.1</code>).
+- <code>--mesh-cidr</code> → the cluster mesh CIDR (default <code>100.64.0.0/10</code>).
+- <code>--listen-port</code> → WireGuard UDP port (≥1024).</p>
+<p><strong>Dynamic, watched file <code>peers.conf</code> (changes as nodes join/leave):</strong>
+A wireguard-go UAPI fragment — exactly what <code>meshd.RenderUAPI</code> already produces for
+the peer section (per peer: <code>public_key</code>, <code>endpoint</code>, <code>allowed_ip = &lt;remote /24&gt;</code>,
+<code>persistent_keepalive_interval</code>). On change, <code>meshrouterd</code> re-applies it with
+<code>device.IpcSet</code> (declarative <code>replace_peers=true</code>), so peer churn never drops the
+tunnel.</p>
+<p><strong>Reload mechanism: mtime polling, not inotify.</strong> Per the known gotcha that
+ingressd already hit, inotify can't cross the container's bind mount, and atomic
+tmp+rename writes break file-level watches. meshd writes <code>peers.conf</code> atomically;
+<code>meshrouterd</code> polls its mtime (exactly as ingressd polls its config) and reloads
+on change.</p>
+<h2 id="routing-model">Routing model</h2>
+<ul>
+<li><code>mesh0</code> bridge owns the node's <code>/24</code>; gateway <code>.1</code> = the node's <code>MeshAddr</code>.
+  Local-<code>/24</code> traffic is directly connected and never touches <code>wg0</code>.</li>
+<li><code>wg0</code> is an <strong>unnumbered</strong> tunnel. One route installed in the RootlessKit netns:
+  <code>meshCIDR (/10) → wg0</code>. Longest-prefix match means the connected local <code>/24</code>
+  wins for local traffic; everything else in the <code>/10</code> goes to <code>wg0</code>.</li>
+<li>Per-peer cryptokey routing: each peer's <code>allowed_ip</code> is that node's <code>/24</code>, so
+  WireGuard sends a packet for <code>100.64.B.x</code> to node B and accepts return traffic
+  only from B's <code>/24</code>.</li>
+<li><code>meshrouterd</code> enables <code>net.ipv4.ip_forward=1</code> <strong>in the RootlessKit netns</strong>
+  (namespaced sysctl, settable rootless) so the bridge↔<code>wg0</code> hand-off forwards.</li>
+</ul>
+<p>Worked path — A's <code>web</code> (100.64.A.2) → B's <code>db</code> (100.64.B.3):
+bridge → route <code>meshCIDR→wg0</code> (B.3 ∉ local /24) → WG encrypt (peer B <code>allowed_ip</code>
+<code>100.64.B.0/24</code> matches) → host UDP → node B → B's <code>wg0</code> → B routes B.3 as
+connected on its bridge → <code>db</code>.</p>
+<h2 id="change-to-internalmeshd">Change to <code>internal/meshd</code></h2>
+<p>The <code>Manager</code> and its reconcile loop stay. We add a third <code>Device</code> backend
+alongside <code>NewNetstackDevice</code> (process-only) and the future kernel-TUN: a
+<strong>file-writing device</strong> whose <code>Configure(uapi)</code> writes the peer section to
+<code>&lt;dataDir&gt;/mesh/peers.conf</code> atomically. A <code>--mesh-backend=container|netstack</code> flag
+(default <code>container</code> on Linux rootless) selects it. With <code>container</code>, meshd:</p>
+<ol>
+<li>Loads/publishes the keypair (already done — step 3).</li>
+<li>Writes <code>private.key</code> for the bind mount (0600).</li>
+<li>On each reconcile, renders the peer UAPI and writes <code>peers.conf</code> if changed.</li>
+</ol>
+<p>So meshd's job becomes "publish identity + maintain the peers file"; the container
+owns the data plane. The netstack backend remains useful for giving the
+<em>orchestrator process itself</em> mesh reachability (e.g. ingress/proxyd dialing mesh
+addresses, step 7) and for tests.</p>
+<h2 id="build-packaging">Build &amp; packaging</h2>
+<p>Mirror <code>ingressd</code>:
+- New <code>cmd/meshrouterd</code> binary, built static (<code>CGO_ENABLED=0</code>).
+- Image built by the existing <code>cmd/build-image</code> pure-Go builder into an embedded
+  tar (<code>localregistry.MeshrouterdTar</code>), tagged <code>meshrouterd:&lt;version&gt;</code>, served by
+  the built-in local registry and pulled with <code>--insecure-registry</code>.
+- Digest-based replace, same as ingressd (<code>ingressd:&lt;version&gt;</code> tag + manifest
+  digest comparison in <code>reconcileIngressd</code>).</p>
+<h2 id="security-considerations">Security considerations</h2>
+<ul>
+<li><code>--cap-add NET_ADMIN</code> + <code>--device /dev/net/tun</code>: namespaced within the
+  RootlessKit userns — <strong>no host root</strong>, consistent with the usermode constraint.</li>
+<li>The private key lives in a <code>0600</code> file on a bind mount readable only by the node
+  user and the container. It never enters Raft, env vars (which show in
+  <code>inspect</code>), or logs.</li>
+<li>The container is on <code>--network host</code> (RootlessKit netns), so it shares the
+  containers' network view — intended, since it <em>is</em> their router. It runs no
+  listener other than the WireGuard UDP port.</li>
+</ul>
+<h2 id="open-questions-validate-on-a-live-rootless-host">Open questions — validate on a live rootless host</h2>
+<ol>
+<li>
+<p>~~<strong><code>-p …/udp</code> with <code>--network host</code> (rootless).</strong>~~ <strong>Resolved (source
+   inspection).</strong> nerdctl's OCI hook skips <code>exposePortsRootless</code> for
+   <code>--network host</code> (NOP branch, <code>opts.cni == nil</code>). <code>-p</code> is silently ignored.
+   Fix: use <code>--network ns:&lt;rlk-netns-path&gt;</code> + direct rootlesskit API call
+   (see "How the container is run" above).</p>
+</li>
+<li>
+<p>~~<strong><code>net.ipv4.ip_forward</code> in the RootlessKit netns.</strong>~~ <strong>Resolved (code
+   analysis).</strong> RootlessKit creates the netns owned by the user's uid mapping;
+   <code>ip_forward</code> is per-netns and writable by a process with <code>CAP_NET_ADMIN</code> in
+   that netns. <code>--cap-add NET_ADMIN</code> grants the namespaced capability inside
+   meshrouterd's userns. The code already treats the write as advisory:
+   <code>slog.Warn(…)</code> on failure, not fatal — so a host that pre-enables ip_forward
+   continues without error. Live check:
+   <code>nsenter --net=$XDG_RUNTIME_DIR/containerd-rootless/netns \
+     cat /proc/sys/net/ipv4/ip_forward</code>
+   Expected: <code>1</code> after meshrouterd starts (or already <code>1</code> if the host enables it).</p>
+</li>
+<li>
+<p>~~<strong>MTU propagation.</strong>~~ <strong>Fixed in code.</strong> <code>EnsureMeshNetwork</code> now passes
+   <code>--opt com.docker.network.driver.mtu=1380</code> when creating the <code>mesh0</code> bridge
+   so container MTU matches the WireGuard tunnel MTU (1380). meshrouterd creates
+   <code>wg0</code> at the same MTU via <code>--mtu 1380</code> (default). Live check:
+   <code># On the node, after mesh0 is created:
+   ip link show mesh0           # should show mtu 1380
+   ip link show wg0             # should show mtu 1380
+   # Cross-node large-frame test (replace IPs):
+   ping -c 5 -s 1350 &lt;peer-mesh-ip&gt;   # should succeed without fragmentation</code></p>
+</li>
+<li>
+<p><strong><code>/dev/net/tun</code> availability rootless.</strong> Live check only. If <code>/dev/net/tun</code>
+   is absent or not group-accessible the meshrouterd container will fail to
+   start with "operation not permitted". Validation:
+   <code>ls -la /dev/net/tun          # expect crw-rw-rw- or crw-rw---- with group tun
+   # If crw-rw---- and user not in tun group:
+   sudo usermod -aG tun $USER   # then re-login</code>
+   Once the container starts, confirm:
+   <code>nerdctl --namespace orchestrator inspect meshrouterd \
+     --format '{{.State.Status}}'   # should be "running"
+   ip link show wg0                  # should appear in RootlessKit netns</code></p>
+</li>
+<li>
+<p>~~<strong>Container restart / key persistence.</strong>~~ <strong>Resolved (code analysis).</strong>
+<code>meshd.LoadOrCreateKey</code> writes <code>&lt;dataDir&gt;/mesh/private.key</code> on first run and
+   reads it on every subsequent start. The meshrouterd container bind-mounts
+   the same file at <code>/data/mesh/private.key</code>. On container restart via
+   <code>--restart always</code>, meshrouterd reads the unchanged key → same WireGuard
+   public key → peers already have the public key in their allowed-IPs tables →
+   sessions resume after a normal re-handshake (no storm). The orchestrator
+   daemon also reads the same key so its self-registration always advertises the
+   stable public key.</p>
+</li>
+</ol>
+<h2 id="rollout-coexistence">Rollout / coexistence</h2>
+<p>Additive, like the rest of the mesh work. With <code>--mesh</code> off (default), nothing
+changes. With <code>--mesh</code> on and backend <code>container</code>, containers gain mesh
+reachability <em>in addition to</em> their existing loopback + proxy path; the east-west
+<code>ForwardHTTP</code>/<code>SystemPort</code> retirement (step 7) only happens once the mesh path is
+trusted.</p>
+<h2 id="tasks-step-4b">Tasks (step 4b)</h2>
+<ol>
+<li><code>internal/meshd</code>: file-writing <code>Device</code> backend + <code>--mesh-backend</code> flag; write
+   <code>private.key</code> and atomic <code>peers.conf</code>.</li>
+<li><code>cmd/meshrouterd</code>: TUN bring-up, interface addr, <code>meshCIDR→wg0</code> route, ip_forward,
+   UAPI peer apply, mtime-poll reload of <code>peers.conf</code>.</li>
+<li>Image: build pipeline + embedded tar + local-registry serving.</li>
+<li><code>reconcileMeshRouter</code> in <code>cmd/orchestrator/main.go</code> (model on <code>reconcileIngressd</code>):
+   - run with <code>--network ns:$XDG_RUNTIME_DIR/containerd-rootless/netns</code>
+   - after start: POST to rootlesskit API socket to register UDP 51820
+   - on removal: DELETE the same port entry</li>
+<li>Validate remaining open questions (2–5) on a real node; iterate.</li>
+<li>Then revisit step 5 (replicas) and step 6 (<code>*.mesh</code> DNS) on top of a working path.</li>
+</ol><footer><a href="mesh-reliability-handoff.html">← Mesh reliability handoff</a><a href="paas-design.html">Paas design →</a></footer></div>
+<aside><small>ON THIS PAGE</small><a href="#the-problem-this-solves">The problem this solves</a><a href="#components">Components</a><a href="#why-a-container-recap-of-the-trade-off">Why a container (recap of the trade-off)</a><a href="#how-the-container-is-run">How the container is run</a><a href="#the-config-contract">The config contract</a><a href="#routing-model">Routing model</a><a href="#change-to-internalmeshd">Change to internal/meshd</a><a href="#build-packaging">Build & packaging</a><a href="#security-considerations">Security considerations</a><a href="#open-questions-validate-on-a-live-rootless-host">Open questions — validate on a live rootless host</a><a href="#rollout-coexistence">Rollout / coexistence</a><a href="#tasks-step-4b">Tasks (step 4b)</a></aside></main>
+<script src="search.js"></script></html>

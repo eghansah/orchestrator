@@ -1,0 +1,501 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mesh network · Orchestrator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090d10;color:#f5f7fa;font:16px Arial,sans-serif;--mint:#6fffd2;--line:#253036}
+main,nav{width:min(1160px,90%);margin:auto}
+nav,.brand,.actions,nav a,button,.command{display:flex;align-items:center;gap:12px}
+nav{height:86px;border-bottom:1px solid var(--line);gap:34px;font-size:14px}
+a{color:inherit;text-decoration:none}
+a:hover,button:hover{color:var(--mint)}
+.brand{margin-right:auto;font-size:22px;letter-spacing:-1px;font-weight:bold}
+.brand svg{color:var(--mint)}
+.outline,button{background:transparent;border:1px solid #39434a;border-radius:8px;padding:12px 18px;color:white;font:inherit;cursor:pointer}
+header{position:relative;display:grid;grid-template-columns:49% 51%;align-items:center;padding:55px 0 65px}
+small{font:12px monospace;letter-spacing:1.6px;color:var(--mint)}
+h1{font-size:clamp(54px,5.9vw,84px);letter-spacing:-.064em;line-height:1.02;margin:24px 0}
+span{color:var(--mint)}
+p{color:#a5afb9;line-height:1.6;margin:0}
+header p{font-size:19px;max-width:465px}
+.actions{margin-top:34px;font-weight:bold;font-size:15px}
+.actions>*{padding:16px 22px;border-radius:8px}
+.primary{background:var(--mint);color:#071713}
+.primary:hover{background:white;color:black}
+canvas{width:110%;margin-left:-5%;aspect-ratio:1;pointer-events:none}
+section{display:grid;grid-template-columns:repeat(3,1fr);border-block:1px solid var(--line);padding:40px 0}
+article{padding:0 34px;border-left:1px solid var(--line)}
+article:first-child{padding-left:0;border:0}
+article svg{stroke:var(--mint);fill:none;width:30px;height:30px;stroke-width:1.6}
+h2{font-size:22px;letter-spacing:-.7px;margin:18px 0 10px}
+dialog{background:#11191e;color:white;border:1px solid #354149;border-radius:16px;width:min(600px,94%);padding:28px}
+dialog::backdrop{background:#020508cc}
+.command{margin:18px 0;background:#060a0c;padding:14px;overflow-wrap:anywhere}
+dialog a{color:var(--mint)}
+@media(max-width:800px){
+nav{gap:14px;height:72px}nav a:nth-child(2){display:none}.brand{font-size:18px;gap:6px}nav .outline{padding:9px}
+header,section{display:block}header{padding:54px 0 0}canvas{display:block;width:100%;margin:0}article{border:0;padding:16px 0}.actions>*{padding:14px}header p{font-size:17px}
+}
+</style>
+<style>
+nav{width:94%;max-width:1440px}
+main{display:grid;grid-template-columns:240px minmax(0,1fr) 210px;gap:4vw;width:94%;max-width:1440px;margin:0 auto}
+aside{position:sticky;top:0;max-height:100vh;overflow:auto;padding:32px 0;scrollbar-width:thin;scrollbar-color:#354149 transparent}
+aside a{display:block;font-size:14px;line-height:1.45;padding:7px 10px;color:#adb8c0;border-radius:6px}
+aside a:hover,[aria-current]{background:#16332f;color:var(--mint)}
+aside small{display:block;margin:24px 10px 10px;text-transform:uppercase}
+input{width:100%;background:#11191e;color:white;border:1px solid #354149;border-radius:7px;padding:12px}
+.doc{min-width:0;padding:48px 0 100px;line-height:1.7;color:#c3ccd1;overflow-wrap:anywhere}
+.doc h1{font-size:44px;letter-spacing:-.045em;margin:16px 0 28px}
+.doc h2{font-size:28px;margin-top:44px;border-top:1px solid var(--line);padding-top:26px}
+.doc :is(h1,h2,h3,strong){color:white;line-height:1.22}
+.doc p{color:inherit;margin:16px 0}
+.doc a{color:var(--mint);text-decoration:underline;text-underline-offset:3px}
+pre,code{background:#141e24;border-radius:5px;padding:3px 5px;font:14px/1.65 monospace}
+pre,table{overflow:auto;display:block}
+pre{padding:18px;border:1px solid #2a373f;color:#b2f9df}
+pre code{padding:0}
+table{border-collapse:collapse;font-size:14px}
+td,th{padding:10px;border:1px solid #354149;text-align:left}
+blockquote{border-left:3px solid var(--mint);padding-left:18px;margin:0}
+.doc footer{display:flex;justify-content:space-between;margin-top:48px}
+#menu{display:none}
+@media(max-width:1050px){main{grid-template-columns:230px minmax(0,1fr)}aside:last-child{display:none}}
+@media(max-width:800px){main{display:block;width:90%}aside:first-child{display:none;position:static;max-height:none}aside.open:first-child{display:block}#menu{display:block;margin-top:20px}.doc{padding-top:24px}.doc h1{font-size:34px}}
+</style><nav>
+<a class="brand" href="index.html"><svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 9 16 2 30 9 16 16Z M2 16 16 23 30 16 M2 23 16 30 30 23"/></svg>Orchestrator</a>
+<a href="index.html#features">Features</a>
+<a href="overview.html">Docs</a>
+<a class="outline" href="https://github.com/eghansah/orchestrator">GitHub ↗</a>
+</nav><main>
+<button id="menu" onclick="document.querySelector('aside').classList.toggle('open')">☰ Browse & search docs</button>
+<aside><input type="search" placeholder="Search documentation" aria-label="Search documentation">
+<div id="results" aria-live="polite"></div><div id="links"><small>Getting started</small><a  href="overview.html">Overview</a><a  href="install.html">Installation</a><a  href="server-setup.html">Public server</a><a  href="deploy.html">Manual deployment</a><small>Workloads</small><a  href="apps.html">Deploy an app</a><a  href="templates-secrets-config.html">Secrets and config</a><a  href="agents.html">Scripts and AI agents</a><small>Operations</small><a  href="production.html">Production guide</a><a  href="openbao-setup.html">OpenBao setup</a><a  href="mesh-acceptance.html">Mesh testing</a><small>Project</small><a  href="CHANGELOG.html">Changelog</a><a  href="roadmap.html">Roadmap</a><small>Design & development</small><a  href="app-secrets-design.html">App secrets design</a><a  href="claude-implementation-handoff.html">Claude implementation handoff</a><a  href="control-plane-worker-handoff.html">Control plane worker handoff</a><a  href="crond-design.html">Crond design</a><a  href="hardening-designs.html">Hardening designs</a><a  href="linux-workspaces-handoff.html">Linux workspaces handoff</a><a  href="log-forwarding-design.html">Log forwarding design</a><a  href="mesh-egress-fix-plan.html">Mesh egress fix plan</a><a aria-current="page" href="mesh-network.html">Mesh network</a><a  href="mesh-reliability-handoff.html">Mesh reliability handoff</a><a  href="mesh-wg-router.html">Mesh wg router</a><a  href="paas-design.html">Paas design</a><a  href="paas-implementation-plan.html">Paas implementation plan</a><a  href="services-menu-spec.html">Services menu spec</a><a  href="worker-roles-plan.html">Worker roles plan</a><a  href="workload-secrets-design.html">Workload secrets design</a></div></aside>
+<div class="doc"><small>DESIGN & DEVELOPMENT</small>
+<h1 id="mesh-network-design">Mesh Network Design</h1>
+<blockquote>
+<p><strong>Status (2026-10-23):</strong> discovery names, peer identity refresh, network
+drift recovery and diagnostics are implemented — see "Mesh discovery names"
+onward in <a href="production.html">production.md</a>. The Service row below is the
+long-term design: today host <code>proxyd</code> keeps using published ports, because the
+mesh routes live inside the RootlessKit namespace. Cross-node verification is
+tracked in <a href="mesh-acceptance.html">mesh-acceptance.md</a>.</p>
+<p>A plain-language design for giving every container a real, private address that
+works across nodes — so you can run multiple replicas of a workload on
+different machines and have them talk to each other directly.</p>
+</blockquote>
+<h2 id="the-problem-in-one-picture">The problem, in one picture</h2>
+<p>Today, a container can only be reached on the machine it runs on, through a
+"front desk" proxy:</p>
+<pre><code>   Node A                          Node B
+ ┌─────────────────┐            ┌─────────────────┐
+ │  container web  │            │  container db   │
+ │  (localhost)    │            │  (localhost)    │
+ │       ▲         │            │       ▲         │
+ │       │ proxyd  │  network   │       │ proxyd  │
+ │  [front desk]───┼───────────►│  [front desk]   │
+ └─────────────────┘            └─────────────────┘
+</code></pre>
+<p>A container has no address of its own. It listens on <code>localhost</code> (a phone that
+only takes calls from inside the same house). Anything outside the machine has
+to go through <code>proxyd</code> / the ingress proxy, which forwards the call inward.</p>
+<p>That works for simple web traffic, but it has a hard limit: <strong>a container can
+never tell another container "call me back at this address,"</strong> because it
+doesn't <em>have</em> an address others can reach. Many real programs need that —
+databases that form clusters, queues, anything where copies of the same program
+find and talk to each other. Those break behind a front desk.</p>
+<h3 id="what-we-want-instead">What we want instead</h3>
+<p>Give every container its own private phone number that works from any machine in
+the cluster:</p>
+<pre><code>   Node A                          Node B
+ ┌──────────────────┐            ┌──────────────────┐
+ │ web  100.64.1.2  │◄──────────►│ db   100.64.2.5  │
+ └──────────────────┘  private   └──────────────────┘
+                       network
+</code></pre>
+<p>Now <code>web</code> on Node A can dial <code>db</code> on Node B directly at <code>100.64.2.5</code>, as if they
+were plugged into the same switch — even though they're on different machines.
+This private, cluster-wide network is what we'll call the <strong>mesh</strong>.</p>
+<blockquote>
+<p>The <code>100.64.x</code> addresses in the examples on this page are only illustrations.
+A new cluster's range is <code>172.29.0.0/16</code> by default and you can choose another;
+see <a href="#choosing-the-address-range">Choosing the address range</a>.</p>
+</blockquote>
+<h2 id="the-constraint-that-shapes-everything">The constraint that shapes everything</h2>
+<p>This project runs <strong>without root / without special privileges</strong>. We can't touch
+the machine's real network settings, install firewall rules, or use the usual
+admin tools. (See the usermode rules in <code>CLAUDE.md</code>.)</p>
+<p>So the mesh has to be built entirely in "userland" — using only things a normal,
+unprivileged user is allowed to do.</p>
+<p>The good news: each machine already runs our containers inside a private sandbox
+(a "network namespace") that <strong>we own</strong>. Inside our own sandbox we're allowed to
+create network gadgets and set up routing — the container system already does
+this to give containers <code>localhost</code>. We're just going to add one more gadget to
+that same sandbox.</p>
+<h2 id="how-it-works-an-encrypted-tunnel-between-machines">How it works: an encrypted tunnel between machines</h2>
+<p>We connect the machines with <strong>WireGuard</strong> — think of it as a secure, private
+tunnel (a VPN) between every pair of nodes. We use a pure-software version
+(<code>wireguard-go</code>) so it needs no special privileges.</p>
+<p>Each node gets:</p>
+<ul>
+<li>A <strong>block of addresses</strong> to hand out to its containers. We split one big range,
+  <code>100.64.0.0/10</code>, into one slice per node:</li>
+<li>Node A → <code>100.64.1.x</code></li>
+<li>Node B → <code>100.64.2.x</code></li>
+<li>Node C → <code>100.64.3.x</code></li>
+<li>A <strong>tunnel</strong> (<code>wg0</code>) to every other node.</li>
+<li>A simple rule: <em>"to reach <code>100.64.&lt;other node&gt;.x</code>, send it through the tunnel."</em></li>
+</ul>
+<p>When <code>web</code> (100.64.1.2 on Node A) sends data to <code>db</code> (100.64.2.5 on Node B):</p>
+<ol>
+<li>Node A sees the destination is in Node B's slice → puts it in the tunnel.</li>
+<li>WireGuard encrypts it and ships it to Node B over the regular network.</li>
+<li>Node B decrypts it and hands it to <code>db</code>.</li>
+</ol>
+<p>Neither container knows or cares that a tunnel exists. To them it just looks like
+one flat private network.</p>
+<pre><code> web 100.64.1.2 ──► "this is for 100.64.2.x" ──► wg0 tunnel ──► Node B ──► db 100.64.2.5
+   (Node A)              routing rule          (encrypted)
+</code></pre>
+<h2 id="choosing-the-address-range">Choosing the address range</h2>
+<p>The mesh gives containers private addresses from one range, and the range must
+not overlap any real network those containers reach: your LAN, a VPN, Tailscale,
+Docker. The reason is how the mesh routes. Each node owns a <code>/24</code> of the range,
+but the route inside a container covers the <strong>whole</strong> range, and <code>meshrouterd</code>
+sends everything in it into the tunnel. A real host that happens to sit inside
+the range is therefore unreachable from mesh containers: the traffic goes into
+the tunnel and nowhere else. Keep the range as small as the cluster needs, since
+a larger range captures more of the address space.</p>
+<p><strong>Default: <code>172.29.0.0/16</code></strong> (256 nodes). It is ordinary private address space,
+so software that only treats RFC 1918 ranges as private still does, and it is
+high in <code>172.16.0.0/12</code>, which Docker reaches last (it carves from <code>172.17</code>
+upward) and which AWS default VPCs use only at <code>172.31.0.0/16</code>. The previous
+default, <code>100.64.0.0/10</code>, is the block Tailscale draws every node address from,
+so it clashed for anyone running Tailscale. Do not use the whole <code>172.16.0.0/12</code>
+as the range: it would route every real network in that block into the tunnel.</p>
+<table>
+<thead>
+<tr>
+<th>Range</th>
+<th>Fits when</th>
+<th>Watch out for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>172.29.0.0/16</code> (default)</td>
+<td>most hosts</td>
+<td>Docker or a VPN that already uses it</td>
+</tr>
+<tr>
+<td>another <code>/16</code> in <code>172.16.0.0/12</code>, e.g. <code>172.28.0.0/16</code></td>
+<td>the default is taken</td>
+<td>Docker bridges from <code>172.17</code> up, AWS <code>172.31.0.0/16</code></td>
+</tr>
+<tr>
+<td><code>198.19.0.0/16</code></td>
+<td>nothing else on the node uses it</td>
+<td>not RFC 1918, so some tools treat it as public; proxy tools such as Clash use <code>198.18.0.0/16</code></td>
+</tr>
+<tr>
+<td><code>10.x.0.0/16</code>, <code>192.168.x.0/22</code></td>
+<td>you know your network</td>
+<td>very commonly used by LANs and VPNs</td>
+</tr>
+</tbody>
+</table>
+<p>Avoid <code>100.64.0.0/10</code> while Tailscale is in use, <code>169.254.0.0/16</code> (link-local),
+<code>240.0.0.0/4</code> (reserved) and any range your VPN pushes routes for. The range
+must be IPv4, between <code>/10</code> and <code>/24</code>.</p>
+<p>Three rules are built in:</p>
+<ol>
+<li><strong>One range for the whole cluster.</strong> The leader carves a <code>/24</code> per node out
+   of it, so every node must agree. It is stored in the cluster state, not a
+   per-node flag. Choose it with <code>--mesh-cidr</code> on the first node (the installer
+   asks; <code>install.sh --mesh --mesh-cidr RANGE</code>). Once any node has a mesh
+   subnet that flag is ignored, so restarting a node never renumbers the
+   cluster. Change a running cluster's range with <code>ctl mesh set-cidr</code> (see
+   <a href="#changing-the-range-of-a-running-cluster">Changing the range of a running cluster</a>).
+   A cluster created before the range was settable is on <code>100.64.0.0/10</code>.</li>
+<li><strong>Refuses to start on a clash.</strong> Before the first mesh subnet is handed out,
+   the leader compares the range against this host's interface addresses and
+   routes. On an overlap the orchestrator exits with the networks it found and
+   asks for another <code>--mesh-cidr</code>. <code>orchestrator --check-mesh-cidr RANGE</code> runs
+   the same check on its own, and <code>install.sh</code> uses it to re-ask until the
+   answer is clear. It checks the node it runs on; a different node's networks
+   are only reported by that node's own warning.</li>
+<li><strong>A warning on any mesh node that overlaps later.</strong> A network added after the
+   cluster was created (installing Tailscale, say) can still overlap the range.
+   The system warnings list it on that node. They appear only on nodes where the
+   mesh is on.</li>
+</ol>
+<p>(The per-node slice size, <code>/24</code>, i.e. 254 containers per node, is fixed.)</p>
+<h2 id="changing-the-range-of-a-running-cluster">Changing the range of a running cluster</h2>
+<pre><code class="language-bash">ctl mesh cidr                          # the range, and each node's subnet
+ctl mesh set-cidr 172.28.0.0/16        # shows the plan; changes nothing
+ctl mesh set-cidr 172.28.0.0/16 --yes --wait
+ctl mesh status                        # this node's mesh network and peers
+</code></pre>
+<p>Without <code>--yes</code> the command lists every node's current and new subnet and
+exits with status 2. All of them accept <code>--json</code>.</p>
+<p>What a change does:</p>
+<ul>
+<li><strong>Every node gets a new <code>/24</code></strong> from the new range, in node-ID order, and
+  new mesh addresses. The leader refuses the request if the range overlaps its
+  own interfaces or routes, cannot hold every node (a <code>/24</code> holds one), or a
+  node has not been upgraded to a build that knows the command.</li>
+<li><strong>Each node then rebuilds its own mesh network.</strong> The WireGuard device is
+  recreated on the new address, <code>meshrouterd</code> is recreated, and <code>mesh0</code> is
+  removed and created again on the new subnet. Managed containers and stacks
+  attached to it are removed and placed again by the reconciler, which brings
+  them back with addresses in the new range; expect them to be down for about a
+  minute. System services (<code>ingressd</code>, <code>meshrouterd</code>) are suspended and
+  restarted. A container that was <strong>not</strong> started by the orchestrator and is
+  attached to <code>mesh0</code> blocks the move on that node until you detach it.</li>
+<li><strong>A node whose own networks overlap the new range keeps its old mesh network</strong>
+  and reports why in <code>ctl mesh status</code> (<code>error</code>). The cluster-wide range has
+  already changed, so free the overlap or move the cluster to another range.</li>
+<li><strong><code>--wait</code></strong> returns once the node <code>ctl</code> is connected to has moved. Other
+  nodes move on their own; check each with <code>ctl --server NODE mesh status</code>.</li>
+<li><strong>During the move</strong>, a node that has moved and one that has not are on
+  different subnets, so mesh traffic between them should not flow until both
+  have caught up. Each node follows the cluster state on its own schedule. This
+  has been exercised on one node only; run the first change on a cluster you
+  can afford to disturb.</li>
+</ul>
+<h2 id="how-nodes-find-each-other">How nodes find each other</h2>
+<p>A node doesn't have a list of peers baked in. We reuse what the cluster already
+has: a shared, replicated record of every node (the Raft state — the same place
+node certificates already live).</p>
+<p>When a node starts, it publishes three small facts about itself into that shared
+record:</p>
+<table>
+<thead>
+<tr>
+<th>Fact</th>
+<th>Example</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>public key</td>
+<td><code>abc123…</code></td>
+<td>the tunnel's "lock" others use to send to it</td>
+</tr>
+<tr>
+<td>endpoint</td>
+<td><code>10.0.0.7:51820</code></td>
+<td>where to reach it on the real network</td>
+</tr>
+<tr>
+<td>address block</td>
+<td><code>100.64.1.0/24</code></td>
+<td>the slice of private addresses it owns</td>
+</tr>
+</tbody>
+</table>
+<p>Every node watches that record and keeps its tunnels in sync — if a node joins,
+everyone opens a tunnel to it; if one leaves, they drop it. (The private half of
+the key never leaves the machine.)</p>
+<p>Who hands out the address blocks? The cluster leader, the same way it already
+hands out ports today — it just picks the next free <code>100.64.x</code> slice when a node
+joins. No two nodes ever get the same slice.</p>
+<h2 id="what-this-gives-you-replicas-across-machines">What this gives you: replicas across machines</h2>
+<p>This is the real goal. Say you want <strong>3 copies of <code>web</code></strong> for redundancy:</p>
+<ol>
+<li>The scheduler spreads the 3 copies across whatever nodes have room (it already
+   decides placement today).</li>
+<li>Each copy automatically gets its own mesh address: <code>100.64.1.2</code>, <code>100.64.2.9</code>,
+   <code>100.64.3.4</code>.</li>
+<li>The name <code>web.mesh</code> is set up to point at <strong>all three</strong> addresses.</li>
+<li>Anything that connects to <code>web.mesh</code> gets sent to one of the live copies.</li>
+</ol>
+<p>If a node dies, its copies drop out of <code>web.mesh</code> and traffic flows to the
+survivors. The copies can also see each other directly — which is what lets
+clustered software (databases, queues) actually work.</p>
+<h2 id="what-changes-for-services-and-ingress-and-what-doesnt">What changes for Services and Ingress (and what doesn't)</h2>
+<p>You already have two ways to expose a container:</p>
+<ul>
+<li><strong>Service</strong> — a named TCP endpoint.</li>
+<li><strong>IngressRule</strong> — HTTP/HTTPS routing from the outside world.</li>
+</ul>
+<p><strong>The good news: these stay as concepts. You keep using them the same way.</strong> What
+changes is only the plumbing underneath — and it gets <em>simpler</em>, because we no
+longer need the "front desk" tricks for traffic <em>inside</em> the cluster.</p>
+<table>
+<thead>
+<tr>
+<th>Thing</th>
+<th>Before</th>
+<th>After</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Where a container listens</td>
+<td><code>localhost</code> only</td>
+<td>its own mesh address</td>
+</tr>
+<tr>
+<td>Reaching a container across nodes</td>
+<td>front-desk proxy + a juggled "system port"</td>
+<td>dial its mesh address directly</td>
+</tr>
+<tr>
+<td><strong>Service</strong></td>
+<td>proxy forwards to the container</td>
+<td><code>name.mesh</code> points straight at the container(s)</td>
+</tr>
+<tr>
+<td><strong>IngressRule</strong> (web traffic)</td>
+<td>forwards to localhost, or tunnels to other nodes</td>
+<td>dials the container's mesh address directly</td>
+</tr>
+<tr>
+<td>The juggled "system ports" for internal traffic</td>
+<td>needed</td>
+<td>no longer needed</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Traffic from the outside world is untouched.</strong> The ingress (the public front
+door for websites) still works exactly as before — it still terminates HTTPS and
+routes by hostname. The only difference is that once a request is inside, ingress
+reaches the target container by its mesh address instead of through extra hops.</p>
+<p>So: <strong>Services and Ingress keep their meaning; the mesh just gives them a
+shorter, more direct path</strong> — and unlocks replicas and clustered apps as a bonus.</p>
+<h2 id="external-traffic-the-outside-world-coming-in">External traffic (the outside world coming in)</h2>
+<p>There's one rule that explains all of this: <strong>the mesh is private to the
+cluster — the outside world is not on it.</strong> A browser, a phone, another machine
+on your office network, the public internet — none of them can put traffic
+directly onto a <code>100.64.x</code> address. So traffic from outside can never land on the
+mesh by itself. It always comes in through a <strong>front door</strong> — something that sits
+on <em>both</em> networks at once: reachable from your real network, and able to reach
+containers on the mesh.</p>
+<p>You already have those front doors: the <strong>ingress</strong> (for websites / HTTP) and
+<strong>proxyd</strong> (for plain TCP). The mesh doesn't replace them — it just makes their
+job simpler.</p>
+<pre><code>  Outside world (browsers, office LAN, internet)  ── NOT on the mesh
+        │   arrives on a real machine address (e.g. :443)
+        ▼
+  ┌──────────────── front-door node ───────────────┐
+  │  ingress (websites)      or      proxyd (TCP)   │  ← on BOTH networks
+  └────────────────────────┬────────────────────────┘
+                           │  hands off to the container's mesh address
+                           ▼
+                 100.64.x container  (on any node)
+</code></pre>
+<p><strong>Websites (HTTP/HTTPS):</strong> a request arrives at the ingress on a real machine,
+the ingress checks the security certificate and the web address to decide which
+container should answer (exactly as it does today), then passes the request to
+that container's mesh address. The only thing that changed is the last step —
+it now hands off to a direct mesh address instead of hopping through extra
+machinery. A nice bonus falls out of this: because <em>every</em> node can now reach
+<em>every</em> container over the mesh, you can run the front door on all nodes at once
+for redundancy — if one front-door machine goes down, another takes over.</p>
+<p><strong>Plain TCP (databases, custom protocols exposed to outsiders):</strong> the request
+arrives at proxyd on a real machine address, and proxyd passes it to the
+container's mesh address (spreading load across copies if there are several).</p>
+<p>A subtlety worth pinning down, since it touches what we said about Services:</p>
+<table>
+<thead>
+<tr>
+<th>Who's talking</th>
+<th>Where it enters</th>
+<th>Needs a real public port?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Container → container (inside the cluster)</td>
+<td>nowhere — goes direct on the mesh</td>
+<td>No</td>
+</tr>
+<tr>
+<td>Outsider → a website</td>
+<td>the ingress (already owns <code>:443</code>)</td>
+<td>No new one</td>
+</tr>
+<tr>
+<td>Outsider → a plain-TCP service</td>
+<td>proxyd's listener</td>
+<td><strong>Yes</strong> — outsiders aren't on the mesh, so they need a real address to dial</td>
+</tr>
+</tbody>
+</table>
+<p>In short: <strong>inside the cluster, everything is direct on the mesh with no front
+door. From outside, traffic still comes through the front door</strong> — that part
+doesn't change — <strong>but the front door's hand-off to the container becomes a
+simple, direct mesh address.</strong></p>
+<h2 id="rollout-nothing-breaks-on-day-one">Rollout — nothing breaks on day one</h2>
+<p>We don't replace the old system in one go. The mesh is added <em>alongside</em> it:</p>
+<ol>
+<li><strong>Build the tunnels.</strong> Get two nodes able to reach each other on <code>100.64.x</code>.</li>
+<li><strong>Put containers on the mesh.</strong> They get a mesh address <em>in addition to</em> their
+   current <code>localhost</code> setup — everything that works today keeps working.</li>
+<li><strong>Point Ingress and Services at mesh addresses</strong> instead of the front-desk
+   proxy. Same behavior, fewer hops.</li>
+<li><strong>Add replicas.</strong> Let a workload ask for N copies; set up <code>name.mesh</code> to point
+   at all of them.</li>
+<li><strong>Clean up.</strong> Once the direct path is trusted, retire the old proxy hops and
+   port-juggling for internal traffic.</li>
+</ol>
+<p>At every step the cluster keeps running. If the mesh has a problem, the old path
+is still there.</p>
+<h2 id="the-pieces-well-build">The pieces we'll build</h2>
+<table>
+<thead>
+<tr>
+<th>Piece</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Address bookkeeping</td>
+<td>leader hands each node a <code>100.64.x</code> slice; stored in shared state</td>
+</tr>
+<tr>
+<td>Node facts</td>
+<td>each node publishes its key + endpoint + slice (like it already publishes its certificate)</td>
+</tr>
+<tr>
+<td><code>meshd</code> (the mesh manager)</td>
+<td>on each node: makes the tunnel, keeps peers in sync, hands containers their addresses</td>
+</tr>
+<tr>
+<td>Container hookup</td>
+<td>start containers attached to the mesh so they get a mesh address</td>
+</tr>
+<tr>
+<td><code>name.mesh</code> lookups</td>
+<td>turn a workload name into the addresses of its live copies</td>
+</tr>
+</tbody>
+</table>
+<h2 id="honest-caveats">Honest caveats</h2>
+<ul>
+<li><strong>Speed.</strong> The software tunnel isn't as fast as a hardware network. It's plenty
+  for normal app-to-app traffic, but it's not built for moving huge files at full
+  wire speed. (If a machine happens to support the faster built-in WireGuard, we
+  can use that later with the same code.)</li>
+<li><strong>Message size.</strong> Wrapping data for the tunnel adds a little overhead, so we
+  tell containers to use slightly smaller chunks. Get this wrong and large
+  transfers silently stall — it's the most common setup mistake, so we set it up
+  front.</li>
+<li><strong>Machines behind home/office routers.</strong> Nodes need to be reachable on the real
+  network for the tunnel to connect. On a private LAN or VPN this just works. For
+  nodes scattered across the public internet behind routers that hide them, we'd
+  later add a small "relay" node to introduce them. Not needed for the first
+  version.</li>
+</ul>
+<h2 id="in-one-sentence">In one sentence</h2>
+<p>We give every container its own private address that works across all machines by
+running an unprivileged encrypted tunnel between nodes — turning a pile of
+separate machines into what looks like one flat private network, so replicas and
+clustered apps just work.</p><footer><a href="mesh-egress-fix-plan.html">← Mesh egress fix plan</a><a href="mesh-reliability-handoff.html">Mesh reliability handoff →</a></footer></div>
+<aside><small>ON THIS PAGE</small><a href="#the-problem-in-one-picture">The problem, in one picture</a><a href="#the-constraint-that-shapes-everything">The constraint that shapes everything</a><a href="#how-it-works-an-encrypted-tunnel-between-machines">How it works: an encrypted tunnel between machines</a><a href="#choosing-the-address-range">Choosing the address range</a><a href="#changing-the-range-of-a-running-cluster">Changing the range of a running cluster</a><a href="#how-nodes-find-each-other">How nodes find each other</a><a href="#what-this-gives-you-replicas-across-machines">What this gives you: replicas across machines</a><a href="#what-changes-for-services-and-ingress-and-what-doesnt">What changes for Services and Ingress (and what doesn't)</a><a href="#external-traffic-the-outside-world-coming-in">External traffic (the outside world coming in)</a><a href="#rollout-nothing-breaks-on-day-one">Rollout — nothing breaks on day one</a><a href="#the-pieces-well-build">The pieces we'll build</a><a href="#honest-caveats">Honest caveats</a><a href="#in-one-sentence">In one sentence</a></aside></main>
+<script src="search.js"></script></html>
