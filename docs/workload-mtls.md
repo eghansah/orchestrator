@@ -240,7 +240,7 @@ These are not specific to mTLS. They were seen on v0.7.1 or in RootlessKit:
 
 - **Cross-node mesh traffic did not pass** with RootlessKit at its defaults,
   because WireGuard replaced each peer's address with the translated one its
-  packets came from. **Fixed:** the configured endpoint is now kept. A node
+  packets came from. **Fixed in v0.7.2:** the configured endpoint is now kept. A node
   whose peers cannot be reached at their `--mesh-endpoint` (behind NAT) needs
   `--mesh-roaming`.
 - **Publishing ingress on one interface address** and then calling it from that

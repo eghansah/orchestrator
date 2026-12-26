@@ -14,6 +14,11 @@ All notable changes to the Orchestrator are documented here.
 - Changed: a **new** cluster starts in `strict` mode. An existing cluster stays
   `off` until an operator enables it.
 - Changed: the protocol version is 11.
+
+---
+
+## v0.7.2 — Cross-node mesh traffic passes (2026-12-26)
+
 - Fixed: mesh traffic between nodes did not pass with rootless containerd at its
   defaults. WireGuard peers now keep their configured endpoint. **If a node's
   peers are behind NAT and cannot be reached at their `--mesh-endpoint`, start
