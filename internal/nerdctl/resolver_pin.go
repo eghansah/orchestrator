@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"os"
 	"strings"
 )
@@ -85,11 +86,15 @@ func pinNameserver(content, ip string) (string, bool) {
 // in place: the container sees the file through a bind mount of this inode.
 // Reports whether it changed the file.
 func pinResolvConfFile(path, ip string) (bool, error) {
+	return rewriteResolvConf(path, ip, pinNameserver)
+}
+
+func rewriteResolvConf(path, ip string, edit func(content, ip string) (string, bool)) (bool, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return false, err
 	}
-	updated, changed := pinNameserver(string(data), ip)
+	updated, changed := edit(string(data), ip)
 	if !changed {
 		return false, nil
 	}
@@ -123,16 +128,52 @@ func (c *Client) pinnable() string {
 	return ip
 }
 
+// soleNameserver returns content with `nameserver ip` as its only nameserver,
+// and whether anything changed.
+func soleNameserver(content, ip string) (string, bool) {
+	rc := ParseResolvConf(content)
+	if len(rc.Nameservers) == 1 && rc.Nameservers[0] == ip {
+		return content, false
+	}
+	var out []string
+	for _, l := range strings.Split(strings.TrimRight(content, "\n"), "\n") {
+		if f := strings.Fields(l); l != "" && (len(f) == 0 || f[0] != "nameserver") {
+			out = append(out, l)
+		}
+	}
+	return strings.Join(append(out, "nameserver "+ip), "\n") + "\n", true
+}
+
+// pinProtected makes the proxy the only resolver of a protected application.
+// nerdctl puts the rootless resolver ahead of --dns, and a second resolver
+// would answer with addresses that go around the proxy's virtual IPs.
+func pinProtected(name string, r ContainerInspectResult) {
+	app, err := netip.ParseAddr(r.Config.Labels[MTLSLabel])
+	if err != nil || r.ResolvConfPath == "" || !r.State.Running {
+		return
+	}
+	proxy := app.Next().String() // PrivateNetwork.ProxyIP follows AppIP
+	changed, err := rewriteResolvConf(r.ResolvConfPath, proxy, soleNameserver)
+	if err != nil {
+		slog.Warn("nerdctl: cannot set container resolver", "container", name, "path", r.ResolvConfPath, "err", err)
+	} else if changed {
+		slog.Info("nerdctl: proxy set as the only resolver", "container", name, "nameserver", proxy)
+	}
+}
+
 // pinResolvers fixes the resolv.conf of every managed container in inspected.
 // Containers the orchestrator did not place (such as the ingress and mesh
 // system containers) are left alone: meshrouterd is the resolver itself.
 func (c *Client) pinResolvers(inspected map[string]ContainerInspectResult) {
+	for name, r := range inspected {
+		pinProtected(name, r)
+	}
 	ip := c.pinnable()
 	if ip == "" {
 		return
 	}
 	for name, r := range inspected {
-		if r.Config.Labels[workloadIDLabel] == "" || r.ResolvConfPath == "" || !r.State.Running {
+		if r.Config.Labels[workloadIDLabel] == "" || r.Config.Labels[MTLSLabel] != "" || r.ResolvConfPath == "" || !r.State.Running {
 			continue
 		}
 		changed, err := pinResolvConfFile(r.ResolvConfPath, ip)
@@ -149,7 +190,7 @@ func (c *Client) pinResolvers(inspected map[string]ContainerInspectResult) {
 // pinContainers inspects the named containers and fixes their resolvers. A
 // failure is logged, not returned: the periodic pass repairs it.
 func (c *Client) pinContainers(ctx context.Context, names []string) {
-	if len(names) == 0 || c.pinnable() == "" {
+	if len(names) == 0 {
 		return
 	}
 	inspected, err := c.inspectContainers(ctx, names)
@@ -202,7 +243,7 @@ func (c *Client) ContainerResolvers(ctx context.Context) ([]ContainerResolver, e
 	}
 	var names []string
 	for _, ac := range all {
-		if ac.WorkloadID != "" && ac.State == "running" {
+		if ac.WorkloadID != "" && ac.State == "running" && ac.MTLS == nil {
 			names = append(names, ac.Name)
 		}
 	}

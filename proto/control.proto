@@ -10,6 +10,12 @@ option go_package = "github.com/eghansah/orchestrator/internal/grpc/gen";
 // submit workloads, inspect cluster state, and manage nodes.
 // Requests may be sent to any node; non-leaders forward to the current leader.
 service ControlService {
+  // Workload mTLS. See docs/workload-mtls.md.
+  rpc GetMTLS(GetMTLSRequest) returns (MTLSReport);
+  rpc SetMTLSSettings(SetMTLSSettingsRequest) returns (MTLSReport);
+  rpc RotateMTLSCA(RotateMTLSCARequest) returns (MTLSReport);
+  rpc SetMTLSPolicy(SetMTLSPolicyRequest) returns (MTLSReport);
+
   // SubmitContainer schedules a single container workload.
   rpc SubmitContainer(SubmitContainerRequest) returns (SubmitResponse);
 
@@ -799,4 +805,80 @@ message RunDoctorResponse {
   repeated DoctorCheck checks = 2;
   bool ok = 3;        // no check failed
   int64 generated_at = 4;
+}
+
+message GetMTLSRequest {
+  string service = 1; // only this service; empty for all
+}
+
+// Unset fields keep their value.
+message SetMTLSSettingsRequest {
+  optional string mode              = 1; // off | permissive | strict
+  optional bool   prohibit_opt_out  = 2;
+  optional string default_callers   = 3; // any | none
+  optional int64  cert_ttl_seconds  = 4;
+  optional int64  renew_before_seconds = 5;
+}
+
+message RotateMTLSCARequest {
+  string action = 1; // add | activate | retire
+  string ca_id  = 2; // for activate and retire
+}
+
+// Unset fields keep their value.
+message SetMTLSPolicyRequest {
+  string service = 1;
+  optional bool inbound_opt_out  = 2;
+  optional bool restrict_callers = 3;
+  repeated string allowed_callers = 4; // replaces the list when restrict_callers is set to true
+  optional bool proxy_protocol   = 5;
+}
+
+message MTLSReport {
+  string mode                 = 1;
+  bool   prohibit_opt_out     = 2;
+  string default_callers      = 3;
+  int64  cert_ttl_seconds     = 4;
+  int64  renew_before_seconds = 5;
+  repeated MTLSCAInfo      cas      = 6;
+  repeated MTLSServiceInfo services = 7;
+  repeated MTLSAuditRecord audit    = 8;
+}
+
+message MTLSCAInfo {
+  string id         = 1;
+  bool   signing    = 2;
+  int64  created_at = 3;
+  int64  not_after  = 4;
+}
+
+message MTLSServiceInfo {
+  string service          = 1;
+  bool   inbound_opt_out  = 2; // configured
+  bool   opt_out_effective = 3;
+  bool   restrict_callers = 4;
+  repeated string allowed_callers = 5; // effective; "*" is any workload
+  bool   proxy_protocol   = 6;
+  string updated_by       = 7;
+  int64  updated_at       = 8;
+  repeated uint32 ports   = 9;
+  repeated MTLSReplicaInfo replicas = 10;
+}
+
+message MTLSReplicaInfo {
+  string workload_id   = 1;
+  string name          = 2;
+  string node_id       = 3;
+  string enforcement   = 4; // enforced | permissive | opted-out | not-enforced | unsupported
+  string reason        = 5;
+  string cert_serial   = 6;
+  int64  cert_not_after = 7;
+  string renewal_error = 8;
+}
+
+message MTLSAuditRecord {
+  int64  at      = 1;
+  string actor   = 2;
+  string service = 3;
+  string detail  = 4;
 }

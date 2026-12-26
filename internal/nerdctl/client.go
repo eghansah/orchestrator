@@ -97,6 +97,8 @@ type Client struct {
 	meshDNSIP    string // mesh gateway serves standard DNS port 53 inside the rootless netns
 	meshRequired bool   // placements must wait until mesh attachment and DNS are configured
 	fetcherImage string // runs secret-fetcher; empty if this node has none
+	protector    Protector
+	proxies      []Proxy
 }
 
 // SetMeshNetwork enables (or, with "", disables) attaching managed containers to
@@ -122,6 +124,38 @@ func (c *Client) RequireMeshNetwork() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.meshRequired = true
+}
+
+// Attachment is how to run an application behind its proxy.
+type Attachment struct {
+	MAC     string // fixed, so the proxy's neighbour entry survives a restart
+	Network string
+	IP      string
+	DNS     string
+}
+
+// Protector gives a replica its workload mTLS proxy.
+type Protector interface {
+	// Prepare makes the proxy ready and says how to attach the application, or
+	// returns nil to run it without one. An error refuses the placement.
+	Prepare(ctx context.Context, workloadID string, spec types.ContainerSpec, ports []types.PortAllocation) (*Attachment, error)
+	// Release removes the proxy of an application container that is gone.
+	Release(ctx context.Context, app string) error
+	// CheckStack refuses a compose stack the cluster may not run unprotected.
+	CheckStack(name string) error
+}
+
+// SetProtector installs workload mTLS. Call before serving placements.
+func (c *Client) SetProtector(p Protector) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.protector = p
+}
+
+func (c *Client) protect() Protector {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.protector
 }
 
 func (c *Client) containerNetwork() (string, string, uint32, error) {
@@ -661,7 +695,19 @@ func (c *Client) RunContainerWithSecrets(ctx context.Context, workloadID, specHa
 		return err
 	}
 
-	if reused, err := c.reuseContainer(ctx, workloadID, specHash, spec, resolvedSecretFiles, fetch); reused || err != nil {
+	// The proxy comes first, so the application never starts without it.
+	var attach *Attachment
+	if p := c.protect(); p != nil {
+		if attach, err = p.Prepare(ctx, workloadID, spec, portAllocations); err != nil {
+			return fmt.Errorf("workload mTLS: %w", err)
+		}
+	}
+	var attachedIP string
+	if attach != nil {
+		attachedIP = attach.IP
+	}
+
+	if reused, err := c.reuseContainer(ctx, workloadID, specHash, attachedIP, spec, resolvedSecretFiles, fetch); reused || err != nil {
 		return err
 	}
 
@@ -700,6 +746,9 @@ func (c *Client) RunContainerWithSecrets(ctx context.Context, workloadID, specHa
 	}
 
 	args := buildRunArgs(workloadID, spec, portAllocations, dnsIP, dnsPort, meshNet, secretMounts)
+	if attach != nil {
+		args = attachedRunArgs(workloadID, spec, *attach, secretMounts)
+	}
 	insecure, hostsDir, global := c.registryAccess(spec, registryCABundle)
 	full := append([]string{c.binary}, append(global, args...)...)
 	redactedArgv := redactSecretEnv(full, spec.SecretRefs)
@@ -833,6 +882,18 @@ func buildRunArgs(workloadID string, spec types.ContainerSpec, portAllocations [
 	return args
 }
 
+// attachedRunArgs is buildRunArgs for an application behind a proxy: one
+// private network, the proxy as resolver, and no published ports.
+func attachedRunArgs(workloadID string, spec types.ContainerSpec, a Attachment, secretMounts []string) []string {
+	args := buildRunArgs(workloadID, spec, nil, a.DNS, 53, "", secretMounts)
+	at := len(args) - 1 - len(spec.Command) // the image
+	flags := []string{"--network", a.Network, "--ip", a.IP, "--label", MTLSLabel + "=" + a.IP}
+	if a.MAC != "" {
+		flags = append(flags, "--mac-address", a.MAC)
+	}
+	return slices.Concat(args[:at], flags, args[at:])
+}
+
 func (c *Client) ContainerLogs(ctx context.Context, name string, tail int) (string, error) {
 	if err := validateName(name); err != nil {
 		return "", err
@@ -855,7 +916,7 @@ func (c *Client) StopContainer(ctx context.Context, name string) error {
 // tmpfs may have been cleared by a reboot, but never under a running container
 // whose bind mounts use them.
 // Any inspect failure (including "not found") means not reusable.
-func (c *Client) reuseContainer(ctx context.Context, workloadID, specHash string, spec types.ContainerSpec, resolvedSecretFiles []types.ResolvedSecretFile, fetch *types.SecretFetch) (bool, error) {
+func (c *Client) reuseContainer(ctx context.Context, workloadID, specHash, attachedIP string, spec types.ContainerSpec, resolvedSecretFiles []types.ResolvedSecretFile, fetch *types.SecretFetch) (bool, error) {
 	name := spec.Name
 	if specHash == "" {
 		return false, nil
@@ -865,7 +926,7 @@ func (c *Client) reuseContainer(ctx context.Context, workloadID, specHash string
 		return false, nil
 	}
 	labels := existing.Config.Labels
-	if labels[workloadIDLabel] != workloadID || labels[specHashLabel] != specHash {
+	if labels[workloadIDLabel] != workloadID || labels[specHashLabel] != specHash || labels[MTLSLabel] != attachedIP {
 		return false, nil
 	}
 	if existing.State.Running {
@@ -911,6 +972,11 @@ func (c *Client) removeContainer(ctx context.Context, name string) error {
 	// the network namespace is fully released, leaving the host port held.
 	_, _ = c.run(ctx, "stop", "--", name)
 	_, err := c.run(ctx, "rm", "--", name)
+	if p := c.protect(); p != nil && err == nil {
+		if relErr := p.Release(ctx, name); relErr != nil {
+			slog.Warn("nerdctl: failed to remove workload proxy", "container", name, "err", relErr)
+		}
+	}
 	if rmErr := os.RemoveAll(filepath.Join(secretsRuntimeRoot(), name)); rmErr != nil {
 		slog.Warn("nerdctl: failed to remove secret staging dir", "container", name, "err", rmErr)
 	}
@@ -1207,6 +1273,8 @@ func (c *Client) ListContainers(ctx context.Context) ([]types.ActualContainer, e
 		return nil, err
 	}
 	var result []types.ActualContainer
+	var allLabels []map[string]string
+	var proxied bool
 	scanner := bufio.NewScanner(bytes.NewReader(out))
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
@@ -1219,6 +1287,8 @@ func (c *Client) ListContainers(ctx context.Context) ([]types.ActualContainer, e
 		}
 		labels := ci.labels()
 		project, service, number := composeIdentity(labels)
+		allLabels = append(allLabels, labels)
+		proxied = proxied || labels[ProxyLabel] != "" || labels[MTLSLabel] != ""
 		state, exitCode := parsePSStatus(ci.Status)
 		result = append(result, types.ActualContainer{
 			WorkloadID:     labels[workloadIDLabel],
@@ -1240,8 +1310,9 @@ func (c *Client) ListContainers(ctx context.Context) ([]types.ActualContainer, e
 
 	// Supplement running containers when the mesh network is active.
 	meshNet := c.meshNet()
-	if meshNet != "" && len(result) > 0 {
-		inspected, err := c.inspectRunning(ctx, result)
+	var inspected map[string]ContainerInspectResult
+	if (meshNet != "" || proxied) && len(result) > 0 {
+		inspected, err = c.inspectRunning(ctx, result)
 		if err != nil {
 			return nil, err
 		}
@@ -1254,7 +1325,7 @@ func (c *Client) ListContainers(ctx context.Context) ([]types.ActualContainer, e
 		// repair existed and any that were recreated outside a placement.
 		c.pinResolvers(inspected)
 	}
-	return result, nil
+	return c.joinProxies(result, allLabels, inspected, meshNet), nil
 }
 
 // parsePSStatus derives the normalized state and exit code from the
@@ -1386,6 +1457,11 @@ func (c *Client) ComposeUpWithSecrets(ctx context.Context, workloadID, specHash 
 	meshNet, dnsIP, dnsPort, err := c.containerNetwork()
 	if err != nil {
 		return err
+	}
+	if p := c.protect(); p != nil {
+		if err := p.CheckStack(spec.Name); err != nil {
+			return fmt.Errorf("workload mTLS: %w", err)
+		}
 	}
 	if len(spec.ComposeYAML) > maxComposeYAMLSize {
 		return fmt.Errorf("compose YAML exceeds maximum size of %d bytes", maxComposeYAMLSize)

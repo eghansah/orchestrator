@@ -50,7 +50,7 @@ func oneWayNAT(t *testing.T, target int) int {
 
 // reachable says whether A reaches B when what each sends arrives translated,
 // as between two nodes that are both behind RootlessKit.
-func reachable(t *testing.T, roaming bool) bool {
+func reachable(t *testing.T, roaming bool, wait time.Duration) bool {
 	t.Helper()
 	addrA, addrB := netip.MustParseAddr("10.9.0.1"), netip.MustParseAddr("10.9.0.2")
 	portA, portB := freeUDPPort(t), freeUDPPort(t)
@@ -110,17 +110,19 @@ func reachable(t *testing.T, roaming bool) bool {
 	select {
 	case err := <-done:
 		return err == nil
-	case <-time.After(3 * time.Second):
+	case <-time.After(wait):
 		return false
 	}
 }
 
 func TestConfiguredEndpointSurvivesATranslatedSource(t *testing.T) {
-	if !reachable(t, false) {
+	// The first handshake is lost if the other side is not up yet, and
+	// WireGuard tries again only after 5 s, so both waits outlast that.
+	if !reachable(t, false, 30*time.Second) {
 		t.Error("keeping the configured endpoint: B was not reached")
 	}
 	// The control: this is the failure the setting exists to prevent.
-	if reachable(t, true) {
+	if reachable(t, true, 8*time.Second) {
 		t.Error("with roaming the translated sources should have captured the replies")
 	}
 }

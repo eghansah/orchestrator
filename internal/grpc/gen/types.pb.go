@@ -2518,11 +2518,13 @@ type ActualContainer struct {
 	ComposeNumber  int32  `protobuf:"varint,9,opt,name=compose_number,json=composeNumber,proto3" json:"compose_number,omitempty"` // com.docker.compose.container-number (1-based)
 	// Normalized runtime state (running|exited|created|restarting|paused);
 	// empty when unknown, including reports from older nodes.
-	State         string `protobuf:"bytes,10,opt,name=state,proto3" json:"state,omitempty"`
-	ExitCode      int32  `protobuf:"varint,11,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`            // meaningful when state is "exited"
-	Release       string `protobuf:"bytes,12,opt,name=release,proto3" json:"release,omitempty"`                               // app release the container runs; "" otherwise
-	Health        string `protobuf:"bytes,13,opt,name=health,proto3" json:"health,omitempty"`                                 // "healthy", "unhealthy" or "" (unknown or unchecked)
-	HealthDetail  string `protobuf:"bytes,14,opt,name=health_detail,json=healthDetail,proto3" json:"health_detail,omitempty"` // the last failed health check
+	State         string       `protobuf:"bytes,10,opt,name=state,proto3" json:"state,omitempty"`
+	ExitCode      int32        `protobuf:"varint,11,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`            // meaningful when state is "exited"
+	Release       string       `protobuf:"bytes,12,opt,name=release,proto3" json:"release,omitempty"`                               // app release the container runs; "" otherwise
+	Health        string       `protobuf:"bytes,13,opt,name=health,proto3" json:"health,omitempty"`                                 // "healthy", "unhealthy" or "" (unknown or unchecked)
+	HealthDetail  string       `protobuf:"bytes,14,opt,name=health_detail,json=healthDetail,proto3" json:"health_detail,omitempty"` // the last failed health check
+	Mtls          *ReplicaMTLS `protobuf:"bytes,15,opt,name=mtls,proto3" json:"mtls,omitempty"`                                     // set on an application container that has a proxy
+	Replace       bool         `protobuf:"varint,16,opt,name=replace,proto3" json:"replace,omitempty"`                              // the node asks for this replica to be placed again
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2655,6 +2657,137 @@ func (x *ActualContainer) GetHealthDetail() string {
 	return ""
 }
 
+func (x *ActualContainer) GetMtls() *ReplicaMTLS {
+	if x != nil {
+		return x.Mtls
+	}
+	return nil
+}
+
+func (x *ActualContainer) GetReplace() bool {
+	if x != nil {
+		return x.Replace
+	}
+	return false
+}
+
+// ReplicaMTLS is what a node observed about one replica's workload proxy.
+type ReplicaMTLS struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ProxyRunning  bool                   `protobuf:"varint,1,opt,name=proxy_running,json=proxyRunning,proto3" json:"proxy_running,omitempty"`
+	Isolated      bool                   `protobuf:"varint,2,opt,name=isolated,proto3" json:"isolated,omitempty"`
+	RequiresTls   bool                   `protobuf:"varint,3,opt,name=requires_tls,json=requiresTls,proto3" json:"requires_tls,omitempty"`
+	Applied       string                 `protobuf:"bytes,4,opt,name=applied,proto3" json:"applied,omitempty"`
+	Wanted        string                 `protobuf:"bytes,5,opt,name=wanted,proto3" json:"wanted,omitempty"`
+	CertSerial    string                 `protobuf:"bytes,6,opt,name=cert_serial,json=certSerial,proto3" json:"cert_serial,omitempty"`
+	CertNotAfter  int64                  `protobuf:"varint,7,opt,name=cert_not_after,json=certNotAfter,proto3" json:"cert_not_after,omitempty"` // unix seconds; 0 if none
+	RenewalError  string                 `protobuf:"bytes,8,opt,name=renewal_error,json=renewalError,proto3" json:"renewal_error,omitempty"`
+	Error         string                 `protobuf:"bytes,9,opt,name=error,proto3" json:"error,omitempty"`
+	ProxyIp       string                 `protobuf:"bytes,10,opt,name=proxy_ip,json=proxyIp,proto3" json:"proxy_ip,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReplicaMTLS) Reset() {
+	*x = ReplicaMTLS{}
+	mi := &file_types_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReplicaMTLS) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReplicaMTLS) ProtoMessage() {}
+
+func (x *ReplicaMTLS) ProtoReflect() protoreflect.Message {
+	mi := &file_types_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReplicaMTLS.ProtoReflect.Descriptor instead.
+func (*ReplicaMTLS) Descriptor() ([]byte, []int) {
+	return file_types_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *ReplicaMTLS) GetProxyRunning() bool {
+	if x != nil {
+		return x.ProxyRunning
+	}
+	return false
+}
+
+func (x *ReplicaMTLS) GetIsolated() bool {
+	if x != nil {
+		return x.Isolated
+	}
+	return false
+}
+
+func (x *ReplicaMTLS) GetRequiresTls() bool {
+	if x != nil {
+		return x.RequiresTls
+	}
+	return false
+}
+
+func (x *ReplicaMTLS) GetApplied() string {
+	if x != nil {
+		return x.Applied
+	}
+	return ""
+}
+
+func (x *ReplicaMTLS) GetWanted() string {
+	if x != nil {
+		return x.Wanted
+	}
+	return ""
+}
+
+func (x *ReplicaMTLS) GetCertSerial() string {
+	if x != nil {
+		return x.CertSerial
+	}
+	return ""
+}
+
+func (x *ReplicaMTLS) GetCertNotAfter() int64 {
+	if x != nil {
+		return x.CertNotAfter
+	}
+	return 0
+}
+
+func (x *ReplicaMTLS) GetRenewalError() string {
+	if x != nil {
+		return x.RenewalError
+	}
+	return ""
+}
+
+func (x *ReplicaMTLS) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+func (x *ReplicaMTLS) GetProxyIp() string {
+	if x != nil {
+		return x.ProxyIp
+	}
+	return ""
+}
+
 type ActualStack struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	WorkloadId    string                 `protobuf:"bytes,1,opt,name=workload_id,json=workloadId,proto3" json:"workload_id,omitempty"`
@@ -2666,7 +2799,7 @@ type ActualStack struct {
 
 func (x *ActualStack) Reset() {
 	*x = ActualStack{}
-	mi := &file_types_proto_msgTypes[25]
+	mi := &file_types_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2678,7 +2811,7 @@ func (x *ActualStack) String() string {
 func (*ActualStack) ProtoMessage() {}
 
 func (x *ActualStack) ProtoReflect() protoreflect.Message {
-	mi := &file_types_proto_msgTypes[25]
+	mi := &file_types_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2691,7 +2824,7 @@ func (x *ActualStack) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActualStack.ProtoReflect.Descriptor instead.
 func (*ActualStack) Descriptor() ([]byte, []int) {
-	return file_types_proto_rawDescGZIP(), []int{25}
+	return file_types_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ActualStack) GetWorkloadId() string {
@@ -2727,7 +2860,7 @@ type ActualWorkloadState struct {
 
 func (x *ActualWorkloadState) Reset() {
 	*x = ActualWorkloadState{}
-	mi := &file_types_proto_msgTypes[26]
+	mi := &file_types_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2739,7 +2872,7 @@ func (x *ActualWorkloadState) String() string {
 func (*ActualWorkloadState) ProtoMessage() {}
 
 func (x *ActualWorkloadState) ProtoReflect() protoreflect.Message {
-	mi := &file_types_proto_msgTypes[26]
+	mi := &file_types_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2752,7 +2885,7 @@ func (x *ActualWorkloadState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActualWorkloadState.ProtoReflect.Descriptor instead.
 func (*ActualWorkloadState) Descriptor() ([]byte, []int) {
-	return file_types_proto_rawDescGZIP(), []int{26}
+	return file_types_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ActualWorkloadState) GetNodeId() string {
@@ -3039,7 +3172,7 @@ const file_types_proto_rawDesc = "" +
 	"\fkeep_volumes\x18\x05 \x01(\bR\vkeepVolumes\"L\n" +
 	"\x16RemoveWorkloadResponse\x12\x1a\n" +
 	"\baccepted\x18\x01 \x01(\bR\baccepted\x12\x16\n" +
-	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xbc\x03\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\x85\x04\n" +
 	"\x0fActualContainer\x12\x1f\n" +
 	"\vworkload_id\x18\x01 \x01(\tR\n" +
 	"workloadId\x12!\n" +
@@ -3057,7 +3190,22 @@ const file_types_proto_rawDesc = "" +
 	"\texit_code\x18\v \x01(\x05R\bexitCode\x12\x18\n" +
 	"\arelease\x18\f \x01(\tR\arelease\x12\x16\n" +
 	"\x06health\x18\r \x01(\tR\x06health\x12#\n" +
-	"\rhealth_detail\x18\x0e \x01(\tR\fhealthDetail\"}\n" +
+	"\rhealth_detail\x18\x0e \x01(\tR\fhealthDetail\x12-\n" +
+	"\x04mtls\x18\x0f \x01(\v2\x19.orchestrator.ReplicaMTLSR\x04mtls\x12\x18\n" +
+	"\areplace\x18\x10 \x01(\bR\areplace\"\xc0\x02\n" +
+	"\vReplicaMTLS\x12#\n" +
+	"\rproxy_running\x18\x01 \x01(\bR\fproxyRunning\x12\x1a\n" +
+	"\bisolated\x18\x02 \x01(\bR\bisolated\x12!\n" +
+	"\frequires_tls\x18\x03 \x01(\bR\vrequiresTls\x12\x18\n" +
+	"\aapplied\x18\x04 \x01(\tR\aapplied\x12\x16\n" +
+	"\x06wanted\x18\x05 \x01(\tR\x06wanted\x12\x1f\n" +
+	"\vcert_serial\x18\x06 \x01(\tR\n" +
+	"certSerial\x12$\n" +
+	"\x0ecert_not_after\x18\a \x01(\x03R\fcertNotAfter\x12#\n" +
+	"\rrenewal_error\x18\b \x01(\tR\frenewalError\x12\x14\n" +
+	"\x05error\x18\t \x01(\tR\x05error\x12\x19\n" +
+	"\bproxy_ip\x18\n" +
+	" \x01(\tR\aproxyIp\"}\n" +
 	"\vActualStack\x12\x1f\n" +
 	"\vworkload_id\x18\x01 \x01(\tR\n" +
 	"workloadId\x12\x12\n" +
@@ -3111,7 +3259,7 @@ func file_types_proto_rawDescGZIP() []byte {
 }
 
 var file_types_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_types_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
+var file_types_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
 var file_types_proto_goTypes = []any{
 	(DeliveryTag)(0),               // 0: orchestrator.DeliveryTag
 	(FiringStatus)(0),              // 1: orchestrator.FiringStatus
@@ -3142,30 +3290,31 @@ var file_types_proto_goTypes = []any{
 	(*RemoveWorkloadRequest)(nil),  // 26: orchestrator.RemoveWorkloadRequest
 	(*RemoveWorkloadResponse)(nil), // 27: orchestrator.RemoveWorkloadResponse
 	(*ActualContainer)(nil),        // 28: orchestrator.ActualContainer
-	(*ActualStack)(nil),            // 29: orchestrator.ActualStack
-	(*ActualWorkloadState)(nil),    // 30: orchestrator.ActualWorkloadState
-	nil,                            // 31: orchestrator.ContainerSpec.LabelsEntry
-	nil,                            // 32: orchestrator.ContainerSpec.SecretRefsEntry
-	nil,                            // 33: orchestrator.ContainerSpec.ConfigRefsEntry
-	nil,                            // 34: orchestrator.ContainerSpec.SecretOwnersEntry
-	nil,                            // 35: orchestrator.ComposeStackSpec.SecretRefsEntry
-	nil,                            // 36: orchestrator.ComposeStackSpec.ConfigRefsEntry
-	nil,                            // 37: orchestrator.ComposeStackSpec.SecretOwnersEntry
+	(*ReplicaMTLS)(nil),            // 29: orchestrator.ReplicaMTLS
+	(*ActualStack)(nil),            // 30: orchestrator.ActualStack
+	(*ActualWorkloadState)(nil),    // 31: orchestrator.ActualWorkloadState
+	nil,                            // 32: orchestrator.ContainerSpec.LabelsEntry
+	nil,                            // 33: orchestrator.ContainerSpec.SecretRefsEntry
+	nil,                            // 34: orchestrator.ContainerSpec.ConfigRefsEntry
+	nil,                            // 35: orchestrator.ContainerSpec.SecretOwnersEntry
+	nil,                            // 36: orchestrator.ComposeStackSpec.SecretRefsEntry
+	nil,                            // 37: orchestrator.ComposeStackSpec.ConfigRefsEntry
+	nil,                            // 38: orchestrator.ComposeStackSpec.SecretOwnersEntry
 }
 var file_types_proto_depIdxs = []int32{
 	15, // 0: orchestrator.ContainerSpec.ports:type_name -> orchestrator.PortMapping
 	16, // 1: orchestrator.ContainerSpec.volumes:type_name -> orchestrator.VolumeMount
-	31, // 2: orchestrator.ContainerSpec.labels:type_name -> orchestrator.ContainerSpec.LabelsEntry
-	32, // 3: orchestrator.ContainerSpec.secret_refs:type_name -> orchestrator.ContainerSpec.SecretRefsEntry
-	33, // 4: orchestrator.ContainerSpec.config_refs:type_name -> orchestrator.ContainerSpec.ConfigRefsEntry
+	32, // 2: orchestrator.ContainerSpec.labels:type_name -> orchestrator.ContainerSpec.LabelsEntry
+	33, // 3: orchestrator.ContainerSpec.secret_refs:type_name -> orchestrator.ContainerSpec.SecretRefsEntry
+	34, // 4: orchestrator.ContainerSpec.config_refs:type_name -> orchestrator.ContainerSpec.ConfigRefsEntry
 	6,  // 5: orchestrator.ContainerSpec.secrets:type_name -> orchestrator.ServiceSecret
-	34, // 6: orchestrator.ContainerSpec.secret_owners:type_name -> orchestrator.ContainerSpec.SecretOwnersEntry
-	35, // 7: orchestrator.ComposeStackSpec.secret_refs:type_name -> orchestrator.ComposeStackSpec.SecretRefsEntry
+	35, // 6: orchestrator.ContainerSpec.secret_owners:type_name -> orchestrator.ContainerSpec.SecretOwnersEntry
+	36, // 7: orchestrator.ComposeStackSpec.secret_refs:type_name -> orchestrator.ComposeStackSpec.SecretRefsEntry
 	7,  // 8: orchestrator.ComposeStackSpec.secret_mounts:type_name -> orchestrator.ComposeSecretMount
-	36, // 9: orchestrator.ComposeStackSpec.config_refs:type_name -> orchestrator.ComposeStackSpec.ConfigRefsEntry
+	37, // 9: orchestrator.ComposeStackSpec.config_refs:type_name -> orchestrator.ComposeStackSpec.ConfigRefsEntry
 	8,  // 10: orchestrator.ComposeStackSpec.config_mounts:type_name -> orchestrator.ComposeConfigMount
 	6,  // 11: orchestrator.ComposeStackSpec.secrets:type_name -> orchestrator.ServiceSecret
-	37, // 12: orchestrator.ComposeStackSpec.secret_owners:type_name -> orchestrator.ComposeStackSpec.SecretOwnersEntry
+	38, // 12: orchestrator.ComposeStackSpec.secret_owners:type_name -> orchestrator.ComposeStackSpec.SecretOwnersEntry
 	0,  // 13: orchestrator.CronJobSpec.delivery_tag:type_name -> orchestrator.DeliveryTag
 	1,  // 14: orchestrator.CronFiring.status:type_name -> orchestrator.FiringStatus
 	4,  // 15: orchestrator.Workload.container:type_name -> orchestrator.ContainerSpec
@@ -3178,14 +3327,15 @@ var file_types_proto_depIdxs = []int32{
 	21, // 22: orchestrator.SecretFetch.logins:type_name -> orchestrator.SecretLogin
 	3,  // 23: orchestrator.Node.status:type_name -> orchestrator.NodeStatus
 	25, // 24: orchestrator.Node.resources:type_name -> orchestrator.NodeResources
-	28, // 25: orchestrator.ActualStack.services:type_name -> orchestrator.ActualContainer
-	28, // 26: orchestrator.ActualWorkloadState.containers:type_name -> orchestrator.ActualContainer
-	29, // 27: orchestrator.ActualWorkloadState.stacks:type_name -> orchestrator.ActualStack
-	28, // [28:28] is the sub-list for method output_type
-	28, // [28:28] is the sub-list for method input_type
-	28, // [28:28] is the sub-list for extension type_name
-	28, // [28:28] is the sub-list for extension extendee
-	0,  // [0:28] is the sub-list for field type_name
+	29, // 25: orchestrator.ActualContainer.mtls:type_name -> orchestrator.ReplicaMTLS
+	28, // 26: orchestrator.ActualStack.services:type_name -> orchestrator.ActualContainer
+	28, // 27: orchestrator.ActualWorkloadState.containers:type_name -> orchestrator.ActualContainer
+	30, // 28: orchestrator.ActualWorkloadState.stacks:type_name -> orchestrator.ActualStack
+	29, // [29:29] is the sub-list for method output_type
+	29, // [29:29] is the sub-list for method input_type
+	29, // [29:29] is the sub-list for extension type_name
+	29, // [29:29] is the sub-list for extension extendee
+	0,  // [0:29] is the sub-list for field type_name
 }
 
 func init() { file_types_proto_init() }
@@ -3203,7 +3353,7 @@ func file_types_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_types_proto_rawDesc), len(file_types_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   34,
+			NumMessages:   35,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

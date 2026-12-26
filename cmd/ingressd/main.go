@@ -255,6 +255,13 @@ func (d *daemon) reloadHAProxy() error {
 }
 
 // generateHAProxyCfg builds the haproxy configuration as a string.
+// validTLSName keeps a name from changing the meaning of the line it is in.
+func validTLSName(name string) bool {
+	return !strings.ContainsFunc(name, func(r rune) bool {
+		return !(r == '.' || r == '-' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z')
+	})
+}
+
 func (d *daemon) generateHAProxyCfg(cfg ingresscfg.Config) string {
 	var sb strings.Builder
 	policy := cfg.TLSPolicy
@@ -432,17 +439,26 @@ func (d *daemon) generateHAProxyCfg(cfg ingresscfg.Config) string {
 			// ^/prefix/?(.*)$ → /\1 handles /prefix, /prefix/, and /prefix/anything.
 			fmt.Fprintf(&sb, "    http-request replace-path ^%s/?(.*)$ /\\1\n", rePathEscape(prefix))
 		}
-		if b.Unavailable {
+		workloadTLS, noIdentity := "", false
+		if b.TLSName != "" {
+			dir := filepath.Join(filepath.Dir(d.configPath), "mtls")
+			// Without its certificate ingressd refuses the route: it never
+			// falls back to plaintext, and HAProxy would reject the whole file.
+			noIdentity = cfg.ClientCert == "" || !validTLSName(b.TLSName)
+			workloadTLS = fmt.Sprintf(" ssl crt %s/client.pem ca-file %s/ca.pem verify required verifyhost %s sni str(%s) check-sni %s",
+				dir, dir, b.TLSName, b.TLSName, b.TLSName)
+		}
+		if b.Unavailable || noIdentity {
 			sb.WriteString("    http-request deny deny_status 503\n")
 		} else if len(b.MeshIPs) > 0 {
 			if len(b.MeshIPs) > 1 {
 				sb.WriteString("    balance roundrobin\n")
 			}
 			for i, ip := range b.MeshIPs {
-				fmt.Fprintf(&sb, "    server mesh%d %s:%d check\n", i, ip, b.ContainerPort)
+				fmt.Fprintf(&sb, "    server mesh%d %s:%d check%s\n", i, ip, b.ContainerPort, workloadTLS)
 			}
 		} else {
-			fmt.Fprintf(&sb, "    server primary %s:%d check\n", b.NodeDataIP, b.SystemPort)
+			fmt.Fprintf(&sb, "    server primary %s:%d check%s\n", b.NodeDataIP, b.SystemPort, workloadTLS)
 		}
 		sb.WriteString("\n")
 	}

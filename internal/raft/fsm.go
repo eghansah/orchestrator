@@ -72,6 +72,9 @@ const (
 
 	cmdSetMeshCIDR // set the cluster mesh range and reassign every node's subnet
 
+	cmdSetMTLS       // set the cluster's workload mTLS settings and CAs
+	cmdSetMTLSPolicy // set or clear one service's mTLS policy
+
 	cmdTypeCount // not a command; keep last
 )
 
@@ -156,6 +159,10 @@ type ClusterState struct {
 	// They are never trusted or registered again.
 	RevokedCerts map[string]types.RevokedNode `json:"revoked_certs,omitempty"`
 	Apps         map[string]types.App         `json:"apps,omitempty"` // by name
+
+	MTLS         *types.MTLSSettings         `json:"mtls,omitempty"`
+	MTLSPolicies map[string]types.MTLSPolicy `json:"mtls_policies,omitempty"` // by service identity
+	MTLSAudit    []types.MTLSAuditEntry      `json:"mtls_audit,omitempty"`
 }
 
 func newClusterState() ClusterState {
@@ -947,6 +954,20 @@ func (f *fsm) Apply(l *raft.Log) any {
 			return err
 		}
 		f.state.IngressTLSPolicy = &policy
+
+	case cmdSetMTLS:
+		var p mtlsSettingsChange
+		if err := json.Unmarshal(cmd.Data, &p); err != nil {
+			return err
+		}
+		return f.setMTLS(p)
+
+	case cmdSetMTLSPolicy:
+		var p mtlsPolicyChange
+		if err := json.Unmarshal(cmd.Data, &p); err != nil {
+			return err
+		}
+		return f.setMTLSPolicy(p)
 
 	case cmdRemoveNode:
 		var payload removeNodes

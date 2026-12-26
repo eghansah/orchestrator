@@ -72,6 +72,7 @@ type mcpArgs struct {
 	URL            string   `json:"url"`
 	Username       string   `json:"username"`
 	PasswordFile   string   `json:"password_file"`
+	Callers        []string `json:"callers"`
 }
 
 func object(required []string, props map[string]any) map[string]any {
@@ -112,6 +113,9 @@ func mcpTools(allowWrites bool) []mcpTool {
 		}),
 		read("list_apps", "Apps, which release of each is serving, and the status of the latest.", func(ctx context.Context, c gen.ControlServiceClient) (proto.Message, error) {
 			return c.ListApps(ctx, &gen.ListAppsRequest{})
+		}),
+		read("mtls_status", "Workload mTLS: cluster settings, each service's policy, and what is actually enforced per replica. Configured policy and enforcement are reported separately.", func(ctx context.Context, c gen.ControlServiceClient) (proto.Message, error) {
+			return c.GetMTLS(ctx, &gen.GetMTLSRequest{})
 		}),
 		{
 			Name: "run_doctor", Description: "Check a deployment's prerequisites before or after deploying, from the node ctl is connected to: registry pull access for images, OpenBao readiness, container DNS, service backends, the host HAProxy PROXY-protocol setting, and HTTP-01 reachability of domains. Read-only. Each check says whether a fault is in the cluster or outside it, with commands to fix it. Needs the admin token.",
@@ -216,6 +220,16 @@ func mcpTools(allowWrites bool) []mcpTool {
 		return tools
 	}
 	return append(tools,
+		mcpTool{
+			Name: "restrict_mtls_callers", writes: true,
+			Description: "Limit which services may call one service over workload mTLS. It replaces the service's caller list; an empty list admits nobody, and \"ingress\" admits the ingress. It cannot opt a service out of mTLS.",
+			InputSchema: object([]string{"service", "callers"}, map[string]any{"service": prop("string", "workload or replica group name"), "callers": list("string", "service names allowed to call it")}),
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": true},
+			call: func(ctx context.Context, c gen.ControlServiceClient, a mcpArgs) (proto.Message, error) {
+				restrict := true
+				return c.SetMTLSPolicy(ctx, &gen.SetMTLSPolicyRequest{Service: a.Service, RestrictCallers: &restrict, AllowedCallers: a.Callers})
+			},
+		},
 		mcpTool{
 			Name: "deploy_app", writes: true,
 			Description: "Deploy or update an app from the text of a Compose file: one service with image, environment, expose, deploy.replicas, x-orchestrator.health (an HTTP path) and x-orchestrator.domain (which must already exist), and secrets (names only, of the app's own secrets, which a person sets with ctl secret set; global secrets are refused here). Anything else is refused. Returns the release; follow it with wait_for_release.",

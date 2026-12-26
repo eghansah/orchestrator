@@ -17,6 +17,7 @@ import {
 } from "@cloudscape-design/components";
 import { api, Service } from "../api";
 import { formatAge } from "../api";
+import MTLSPanel from "../components/MTLS";
 
 interface Props {
   serviceId: string;
@@ -171,6 +172,8 @@ export default function ServiceDetail({ serviceId, onNavigate }: Props) {
             </div>
           </ColumnLayout>
         </Container>
+        {/* The identity is the workload named by the FQDN's last label. */}
+        <MTLSPanel service={service.container_fqdn.split(".").pop()!} />
       </SpaceBetween>
 
       {/* ── Edit modal ─────────────────────────────────────────────────── */}

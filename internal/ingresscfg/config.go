@@ -1,6 +1,8 @@
 package ingresscfg
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -12,6 +14,7 @@ import (
 	"github.com/eghansah/orchestrator/internal/acmecert"
 	"github.com/eghansah/orchestrator/internal/meshidx"
 	internraft "github.com/eghansah/orchestrator/internal/raft"
+	"github.com/eghansah/orchestrator/internal/wlmtls"
 	"github.com/eghansah/orchestrator/pkg/types"
 )
 
@@ -30,6 +33,9 @@ type Backend struct {
 	ResponseTimeoutSeconds uint32   `json:"response_timeout_seconds,omitempty"` // 0 inherits HAProxy's 30s default
 	MeshIPs                []string `json:"mesh_ips,omitempty"`
 	Unavailable            bool     `json:"unavailable,omitempty"` // replica group has no live mesh endpoint
+	// TLSName is set when the target is behind a workload mTLS proxy: ingressd
+	// connects with its own workload certificate and accepts only this name.
+	TLSName string `json:"tls_name,omitempty"`
 }
 
 // ACMEChallenge is a pending HTTP-01 challenge that ingressd answers directly,
@@ -45,6 +51,9 @@ type Config struct {
 	Backends       []Backend              `json:"backends"`
 	TLSPolicy      types.IngressTLSPolicy `json:"tls_policy"`
 	ACMEChallenges []ACMEChallenge        `json:"acme_challenges,omitempty"`
+	// ClientCert fingerprints ingressd's workload certificate, so that a
+	// renewal reloads HAProxy.
+	ClientCert string `json:"client_cert,omitempty"`
 }
 
 // parseFQDN extracts the workload name from a container FQDN.
@@ -54,6 +63,20 @@ func parseFQDN(fqdn string) string {
 		return fqdn[i+1:]
 	}
 	return fqdn
+}
+
+// ClientCertFingerprint identifies ingressd's current workload certificate and
+// trust bundle, "" without them.
+func ClientCertFingerprint(dataDir string) string {
+	h := sha256.New()
+	for _, name := range []string{"client.pem", "ca.pem"} {
+		data, err := os.ReadFile(filepath.Join(dataDir, "ingress", "mtls", name))
+		if err != nil {
+			return ""
+		}
+		h.Write(data)
+	}
+	return hex.EncodeToString(h.Sum(nil)[:8])
 }
 
 // Write atomically rewrites <dataDir>/ingress/config.json from current cluster state.
@@ -67,7 +90,8 @@ func parseFQDN(fqdn string) string {
 // and the always-present NodeDataIP/SystemPort so the consumer (ingressd) can
 // decide at render time.
 func Write(dataDir string, state internraft.ClusterState, meshEntries []meshidx.MeshEntry) error {
-	cfg := Config{TLSPolicy: types.DefaultIngressTLSPolicy()}
+	cfg := Config{TLSPolicy: types.DefaultIngressTLSPolicy(), ClientCert: ClientCertFingerprint(dataDir)}
+	strict := wlmtls.Settings(state).Mode == types.MTLSStrict
 	if state.IngressTLSPolicy != nil {
 		cfg.TLSPolicy = *state.IngressTLSPolicy
 	}
@@ -144,7 +168,13 @@ func Write(dataDir string, state internraft.ClusterState, meshEntries []meshidx.
 			nodeDataIP = node.DataIP
 		}
 
+		tlsName := ""
+		if strict && wlmtls.Unsupported(wl) == "" {
+			tlsName = wlmtls.ServerName(wlmtls.Identity(wl))
+		}
+
 		cfg.Backends = append(cfg.Backends, Backend{
+			TLSName:                tlsName,
 			ID:                     rule.ID,
 			Host:                   host,
 			PathPrefix:             rule.PathPrefix,

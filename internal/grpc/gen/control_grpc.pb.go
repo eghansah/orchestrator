@@ -19,6 +19,10 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
+	ControlService_GetMTLS_FullMethodName                = "/orchestrator.ControlService/GetMTLS"
+	ControlService_SetMTLSSettings_FullMethodName        = "/orchestrator.ControlService/SetMTLSSettings"
+	ControlService_RotateMTLSCA_FullMethodName           = "/orchestrator.ControlService/RotateMTLSCA"
+	ControlService_SetMTLSPolicy_FullMethodName          = "/orchestrator.ControlService/SetMTLSPolicy"
 	ControlService_SubmitContainer_FullMethodName        = "/orchestrator.ControlService/SubmitContainer"
 	ControlService_SubmitStack_FullMethodName            = "/orchestrator.ControlService/SubmitStack"
 	ControlService_RemoveWorkload_FullMethodName         = "/orchestrator.ControlService/RemoveWorkload"
@@ -83,6 +87,11 @@ const (
 // submit workloads, inspect cluster state, and manage nodes.
 // Requests may be sent to any node; non-leaders forward to the current leader.
 type ControlServiceClient interface {
+	// Workload mTLS. See docs/workload-mtls.md.
+	GetMTLS(ctx context.Context, in *GetMTLSRequest, opts ...grpc.CallOption) (*MTLSReport, error)
+	SetMTLSSettings(ctx context.Context, in *SetMTLSSettingsRequest, opts ...grpc.CallOption) (*MTLSReport, error)
+	RotateMTLSCA(ctx context.Context, in *RotateMTLSCARequest, opts ...grpc.CallOption) (*MTLSReport, error)
+	SetMTLSPolicy(ctx context.Context, in *SetMTLSPolicyRequest, opts ...grpc.CallOption) (*MTLSReport, error)
 	// SubmitContainer schedules a single container workload.
 	SubmitContainer(ctx context.Context, in *SubmitContainerRequest, opts ...grpc.CallOption) (*SubmitResponse, error)
 	// SubmitStack schedules a compose stack workload.
@@ -219,6 +228,46 @@ type controlServiceClient struct {
 
 func NewControlServiceClient(cc grpc.ClientConnInterface) ControlServiceClient {
 	return &controlServiceClient{cc}
+}
+
+func (c *controlServiceClient) GetMTLS(ctx context.Context, in *GetMTLSRequest, opts ...grpc.CallOption) (*MTLSReport, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MTLSReport)
+	err := c.cc.Invoke(ctx, ControlService_GetMTLS_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) SetMTLSSettings(ctx context.Context, in *SetMTLSSettingsRequest, opts ...grpc.CallOption) (*MTLSReport, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MTLSReport)
+	err := c.cc.Invoke(ctx, ControlService_SetMTLSSettings_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) RotateMTLSCA(ctx context.Context, in *RotateMTLSCARequest, opts ...grpc.CallOption) (*MTLSReport, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MTLSReport)
+	err := c.cc.Invoke(ctx, ControlService_RotateMTLSCA_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) SetMTLSPolicy(ctx context.Context, in *SetMTLSPolicyRequest, opts ...grpc.CallOption) (*MTLSReport, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MTLSReport)
+	err := c.cc.Invoke(ctx, ControlService_SetMTLSPolicy_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *controlServiceClient) SubmitContainer(ctx context.Context, in *SubmitContainerRequest, opts ...grpc.CallOption) (*SubmitResponse, error) {
@@ -769,6 +818,11 @@ func (c *controlServiceClient) GetWorkloadLogs(ctx context.Context, in *GetWorkl
 // submit workloads, inspect cluster state, and manage nodes.
 // Requests may be sent to any node; non-leaders forward to the current leader.
 type ControlServiceServer interface {
+	// Workload mTLS. See docs/workload-mtls.md.
+	GetMTLS(context.Context, *GetMTLSRequest) (*MTLSReport, error)
+	SetMTLSSettings(context.Context, *SetMTLSSettingsRequest) (*MTLSReport, error)
+	RotateMTLSCA(context.Context, *RotateMTLSCARequest) (*MTLSReport, error)
+	SetMTLSPolicy(context.Context, *SetMTLSPolicyRequest) (*MTLSReport, error)
 	// SubmitContainer schedules a single container workload.
 	SubmitContainer(context.Context, *SubmitContainerRequest) (*SubmitResponse, error)
 	// SubmitStack schedules a compose stack workload.
@@ -907,6 +961,18 @@ type ControlServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedControlServiceServer struct{}
 
+func (UnimplementedControlServiceServer) GetMTLS(context.Context, *GetMTLSRequest) (*MTLSReport, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetMTLS not implemented")
+}
+func (UnimplementedControlServiceServer) SetMTLSSettings(context.Context, *SetMTLSSettingsRequest) (*MTLSReport, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetMTLSSettings not implemented")
+}
+func (UnimplementedControlServiceServer) RotateMTLSCA(context.Context, *RotateMTLSCARequest) (*MTLSReport, error) {
+	return nil, status.Error(codes.Unimplemented, "method RotateMTLSCA not implemented")
+}
+func (UnimplementedControlServiceServer) SetMTLSPolicy(context.Context, *SetMTLSPolicyRequest) (*MTLSReport, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetMTLSPolicy not implemented")
+}
 func (UnimplementedControlServiceServer) SubmitContainer(context.Context, *SubmitContainerRequest) (*SubmitResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SubmitContainer not implemented")
 }
@@ -1088,6 +1154,78 @@ func RegisterControlServiceServer(s grpc.ServiceRegistrar, srv ControlServiceSer
 		t.testEmbeddedByValue()
 	}
 	s.RegisterService(&ControlService_ServiceDesc, srv)
+}
+
+func _ControlService_GetMTLS_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetMTLSRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).GetMTLS(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_GetMTLS_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).GetMTLS(ctx, req.(*GetMTLSRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_SetMTLSSettings_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetMTLSSettingsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).SetMTLSSettings(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_SetMTLSSettings_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).SetMTLSSettings(ctx, req.(*SetMTLSSettingsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_RotateMTLSCA_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RotateMTLSCARequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).RotateMTLSCA(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_RotateMTLSCA_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).RotateMTLSCA(ctx, req.(*RotateMTLSCARequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_SetMTLSPolicy_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetMTLSPolicyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).SetMTLSPolicy(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_SetMTLSPolicy_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).SetMTLSPolicy(ctx, req.(*SetMTLSPolicyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func _ControlService_SubmitContainer_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -2069,6 +2207,22 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "orchestrator.ControlService",
 	HandlerType: (*ControlServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "GetMTLS",
+			Handler:    _ControlService_GetMTLS_Handler,
+		},
+		{
+			MethodName: "SetMTLSSettings",
+			Handler:    _ControlService_SetMTLSSettings_Handler,
+		},
+		{
+			MethodName: "RotateMTLSCA",
+			Handler:    _ControlService_RotateMTLSCA_Handler,
+		},
+		{
+			MethodName: "SetMTLSPolicy",
+			Handler:    _ControlService_SetMTLSPolicy_Handler,
+		},
 		{
 			MethodName: "SubmitContainer",
 			Handler:    _ControlService_SubmitContainer_Handler,

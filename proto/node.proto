@@ -22,6 +22,10 @@ service NodeService {
   // agent without it cannot deliver them.
   rpc PrepareWorkload(PrepareWorkloadRequest) returns (PrepareWorkloadResponse);
 
+  // SignWorkloadCert issues a workload certificate to a node. The leader
+  // decides the identity from cluster state and the node's own certificate.
+  rpc SignWorkloadCert(SignWorkloadCertRequest) returns (SignWorkloadCertResponse);
+
   // PlaceWorkload instructs the agent to start a workload.
   rpc PlaceWorkload(PlaceWorkloadRequest) returns (PlaceWorkloadResponse);
 
@@ -198,4 +202,14 @@ message RestartWorkloadRequest {
 message RestartWorkloadResponse {
   bool   accepted = 1;
   string reason   = 2;
+}
+
+message SignWorkloadCertRequest {
+  string workload_id = 1; // the replica; empty for a node's own identities
+  string system      = 2; // "system:ingress" or "system:health" when not a replica
+  string csr_pem     = 3;
+}
+
+message SignWorkloadCertResponse {
+  string cert_pem = 1;
 }

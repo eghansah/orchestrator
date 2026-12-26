@@ -113,7 +113,7 @@ func pickContext(cfg ctlConfig, flagName, server string, serverGiven bool) (pick
 var mutating = map[string]bool{
 	"run": true, "stack": true, "rm": true, "drain": true, "deploy": true, "rollback": true,
 	"app": true, "secret": true, "config": true, "cron": true, "service": true,
-	"ingress": true, "domain": true, "import": true, "deleted": true, "token": true, "bao": true, "mesh": true,
+	"ingress": true, "domain": true, "import": true, "deleted": true, "token": true, "bao": true, "mesh": true, "mtls": true,
 }
 
 func contextCmd(args []string) {
