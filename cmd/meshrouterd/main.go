@@ -47,6 +47,7 @@ func main() {
 		privateKeyFile = flag.String("private-key-file", "/data/mesh/private.key", "path to base64 WireGuard private key file")
 		tunName        = flag.String("tun", "wg0", "TUN interface name")
 		mtu            = flag.Int("mtu", meshd.DefaultMTU, "TUN MTU (default 1380, safe for 1500-byte underlay)")
+		roaming        = flag.Bool("roaming", false, "take a peer's address from the packets it sends, not only the configured endpoint")
 		dnsConfig      = flag.String("dns-config", "", "proxy config.json for DNS on the mesh gateway's port 53 (empty disables)")
 	)
 	flag.Parse()
@@ -65,13 +66,13 @@ func main() {
 		st.setDNS(errors.New("gateway DNS not configured (--dns-config empty)"))
 	}
 
-	if err := run(ctx, st, *tunName, *meshAddr, *meshCIDR, *meshSubnet, *meshBridgeDev, *listenPort, *mtu, *privateKeyFile, *peersConf); err != nil {
+	if err := run(ctx, st, *tunName, *meshAddr, *meshCIDR, *meshSubnet, *meshBridgeDev, *listenPort, *mtu, *privateKeyFile, *peersConf, *roaming); err != nil {
 		slog.Error("meshrouterd fatal", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, st *statusRecorder, tunName, meshAddr, meshCIDR, meshSubnet, meshBridgeDev string, listenPort, mtu int, privKeyPath, peersPath string) error {
+func run(ctx context.Context, st *statusRecorder, tunName, meshAddr, meshCIDR, meshSubnet, meshBridgeDev string, listenPort, mtu int, privKeyPath, peersPath string, roaming bool) error {
 	// Enable IP forwarding so the kernel forwards packets between mesh0 and wg0
 	// inside this netns. This sysctl is namespaced; no host-root required.
 	if err := os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1"), 0o644); err != nil {
@@ -120,6 +121,7 @@ func run(ctx context.Context, st *statusRecorder, tunName, meshAddr, meshCIDR, m
 	logger := device.NewLogger(device.LogLevelError, "meshrouterd: ")
 	wgDev := device.NewDevice(tunDev, conn.NewDefaultBind(), logger)
 	defer wgDev.Close()
+	meshd.SetRoaming(wgDev, roaming)
 
 	// Configure private key and listen port. The peer set is applied separately
 	// from the peers.conf file so it can be updated without restarting.

@@ -387,6 +387,16 @@ the connection address; a valid target can be saved while nothing is running.
   workload name and kind.
 - Mixed versions: only upgraded nodes apply alias changes and serve aliases.
 
+### Mesh peer addresses
+
+Each node sends to the other nodes' `--mesh-endpoint` (by default its data
+address and `--mesh-listen-port`) and keeps sending there. WireGuard would
+otherwise switch to the address a peer's packets appear to come from, which
+behind RootlessKit is a port that does not accept the replies, so no traffic
+passes. A node whose peers cannot be reached at their endpoint, such as peers
+behind NAT, needs `--mesh-roaming` to learn their addresses instead. Set it on
+the node doing the learning, not on the node behind NAT.
+
 ### Mesh privileges
 
 The general constraints (no `CAP_NET_ADMIN`, no ports below 1024) apply to the

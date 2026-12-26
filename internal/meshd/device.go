@@ -19,6 +19,18 @@ import (
 // for a 1500-byte underlay. See docs/mesh-network.md ("Honest caveats").
 const DefaultMTU = 1380
 
+// SetRoaming chooses whether dev takes a peer's address from the packets it
+// receives (WireGuard's default) or keeps the configured one. Keeping it is
+// this project's default: every node publishes an address to reach it on, while
+// the address its packets appear to come from is often not one, as behind
+// RootlessKit, which forwards an outgoing flow from a port that accepts replies
+// only from where it was sent. Call it before configuring peers.
+func SetRoaming(dev *device.Device, roaming bool) {
+	if !roaming {
+		dev.DisableSomeRoamingForBrokenMobileSemantics()
+	}
+}
+
 // netstackDevice is a userland WireGuard device backed by wireguard-go's gVisor
 // netstack. It needs no elevated privileges and no /dev/net/tun, which suits the
 // project's rootless constraint: the orchestrator process itself gets a presence
@@ -35,7 +47,7 @@ type netstackDevice struct {
 // NewNetstackDevice creates and starts a userland WireGuard device bound to
 // meshAddr (this node's own mesh address). The returned device is Up; peers are
 // applied separately via Configure.
-func NewNetstackDevice(meshAddr string, mtu int) (Device, error) {
+func NewNetstackDevice(meshAddr string, mtu int, roaming bool) (Device, error) {
 	addr, err := netip.ParseAddr(meshAddr)
 	if err != nil {
 		return nil, fmt.Errorf("parse mesh address %q: %w", meshAddr, err)
@@ -46,6 +58,7 @@ func NewNetstackDevice(meshAddr string, mtu int) (Device, error) {
 	}
 	logger := device.NewLogger(device.LogLevelError, "meshd: ")
 	dev := device.NewDevice(tunDev, conn.NewDefaultBind(), logger)
+	SetRoaming(dev, roaming)
 	if err := dev.Up(); err != nil {
 		dev.Close()
 		return nil, fmt.Errorf("bring up wireguard device: %w", err)
