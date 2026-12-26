@@ -4,6 +4,15 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## Unreleased
+
+- Fixed: mesh traffic between nodes did not pass with rootless containerd at its
+  defaults. WireGuard peers now keep their configured endpoint. **If a node's
+  peers are behind NAT and cannot be reached at their `--mesh-endpoint`, start
+  it with the new `--mesh-roaming`.**
+
+---
+
 ## v0.7.1 — The installer checks addresses (2026-12-23)
 
 - Fixed: the installer asks again when an answer to an address question is not

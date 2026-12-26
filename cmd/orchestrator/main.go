@@ -111,6 +111,7 @@ type config struct {
 	mesh           bool   // enable the WireGuard mesh overlay
 	meshListenPort int    // local UDP port for WireGuard (>= 1024)
 	meshEndpoint   string // externally reachable WireGuard endpoint (host:port); default dataAddr:meshListenPort
+	meshRoaming    bool   // take peers' addresses from their packets instead of keeping the configured ones
 	meshBackend    string // "container" (default) or "netstack"
 	meshCIDR       string // mesh address range for a new cluster; "" = meshcidr.Default
 	checkMeshCIDR  string // --check-mesh-cidr: report overlaps with this host and exit
@@ -167,6 +168,7 @@ func parseFlags() config {
 	flag.BoolVar(&cfg.mesh, "mesh", false, "enable the userland WireGuard mesh overlay (see docs/mesh-network.md)")
 	flag.IntVar(&cfg.meshListenPort, "mesh-listen-port", 51820, "local UDP port for the mesh WireGuard device (must be ≥1024)")
 	flag.StringVar(&cfg.meshEndpoint, "mesh-endpoint", "", "externally reachable WireGuard endpoint host:port (default: data-addr:mesh-listen-port)")
+	flag.BoolVar(&cfg.meshRoaming, "mesh-roaming", false, "let this node take a mesh peer's address from the packets it sends; only for peers whose --mesh-endpoint cannot be reached, such as behind NAT")
 	flag.DurationVar(&cfg.nodeDeadAfter, "node-dead-after", 0, "let workloads move off a node that has sent no state report for this long, e.g. 10m (0 = never; drain or remove the node instead)")
 	flag.StringVar(&cfg.meshCIDR, "mesh-cidr", "", "mesh address range for a NEW cluster (default "+meshcidr.Default+"); ignored once any node has a mesh subnet. It must not overlap any network this node's containers reach")
 	flag.StringVar(&cfg.checkMeshCIDR, "check-mesh-cidr", "", "check a mesh range against this host's networks, print any overlap, and exit (used by install.sh)")
@@ -493,7 +495,7 @@ func main() {
 		switch cfg.meshBackend {
 		case "netstack":
 			deviceFactory = func(meshAddr string) (meshd.Device, error) {
-				return meshd.NewNetstackDevice(meshAddr, meshd.DefaultMTU)
+				return meshd.NewNetstackDevice(meshAddr, meshd.DefaultMTU, cfg.meshRoaming)
 			}
 		default: // "container"
 			deviceFactory = meshd.NewContainerDeviceFactory(cfg.dataDir)
@@ -1485,6 +1487,7 @@ func logConfig(cfg config) {
 		"mesh", cfg.mesh,
 		"mesh-listen-port", cfg.meshListenPort,
 		"mesh-endpoint", cfg.meshEndpoint,
+		"mesh-roaming", cfg.meshRoaming,
 		"ldap-addr", cfg.ldapAddr,
 		"ldap-tls", cfg.ldapTLS,
 		"ldap-insecure", cfg.ldapInsecure,
@@ -1852,6 +1855,7 @@ type meshrouterdState struct {
 	MeshBridgeDev string `json:"mesh_bridge_dev"`
 	ListenPort    int    `json:"listen_port"`
 	ImageDigest   string `json:"image_digest"`
+	Roaming       bool   `json:"roaming,omitempty"`
 	RlkPortID     int    `json:"rlk_port_id"` // rootlesskit port-mapping ID; 0 if not registered
 	DNS           bool   `json:"dns"`
 }
@@ -1910,6 +1914,7 @@ func reconcileMeshRouter(ctx context.Context, cfg config, meshAddr, meshSubnet, 
 		prev.MeshBridgeDev != meshBridgeDev ||
 		prev.ListenPort != cfg.meshListenPort ||
 		prev.DNS != (cfg.dnsAddr != "") ||
+		prev.Roaming != cfg.meshRoaming ||
 		prev.ImageDigest != cfg.meshrouterdImageDigest
 
 	state, exists, err := inspectSystemContainer(ctx, cfg, name)
@@ -2011,6 +2016,10 @@ func reconcileMeshRouter(ctx context.Context, cfg config, meshAddr, meshSubnet, 
 	if cfg.dnsAddr != "" {
 		args = append(args, "--dns-config", "/data/proxy/config.json")
 	}
+	// Passed only when set, so that an image from before the flag still starts.
+	if cfg.meshRoaming {
+		args = append(args, "--roaming")
+	}
 
 	out, err := startSystemContainer(ctx, cfg, name, args...)
 	if err != nil {
@@ -2037,6 +2046,7 @@ func reconcileMeshRouter(ctx context.Context, cfg config, meshAddr, meshSubnet, 
 		MeshBridgeDev: meshBridgeDev,
 		ListenPort:    cfg.meshListenPort,
 		ImageDigest:   cfg.meshrouterdImageDigest,
+		Roaming:       cfg.meshRoaming,
 		RlkPortID:     portID,
 		DNS:           cfg.dnsAddr != "",
 	})
