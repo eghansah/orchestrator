@@ -4,7 +4,7 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
-## Unreleased
+## v0.7.2 — Cross-node mesh traffic passes (2026-12-26)
 
 - Fixed: mesh traffic between nodes did not pass with rootless containerd at its
   defaults. WireGuard peers now keep their configured endpoint. **If a node's
