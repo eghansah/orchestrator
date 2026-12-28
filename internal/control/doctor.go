@@ -15,6 +15,7 @@ import (
 	"github.com/eghansah/orchestrator/internal/baoclient"
 	"github.com/eghansah/orchestrator/internal/doctor"
 	gen "github.com/eghansah/orchestrator/internal/grpc/gen"
+	"github.com/eghansah/orchestrator/internal/nerdctl"
 	"github.com/eghansah/orchestrator/internal/nettroubleshoot"
 	"github.com/eghansah/orchestrator/pkg/types"
 	"google.golang.org/grpc/codes"
@@ -164,6 +165,8 @@ func (s *Server) nodeNetworkChecks(ctx context.Context) []doctor.Check {
 	}
 	checks := []doctor.Check{dnsCheck(dns, report.Resolvers)}
 	checks = append(checks, listenerCheck(s.nodeID, report.Proxy))
+	stranded, err := s.agent.StrandedVolumes()
+	checks = append(checks, volumeCheck(s.nodeID, stranded, err))
 	return checks
 }
 
@@ -219,6 +222,31 @@ func listenerCheck(node string, p *nettroubleshoot.ProxyListeners) doctor.Check 
 		} else {
 			c.Status, c.Message = doctor.Pass, fmt.Sprintf("%d service listeners are bound", len(p.Listeners))
 		}
+	}
+	return c
+}
+
+// volumeCheck reports named volumes with data under another nerdctl data root.
+func volumeCheck(node string, stranded []nerdctl.VolumeCopies, err error) doctor.Check {
+	c := doctor.Check{ID: "volumes", Category: "storage", Subject: "named volumes on " + node, Scope: doctor.Cluster, Status: doctor.Pass,
+		Message: "no volume has data outside the data root in use"}
+	if err != nil {
+		c.Status, c.Message = doctor.Warn, "cannot read the nerdctl data roots: "+err.Error()
+		return c
+	}
+	var lines []string
+	for _, v := range stranded {
+		what := "also has data in "
+		if v.Missing {
+			what, c.Status = "is empty or absent here; its data is in ", doctor.Fail
+		} else if c.Status != doctor.Fail {
+			c.Status = doctor.Warn
+		}
+		lines = append(lines, v.Name+" "+what+strings.Join(v.Others, ", "))
+	}
+	if len(lines) > 0 {
+		c.Message = strings.Join(lines, "\n")
+		c.Next = []string{"see docs/production.md (nerdctl data root) before deleting or moving anything"}
 	}
 	return c
 }

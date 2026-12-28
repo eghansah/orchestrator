@@ -4,6 +4,16 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## Unreleased
+
+### Fixed
+
+- **Named volumes no longer come up empty after containerd restarts** (#77). The
+  orchestrator passed nerdctl a socket path that resolved to a random directory,
+  so each restart gave a new data root. Upgrading: read "nerdctl data root" in
+  `docs/production.md`; workloads whose volume data is in an old root are not
+  started until you move it.
+
 ## v0.7.2 — Cross-node mesh traffic passes (2026-12-26)
 
 - Fixed: mesh traffic between nodes did not pass with rootless containerd at its

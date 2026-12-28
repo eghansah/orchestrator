@@ -284,6 +284,9 @@ func (a *Agent) InspectVolume(ctx context.Context, name string) (*nerdctl.Volume
 	return a.nc.InspectVolume(ctx, name)
 }
 
+// StrandedVolumes lists named volumes with data under another data root.
+func (a *Agent) StrandedVolumes() ([]nerdctl.VolumeCopies, error) { return a.nc.StrandedVolumes() }
+
 // AnalyzeNetworks enumerates this node's nerdctl networks and flags any
 // whose subnet collides with a real host interface.
 func (a *Agent) AnalyzeNetworks(ctx context.Context) (*nettroubleshoot.Report, error) {

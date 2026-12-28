@@ -322,6 +322,7 @@ func NewClient(binary, namespace, address, dataDir, dnsIP string, dnsPort uint32
 	if address == "" {
 		address = detectContainerdSocket()
 	}
+	address = stableAddress(address)
 	return &Client{binary: binary, namespace: namespace, address: address, dataDir: dataDir, dnsIP: dnsIP, dnsPort: dnsPort}, nil
 }
 
@@ -662,6 +663,10 @@ func (c *Client) RunContainerWithSecrets(ctx context.Context, workloadID, specHa
 	}
 
 	if reused, err := c.reuseContainer(ctx, workloadID, specHash, spec, resolvedSecretFiles, fetch); reused || err != nil {
+		return err
+	}
+
+	if err := c.checkVolumes(namedVolumes(spec)); err != nil {
 		return err
 	}
 
@@ -1392,6 +1397,9 @@ func (c *Client) ComposeUpWithSecrets(ctx context.Context, workloadID, specHash 
 	}
 	if isSpecDescriptor(spec.ComposeYAML) {
 		return fmt.Errorf("compose_yaml contains a workload spec descriptor (kind:/compose_yaml: wrapper), not a Docker Compose file — submit the raw compose YAML instead")
+	}
+	if err := c.checkVolumes(composeVolumes(spec.Name, spec.ComposeYAML)); err != nil {
+		return err
 	}
 	dir, err := c.composeDir(spec.Name)
 	if err != nil {

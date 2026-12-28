@@ -485,6 +485,34 @@ other stores are not modified. Backups are retained under that store's
 `orphaned-names/<namespace>/` directory. Runtime and cleanup errors are returned
 to the console and recorded in orchestrator logs.
 
+### nerdctl data root
+
+nerdctl keeps containers' files and named volumes in
+`~/.local/share/nerdctl/<hash>/`, where `<hash>` comes from the containerd socket
+path it is given. The orchestrator uses `/run/containerd/containerd.sock`, the
+path inside RootlessKit's namespace, so it shares the root `1935db59` with
+`nerdctl` run by hand. Earlier versions passed `$XDG_RUNTIME_DIR/containerd/…`,
+which resolves to a different random path, and so a new empty root, after each
+containerd restart.
+
+**After upgrading from such a version**, volume data is in one of the old roots.
+The orchestrator will not start a workload whose named volume is empty or absent
+in the root in use while another root has data for it. The node's log and
+`ctl doctor` list each one. For each, with the workload stopped:
+
+```bash
+ls -ld ~/.local/share/nerdctl/*/volumes/orchestrator/NAME   # pick the right copy
+nerdctl -n orchestrator volume rm NAME                      # only if it exists here, empty
+mkdir -p ~/.local/share/nerdctl/1935db59/volumes/orchestrator
+mv ~/.local/share/nerdctl/OLD/volumes/orchestrator/NAME ~/.local/share/nerdctl/1935db59/volumes/orchestrator/
+```
+
+If several old roots hold data, the newest is usually the live one, but check
+before choosing. `ctl doctor` warns when a volume has data both here and in an
+old root. Do not delete old roots until you have checked them. Anonymous volumes
+are not listed. If you set `data_root` in `nerdctl.toml`, use it in place of
+`~/.local/share/nerdctl`.
+
 ---
 
 ## ingressd flag reference

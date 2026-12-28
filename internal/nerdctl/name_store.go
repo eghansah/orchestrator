@@ -2,7 +2,6 @@ package nerdctl
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -64,11 +63,15 @@ func (c *Client) recoverStaleName(ctx context.Context, name, expectedID string) 
 	if address == "" {
 		address = detectContainerdSocket()
 	}
-	address, err = filepath.EvalSymlinks(address)
-	if err != nil {
-		return false, fmt.Errorf("resolve containerd socket for name-store repair: %w", err)
+	address = stableAddress(address)
+	// rootlessSocket exists only inside RootlessKit's namespaces.
+	if address != rootlessSocket {
+		address, err = filepath.EvalSymlinks(address)
+		if err != nil {
+			return false, fmt.Errorf("resolve containerd socket for name-store repair: %w", err)
+		}
 	}
-	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(address)))[:8]
+	hash := addressHash(address)
 	// nerdctl scopes its store by the canonical socket hash. Never scan or
 	// modify stores belonging to other sockets, namespaces, or container IDs.
 	store := filepath.Join(root, hash)
