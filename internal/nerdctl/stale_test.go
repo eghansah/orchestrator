@@ -54,3 +54,19 @@ func TestRemoveStale(t *testing.T) {
 		t.Fatalf("anonymous volume: %v\n%s", err, calls)
 	}
 }
+
+// After an upgrade moved the data root, an old container's anonymous volume
+// cannot be looked up. It still holds data, so the container must be kept.
+func TestRemoveStaleKeepsUnreadableAnonymousVolume(t *testing.T) {
+	old := procDir
+	procDir = t.TempDir()
+	t.Cleanup(func() { procDir = old })
+	r := newVolumeRuntime(t, `[{"Id":"`+staleID+`","State":{"Running":false},"Mounts":[{"Type":"volume","Name":"`+anonA+`"}]}]`)
+	r.set(t, "missing", anonA+"\n")
+	c := &Client{binary: r.bin, namespace: "ns"}
+	err := c.removeStale(context.Background(), "db", errors.New("container with given ID already exists"))
+	calls, _ := os.ReadFile(filepath.Join(r.dir, "calls.log"))
+	if err == nil || !strings.Contains(err.Error(), anonA) || strings.Contains(string(calls), "rm -f") {
+		t.Fatalf("container with unreadable volume removed: %v\n%s", err, calls)
+	}
+}
