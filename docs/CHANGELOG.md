@@ -4,6 +4,14 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## Unreleased
+
+### Changed
+
+- **The installer warns when the host HAProxy does not send the PROXY protocol**
+  that `ingressd` requires (#79). `ctl doctor` now counts `send-proxy` set on a
+  `default-server` line.
+
 ## v0.7.2 — Cross-node mesh traffic passes (2026-12-26)
 
 - Fixed: mesh traffic between nodes did not pass with rootless containerd at its

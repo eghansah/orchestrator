@@ -342,3 +342,48 @@ func TestInstallerValidListen(t *testing.T) {
 		}
 	}
 }
+
+// An upgrade must say so when the host proxy does not send what ingressd needs.
+func TestInstallerWarnsAboutProxyProtocol(t *testing.T) {
+	script, err := os.ReadFile("install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := regexp.MustCompile(`(?ms)^check_proxy_protocol\(\) \{.*?^\}$`).Find(script)
+	if f == nil {
+		t.Fatal("install.sh has no check_proxy_protocol")
+	}
+	run := func(upgrade, config string) string {
+		cfg := filepath.Join(t.TempDir(), "haproxy.cfg")
+		if config != "" {
+			if err := os.WriteFile(cfg, []byte(config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		prog := "set -euo pipefail\nUPGRADE=" + upgrade + "\nwarn() { echo \"WARN: $*\"; }\n" + string(f) +
+			"\ncheck_proxy_protocol \"$1\" 127.0.0.1:8080,127.0.0.1:8443\n"
+		out, err := exec.Command("bash", "-c", prog, "bash", cfg).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return string(out)
+	}
+	if out := run("false", "  server a 127.0.0.1:8443 ssl verify none\n"); !strings.Contains(out, "server a 127.0.0.1:8443") {
+		t.Errorf("missing send-proxy not reported: %q", out)
+	}
+	for name, config := range map[string]string{
+		"sends it":       "  server a 127.0.0.1:8443 ssl send-proxy-v2\n",
+		"default-server": "  default-server send-proxy\n  server a 127.0.0.1:8443\n",
+		"another port":   "  server a 127.0.0.1:9000\n",
+	} {
+		if out := run("true", config); out != "" {
+			t.Errorf("%s: %q", name, out)
+		}
+	}
+	if out := run("true", ""); !strings.Contains(out, "WARN:") {
+		t.Errorf("unreadable config on upgrade: %q", out)
+	}
+	if out := run("false", ""); out != "" {
+		t.Errorf("fresh install without HAProxy: %q", out)
+	}
+}

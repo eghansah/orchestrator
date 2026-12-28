@@ -87,7 +87,18 @@ backend ingressd
 ```
 
 `send-proxy` is required: `ingressd` refuses connections without it, and it
-passes on the visitor's address.
+passes on the visitor's address. `send-proxy-v2` works too.
+
+**If HAProxy was already forwarding to `ingressd` without it** (for example
+after upgrading from a version before v0.5.0), every HTTPS request fails while
+all workloads show as running, and `ingressd` logs "Received something which
+does not look like a PROXY protocol header". Add `send-proxy-v2` to the end of
+each `server` line that points at `ingressd`, then:
+
+```bash
+sudo systemctl reload haproxy
+ctl doctor          # the proxy-protocol check should pass
+```
 
 `verify none` is acceptable only because this connection never leaves the server.
 
