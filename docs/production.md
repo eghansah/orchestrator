@@ -934,6 +934,24 @@ A node also refuses to start a firing that its copy of the cluster state already
 
 **Guarantees.** The orchestrator starts each attempt of a firing at most once. External effects happen exactly once only for at-most-once jobs whose result was recovered. An at-least-once job's effects can happen up to 3 times, once per attempt, so make such jobs idempotent. Losing a node's data directory loses its journal; the leader then cannot tell "never started" from "ran", so treat that as at-least-once.
 
+### Running a command in a workload
+
+```bash
+ctl exec app -- manage create-admin --email ops@example.com
+printf '%s\n' "$PASSWORD" | ctl exec -i mystack --service web -- manage set-password admin
+```
+
+`ctl exec` runs one command in a running container and exits with its exit code.
+There is no terminal. `-i` sends standard input (2 MiB at most); output is kept up
+to 1 MiB per stream; `--timeout` defaults to 1m (10m at most), and a command that
+outlives it may keep running in the container. It needs the admin token: a
+read-only token is refused. The leader's log records each use (`audit: exec`)
+with the caller, workload, node, program name and exit code. Arguments and input
+are not logged, since they can hold passwords. Prefer `-i` for secrets, as
+arguments are visible in the container's process list.
+
+---
+
 ## Private registries
 
 Add a registry's login once and nodes use it to pull images, so nobody runs `nerdctl login` on each node:

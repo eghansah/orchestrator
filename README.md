@@ -117,6 +117,7 @@ ctl ingress list
 
 # Internal services (DNS + TCP)
 ctl service create --name db --fqdn <workload> --port 5432
+ctl exec <workload> -- <command>          # one-off command; exits with its code
 ctl service list
 ```
 

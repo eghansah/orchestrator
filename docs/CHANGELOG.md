@@ -6,6 +6,12 @@ All notable changes to the Orchestrator are documented here.
 
 ## Unreleased
 
+### Added
+
+- **`ctl exec WORKLOAD [--service NAME] -- COMMAND`** (#80) runs a one-off
+  command in a running workload, with stdin (`-i`) and the command's exit code.
+  Admin tokens only, and each use is logged. Nodes must be upgraded too.
+
 ### Changed
 
 - **The installer warns when the host HAProxy does not send the PROXY protocol**

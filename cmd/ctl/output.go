@@ -77,7 +77,11 @@ func stripJSONFlag(cmd string, args []string) []string {
 	if cmd == "run" || cmd == "cron" {
 		return args
 	}
-	if i := slices.Index(args, "--json"); i >= 0 {
+	own := args
+	if end := slices.Index(args, "--"); cmd == "exec" && end >= 0 {
+		own = args[:end] // the rest belongs to the command being run
+	}
+	if i := slices.Index(own, "--json"); i >= 0 {
 		jsonOutput = true
 		return slices.Delete(slices.Clone(args), i, i+1)
 	}

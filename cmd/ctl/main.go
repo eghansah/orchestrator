@@ -137,6 +137,8 @@ doneFlags:
 		inspectCmd(server, rest)
 	case "logs":
 		logsCmd(server, rest)
+	case "exec":
+		execCmd(server, rest)
 	case "wait":
 		waitCmd(server, rest)
 	case "mcp":
@@ -241,6 +243,7 @@ Commands:
   doctor  Check that a deployment's prerequisites are in place (registry, OpenBao, DNS, ingress, TLS)
   inspect Explain why a workload is not running (placement error, service exits, health)
   logs    Read a workload's container output from the node that runs it
+  exec    Run a one-off command inside a running workload
   mcp     Serve the cluster to an AI agent over MCP (stdio)
   ingress Manage ingress routing rules
   login   Sign in to a cluster (saves a revocable token), or save a server's pin

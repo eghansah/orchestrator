@@ -3,6 +3,7 @@ syntax = "proto3";
 package orchestrator;
 
 import "types.proto";
+import "node.proto";
 
 option go_package = "github.com/eghansah/orchestrator/internal/grpc/gen";
 
@@ -11,6 +12,9 @@ option go_package = "github.com/eghansah/orchestrator/internal/grpc/gen";
 // Requests may be sent to any node; non-leaders forward to the current leader.
 service ControlService {
   // SubmitContainer schedules a single container workload.
+  // ExecWorkload runs a one-off command in a running workload. Admin only.
+  rpc ExecWorkload(ExecWorkloadRequest) returns (ExecContainerResponse);
+
   rpc SubmitContainer(SubmitContainerRequest) returns (SubmitResponse);
 
   // SubmitStack schedules a compose stack workload.
@@ -800,4 +804,12 @@ message RunDoctorResponse {
   repeated DoctorCheck checks = 2;
   bool ok = 3;        // no check failed
   int64 generated_at = 4;
+}
+
+message ExecWorkloadRequest {
+  string workload = 1; // ID or name
+  string service  = 2;
+  repeated string command = 3;
+  bytes  stdin           = 4;
+  uint32 timeout_seconds = 5; // 0 = 60
 }

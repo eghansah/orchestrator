@@ -51,6 +51,9 @@ service NodeService {
   // GetContainerLogs returns recent output of the containers this node runs
   // for one workload. The node picks the containers itself, by the workload ID
   // label, so a caller cannot read an arbitrary container.
+  // ExecContainer runs a command in one of a workload's containers on this node.
+  rpc ExecContainer(ExecContainerRequest) returns (ExecContainerResponse);
+
   rpc GetContainerLogs(GetContainerLogsRequest) returns (GetContainerLogsResponse);
 
   // RestartWorkload restarts a container workload in place.
@@ -198,4 +201,21 @@ message RestartWorkloadRequest {
 message RestartWorkloadResponse {
   bool   accepted = 1;
   string reason   = 2;
+}
+
+message ExecContainerRequest {
+  string workload_id = 1;
+  string service     = 2; // compose service; required when the stack has several
+  repeated string command = 3;
+  bytes  stdin           = 4;
+  uint32 timeout_seconds = 5; // 0 = 60
+}
+
+message ExecContainerResponse {
+  bytes  stdout    = 1;
+  bytes  stderr    = 2;
+  int32  exit_code = 3;
+  string container = 4;
+  bool   truncated = 5; // older output was dropped to fit
+  string node_id   = 6;
 }
