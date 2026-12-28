@@ -1100,7 +1100,8 @@ A stopped container that fails with leftovers from an earlier run (`container
 with given ID already exists`, or a missing `log-config.json` or `etchosts`) is
 removed and created again. The error instead says it `needs action` when
 processes of the earlier run are still running (stop them) or the container has
-anonymous volumes (copy the data, then remove it). `ctl status` lists failing
+anonymous volumes (copy the data, then remove it), including ones left in an old
+nerdctl data root (`~/.local/share/nerdctl/*/volumes/orchestrator/`). `ctl status` lists failing
 system services under `NEEDS ATTENTION` (`problems` with `--json`).
 
 **Workload stuck in `scheduled` phase**

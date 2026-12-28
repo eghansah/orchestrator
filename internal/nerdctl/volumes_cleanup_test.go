@@ -57,6 +57,7 @@ case "$1" in
     case "$2" in
       ls) cat "$D/volumes" ;;
       inspect)
+        if grep -qx "$last" "$D/missing" 2>/dev/null; then echo "no such volume" >&2; exit 1; fi
         if grep -qx "$last" "$D/labeled"; then
           echo '[{"Name":"'"$last"'","Labels":{"com.docker.compose.project":"p"}}]'
         else
