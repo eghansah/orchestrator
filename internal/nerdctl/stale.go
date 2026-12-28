@@ -58,16 +58,34 @@ func (c *Client) removeStale(ctx context.Context, name string, startErr error) e
 		return fmt.Errorf("container %s needs action: it cannot start and processes %v from its earlier run are still running; "+
 			"stop them (kill PID), and it is recreated on the next retry: %w", name, pids, startErr)
 	}
-	if volumes := c.anonymousVolumesOf(ctx, name); len(volumes) > 0 {
+	if volumes := c.anonymousDataOf(ctx, info); len(volumes) > 0 {
 		return fmt.Errorf("container %s needs action: it cannot start, and recreating it would leave behind the data in its "+
-			"anonymous volumes (%s); copy what you need, then run: nerdctl -n %s rm -f %s: %w",
-			name, strings.Join(volumes, ", "), c.namespace, name, startErr)
+			"anonymous volumes (%s); copy what you need (look in ~/.local/share/nerdctl/*/volumes/%s/), then run: nerdctl -n %s rm -f %s: %w",
+			name, strings.Join(volumes, ", "), c.namespace, c.namespace, name, startErr)
 	}
 	slog.Warn("nerdctl: recreating a container that cannot start", "name", name, "err", startErr)
 	if _, err := c.run(ctx, "rm", "-f", "--", name); err != nil {
 		return fmt.Errorf("container %s needs action: it cannot start and could not be removed: %v: %w", name, err, startErr)
 	}
 	return nil
+}
+
+// anonymousDataOf names the anonymous volumes of a container that may hold
+// data. Unlike anonymousVolumesOf, which picks volumes to delete and so wants
+// proof, this counts one that cannot be looked up: after the data root has
+// moved, the volume is still on disk under the old one.
+func (c *Client) anonymousDataOf(ctx context.Context, info *ContainerInspectResult) []string {
+	var names []string
+	for _, m := range info.Mounts {
+		if m.Type != "volume" || !anonymousVolumeName.MatchString(m.Name) {
+			continue
+		}
+		if detail, err := c.InspectVolume(ctx, m.Name); err == nil && len(detail.Labels) > 0 {
+			continue // made on purpose, not by the container
+		}
+		names = append(names, m.Name)
+	}
+	return names
 }
 
 // removeStaleServices removes the stopped containers of a stack that upErr is
