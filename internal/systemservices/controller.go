@@ -25,6 +25,7 @@ type Controller struct {
 	path     string
 	desired  map[string]bool
 	services map[string]*service
+	failed   map[string]string // last error of each service that is failing
 }
 
 func New(dataDir string) (*Controller, error) {
@@ -108,7 +109,9 @@ func (c *Controller) Start(ctx context.Context, name string) error {
 	if err := c.set(name, true); err != nil {
 		return err
 	}
-	return s.start(ctx)
+	err = s.start(ctx)
+	c.record(name, err)
+	return err
 }
 
 func (c *Controller) Stop(ctx context.Context, name string) error {
@@ -138,9 +141,38 @@ func (c *Controller) Reconcile(ctx context.Context, name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if c.Enabled(name) {
-		return s.start(ctx)
+		err = s.start(ctx)
+	} else {
+		err = s.stop(ctx)
 	}
-	return s.stop(ctx)
+	c.record(name, err)
+	return err
+}
+
+func (c *Controller) record(name string, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err == nil {
+		delete(c.failed, name)
+		return
+	}
+	if c.failed == nil {
+		c.failed = map[string]string{}
+	}
+	c.failed[name] = err.Error()
+}
+
+// Problems says which services could not be brought to their desired state the
+// last time it was tried.
+func (c *Controller) Problems() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []string
+	for name, msg := range c.failed {
+		out = append(out, "system service "+name+" is failing: "+msg)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Suspend stops each named service's runtime without changing its persisted
