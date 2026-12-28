@@ -389,6 +389,7 @@ func main() {
 		Cluster:      peer,
 		StateUpdates: stateCh,
 	})
+	ag.SetProblems(services.Problems)
 
 	// 5. gRPC server ----------------------------------------------------------
 	isPinned := pinnedInState(peer)

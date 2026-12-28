@@ -887,6 +887,10 @@ func (c *Client) reuseContainer(ctx context.Context, workloadID, specHash string
 	}
 	slog.Info("nerdctl: starting existing container with unchanged spec", "name", name)
 	_, err = c.run(ctx, "start", "--", name)
+	if err != nil && staleContainer.MatchString(err.Error()) {
+		// Not reusable after all: once it is gone the caller creates another.
+		return false, c.removeStale(ctx, name, err)
+	}
 	return true, err
 }
 
@@ -1484,7 +1488,12 @@ func (c *Client) ComposeUpWithSecrets(ctx context.Context, workloadID, specHash 
 		return fmt.Errorf("write compose file: %w", err)
 	}
 	if _, err = c.execAwaitingPort(ctx, spec.InsecureRegistry, hostsDir, composeArgs...); err != nil {
-		return err
+		if retry, err := c.removeStaleServices(ctx, spec.Name, err); !retry {
+			return err
+		}
+		if _, err := c.execAwaitingPort(ctx, spec.InsecureRegistry, hostsDir, composeArgs...); err != nil {
+			return err
+		}
 	}
 	pruneStackSecrets(spec)
 	c.pinContainers(ctx, c.stackContainerNames(ctx, spec.Name))

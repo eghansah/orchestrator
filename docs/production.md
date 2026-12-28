@@ -1076,6 +1076,15 @@ To restore a node from backup: stop the process, replace `<data-dir>/raft/` with
 
 Check that `--grpc-addr` is set to a routable address (not `127.0.0.1`) and that port 7946 is reachable between nodes.
 
+**A container will not start**
+
+A stopped container that fails with leftovers from an earlier run (`container
+with given ID already exists`, or a missing `log-config.json` or `etchosts`) is
+removed and created again. The error instead says it `needs action` when
+processes of the earlier run are still running (stop them) or the container has
+anonymous volumes (copy the data, then remove it). `ctl status` lists failing
+system services under `NEEDS ATTENTION` (`problems` with `--json`).
+
 **Workload stuck in `scheduled` phase**
 
 The leader sent a placement RPC to the agent but did not get a success response. Check the target node's logs for nerdctl errors. Common causes: image pull failure, port already in use, invalid compose YAML.

@@ -359,4 +359,5 @@ message ActualWorkloadState {
   repeated ActualContainer containers = 2;
   repeated ActualStack     stacks     = 3;
   int64  reported_at = 4; // unix seconds
+  repeated string problems = 5; // faults on the node that need attention
 }

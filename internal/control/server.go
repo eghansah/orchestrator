@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -726,10 +727,18 @@ func (s *Server) GetClusterState(_ context.Context, _ *gen.GetClusterStateReques
 	for _, wl := range state.Workloads {
 		workloads = append(workloads, types.WorkloadToProto(wl))
 	}
+	var problems []string
+	for node, actual := range s.allStates() {
+		for _, p := range actual.Problems {
+			problems = append(problems, node+": "+p)
+		}
+	}
+	slices.Sort(problems)
 	return &gen.GetClusterStateResponse{
 		Nodes:     nodes,
 		Workloads: workloads,
 		LeaderId:  s.peer.LeaderID(),
+		Problems:  problems,
 	}, nil
 }
 

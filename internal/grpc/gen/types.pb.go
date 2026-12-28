@@ -2721,6 +2721,7 @@ type ActualWorkloadState struct {
 	Containers    []*ActualContainer     `protobuf:"bytes,2,rep,name=containers,proto3" json:"containers,omitempty"`
 	Stacks        []*ActualStack         `protobuf:"bytes,3,rep,name=stacks,proto3" json:"stacks,omitempty"`
 	ReportedAt    int64                  `protobuf:"varint,4,opt,name=reported_at,json=reportedAt,proto3" json:"reported_at,omitempty"` // unix seconds
+	Problems      []string               `protobuf:"bytes,5,rep,name=problems,proto3" json:"problems,omitempty"`                        // faults on the node that need attention
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2781,6 +2782,13 @@ func (x *ActualWorkloadState) GetReportedAt() int64 {
 		return x.ReportedAt
 	}
 	return 0
+}
+
+func (x *ActualWorkloadState) GetProblems() []string {
+	if x != nil {
+		return x.Problems
+	}
+	return nil
 }
 
 var File_types_proto protoreflect.FileDescriptor
@@ -3062,7 +3070,7 @@ const file_types_proto_rawDesc = "" +
 	"\vworkload_id\x18\x01 \x01(\tR\n" +
 	"workloadId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x129\n" +
-	"\bservices\x18\x03 \x03(\v2\x1d.orchestrator.ActualContainerR\bservices\"\xc1\x01\n" +
+	"\bservices\x18\x03 \x03(\v2\x1d.orchestrator.ActualContainerR\bservices\"\xdd\x01\n" +
 	"\x13ActualWorkloadState\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12=\n" +
 	"\n" +
@@ -3070,7 +3078,8 @@ const file_types_proto_rawDesc = "" +
 	"containers\x121\n" +
 	"\x06stacks\x18\x03 \x03(\v2\x19.orchestrator.ActualStackR\x06stacks\x12\x1f\n" +
 	"\vreported_at\x18\x04 \x01(\x03R\n" +
-	"reportedAt*P\n" +
+	"reportedAt\x12\x1a\n" +
+	"\bproblems\x18\x05 \x03(\tR\bproblems*P\n" +
 	"\vDeliveryTag\x12\x1c\n" +
 	"\x18DELIVERY_TAG_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rAT_LEAST_ONCE\x10\x01\x12\x10\n" +
