@@ -72,7 +72,7 @@ var readOnlyMethods = func() map[string]struct{} {
 		"ListWorkloads", "ListNodes", "GetClusterState", "ListIngress", "ListService",
 		"ListSecrets", "ListDeletedItems", "ListConfigValues", "ListCronJobs",
 		"ListCronFirings", "GetBaoSealStatus", "ListApps", "ListReleases", "GetRelease", "ListRegistries",
-		"InspectWorkload",
+		"InspectWorkload", "GetMTLS",
 	} {
 		m["/orchestrator.ControlService/"+name] = struct{}{}
 	}

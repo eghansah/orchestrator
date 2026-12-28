@@ -2,11 +2,13 @@ package agent
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"net/http"
 	"sync"
 	"time"
 
+	"github.com/eghansah/orchestrator/internal/wlmtls"
 	"github.com/eghansah/orchestrator/pkg/types"
 )
 
@@ -45,7 +47,12 @@ func (a *Agent) checkHealth(ctx context.Context, containers []types.ActualContai
 			continue
 		}
 		probed[i] = true
-		wg.Go(func() { results[i] = probe(ctx, port, c.HealthPath) })
+		client, scheme := healthClient, "http"
+		if c.MTLS != nil && a.mtls != nil {
+			// The proxy admits the node's health identity and no plaintext.
+			client, scheme = tlsHealthClient(a.mtls.HealthTLS(a.identityOf(c.WorkloadID))), "https"
+		}
+		wg.Go(func() { results[i] = probe(ctx, client, scheme, port, c.HealthPath) })
 	}
 	wg.Wait()
 
@@ -100,12 +107,29 @@ func (a *Agent) publishedPort(workloadID string) uint32 {
 	return ports[0].AllocatedPort
 }
 
-func probe(ctx context.Context, port uint32, path string) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d%s", port, path), nil)
+func tlsHealthClient(cfg *tls.Config) *http.Client {
+	c := *healthClient
+	c.Transport = &http.Transport{Proxy: nil, DisableKeepAlives: true, TLSClientConfig: cfg}
+	return &c
+}
+
+func (a *Agent) identityOf(workloadID string) string {
+	if a.cluster != nil {
+		if wl, ok := a.cluster.Workload(workloadID); ok {
+			return wlmtls.Identity(wl)
+		}
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return wlmtls.Identity(a.workloads[workloadID])
+}
+
+func probe(ctx context.Context, client *http.Client, scheme string, port uint32, path string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s://127.0.0.1:%d%s", scheme, port, path), nil)
 	if err != nil {
 		return fmt.Errorf("health check %s: %w", path, err)
 	}
-	resp, err := healthClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("health check GET %s: no answer", path)
 	}

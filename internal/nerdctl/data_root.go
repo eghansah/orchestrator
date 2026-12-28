@@ -1,7 +1,9 @@
 package nerdctl
 
 import (
+	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -145,6 +147,35 @@ func (c *Client) checkVolumes(names []string) error {
 		}
 	}
 	return nil
+}
+
+// checkVolumesOf is checkVolumes for the named volumes an existing container mounts.
+func (c *Client) checkVolumesOf(ctx context.Context, container string) error {
+	if c.address != rootlessSocket {
+		return nil
+	}
+	out, err := c.runStdout(ctx, "inspect", "--type=container", "--", container)
+	if err != nil {
+		return fmt.Errorf("cannot inspect %s for its volumes: %w", container, err)
+	}
+	var results []struct {
+		Mounts []struct {
+			Type string `json:"Type"`
+			Name string `json:"Name"`
+		} `json:"Mounts"`
+	}
+	if err := json.Unmarshal(out, &results); err != nil {
+		return fmt.Errorf("decode container inspect: %w", err)
+	}
+	var names []string
+	for _, r := range results {
+		for _, m := range r.Mounts {
+			if m.Type == "volume" && m.Name != "" {
+				names = append(names, m.Name)
+			}
+		}
+	}
+	return c.checkVolumes(names)
 }
 
 // namedVolumes returns the named volumes a container spec mounts.

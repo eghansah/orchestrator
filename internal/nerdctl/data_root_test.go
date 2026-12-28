@@ -1,6 +1,7 @@
 package nerdctl
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -95,5 +96,55 @@ func TestVolumeNames(t *testing.T) {
 	spec := types.ContainerSpec{Volumes: []types.VolumeMount{{Source: "data", Target: "/d"}, {Source: "/host", Target: "/h"}}}
 	if got := namedVolumes(spec); !slices.Equal(got, []string{"data"}) {
 		t.Fatalf("container: %v", got)
+	}
+}
+
+// Turning mTLS on removes a container to place it behind a proxy. It must not
+// when the new one would be refused.
+func TestProtectionKeepsContainerWithStrandedVolume(t *testing.T) {
+	data := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", data)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("NERDCTL_TOML", "")
+	old := filepath.Join(data, "nerdctl", "aaaaaaaa", "volumes", "ns", "db_data", "_data")
+	if err := os.MkdirAll(old, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "PG_VERSION"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := newVolumeRuntime(t, `[{"Id":"x","State":{"Running":true},"Mounts":[{"Type":"volume","Name":"db_data"}]}]`)
+	c := &Client{binary: r.bin, namespace: "ns", address: rootlessSocket}
+	if err := c.RemoveForProtection(context.Background(), "db"); err == nil || !strings.Contains(err.Error(), "db_data") {
+		t.Fatalf("want a refusal, got %v", err)
+	}
+	calls, _ := os.ReadFile(filepath.Join(r.dir, "calls.log"))
+	if strings.Contains(string(calls), "stop -- db") || strings.Contains(string(calls), "rm -- db") {
+		t.Fatalf("container was removed:\n%s", calls)
+	}
+}
+
+// Turning mTLS on or off creates the application again, and a new container
+// gets a new anonymous volume. One that has an anonymous volume is kept.
+func TestProtectionKeepsContainerWithAnonymousVolume(t *testing.T) {
+	for _, tc := range []struct {
+		name, labels string
+		remove       func(*Client) error
+	}{
+		{"on", `{}`, func(c *Client) error { return c.RemoveForProtection(context.Background(), "db") }},
+		{"off", `{"` + MTLSLabel + `":"1"}`, func(c *Client) error { return c.RemoveProtected(context.Background(), "db") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newVolumeRuntime(t, `[{"Id":"x","State":{"Running":true},"Config":{"Labels":`+tc.labels+
+				`},"Mounts":[{"Type":"volume","Name":"`+anonA+`"}]}]`, anonA)
+			c := &Client{binary: r.bin, namespace: "ns"}
+			if err := tc.remove(c); err == nil || !strings.Contains(err.Error(), anonA) {
+				t.Fatalf("want a refusal, got %v", err)
+			}
+			calls, _ := os.ReadFile(filepath.Join(r.dir, "calls.log"))
+			if strings.Contains(string(calls), "stop -- db") || strings.Contains(string(calls), "rm -- db") {
+				t.Fatalf("container was removed:\n%s", calls)
+			}
+		})
 	}
 }

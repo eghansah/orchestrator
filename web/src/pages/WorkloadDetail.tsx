@@ -14,6 +14,7 @@ import StatusIndicator, {
 } from "@cloudscape-design/components/status-indicator";
 import Table from "../components/SortedTable";
 import { useEffect, useState } from "react";
+import MTLSPanel from "../components/MTLS";
 import { api, ClusterState, ContainerStats, formatAge, WorkloadSpec } from "../api";
 
 function formatBytes(b: number): string {
@@ -210,6 +211,8 @@ export default function WorkloadDetail({ workloadId, state, loading, onNavigate,
         <Box>Workload not found.</Box>
       ) : (
         <SpaceBetween size="l">
+          <MTLSPanel workloadId={workload.id} />
+
           {/* ── Metadata ─────────────────────────────────────────────────── */}
           <Container header={<Header variant="h2">Details</Header>}>
             <ColumnLayout columns={3} variant="text-grid">

@@ -705,6 +705,10 @@ func (r *Reconciler) checkRunning(ctx context.Context, wl types.Workload, state 
 			// Created but never started (e.g. the agent died mid-run).
 			r.ctrl.noteRetry(wl.ID, "the container was created but never started")
 			r.tryPlace(ctx, wl, siblingNodes(state, wl))
+		case c.State == types.StateRunning && c.Replace:
+			// The node replaces it in one step, so it is down only while the
+			// new one starts.
+			r.tryPlace(ctx, wl, siblingNodes(state, wl))
 		case c.State == types.StateRunning:
 			r.checkHealth(ctx, wl, c)
 		}

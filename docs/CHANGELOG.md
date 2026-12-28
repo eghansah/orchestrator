@@ -8,12 +8,20 @@ All notable changes to the Orchestrator are documented here.
 
 ### Added
 
+- **Workload mTLS.** A proxy beside each replica carries its TCP traffic under
+  mutual TLS, with a certificate per replica, caller lists, per-service opt-out
+  and a cluster-wide prohibition. `ctl mtls`, a console page and MCP tools. See
+  [workload-mtls.md](workload-mtls.md), including what is not yet verified.
+  Compose stacks are not supported.
 - **`ctl exec WORKLOAD [--service NAME] -- COMMAND`** (#80) runs a one-off
   command in a running workload, with stdin (`-i`) and the command's exit code.
   Admin tokens only, and each use is logged. Nodes must be upgraded too.
 
 ### Changed
 
+- **A new cluster starts in `strict` mTLS mode.** An existing cluster stays `off`
+  until an operator enables it.
+- **The protocol version is 11.**
 - **The installer warns when the host HAProxy does not send the PROXY protocol**
   that `ingressd` requires (#79). `ctl doctor` now counts `send-proxy` set on a
   `default-server` line.

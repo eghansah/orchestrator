@@ -19,6 +19,7 @@ import Ingress from "./pages/Ingress";
 import Services from "./pages/Services";
 import Domains from "./pages/Domains";
 import IngressTLS from "./pages/IngressTLS";
+import WorkloadMTLS from "./pages/WorkloadMTLS";
 import DomainDetail from "./pages/DomainDetail";
 import Users from "./pages/Users";
 import Registries from "./pages/Registries";
@@ -80,6 +81,7 @@ function buildNavItems(version: string): SideNavigationProps.Item[] {
     items: [
       { type: "link", text: "Domains", href: "#domains" },
       { type: "link", text: "HTTPS policy", href: "#ingress-tls" },
+      { type: "link", text: "Workload mTLS", href: "#mtls" },
       { type: "link", text: "Networks", href: "#networks" },
     ],
   },
@@ -340,6 +342,7 @@ export default function App() {
     nodeports: <Services onNavigate={setActivePage} />,
     domains: <Domains onNavigate={setActivePage} />,
     "ingress-tls": <IngressTLS />,
+    mtls: <WorkloadMTLS />,
     users: <Users />,
     registries: <Registries state={state} loading={loading} refetch={refetch} />,
     secrets: <Secrets state={state} loading={loading} refetch={refetch} onNavigate={setActivePage} />,

@@ -308,7 +308,7 @@ type NodeResources struct {
 // ProtocolVersion is what this build understands of cluster state. Raise it
 // when adding a Raft command or a persisted field that an older node would
 // silently drop, and check Peer.RequireProtocol before writing it.
-const ProtocolVersion uint32 = 10
+const ProtocolVersion uint32 = 11
 
 // RevokedNode records a node removed from the cluster.
 type RevokedNode struct {
@@ -732,6 +732,12 @@ type ActualContainer struct {
 	HealthPath   string
 	Health       string
 	HealthDetail string
+
+	// MTLS is set on an application container that has a workload proxy.
+	MTLS *ReplicaMTLS
+	// Replace asks the leader to place this replica again, which is how its
+	// networks change when it moves behind or out from behind a proxy.
+	Replace bool
 }
 
 // Container runtime states reported in ActualContainer.State.

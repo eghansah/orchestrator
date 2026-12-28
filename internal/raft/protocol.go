@@ -34,6 +34,8 @@ var commandProtocol = map[cmdType]uint32{
 	cmdApplyAPIToken: 7, cmdRemoveAPIToken: 7,
 
 	cmdSetMeshCIDR: 8,
+
+	cmdSetMTLS: MTLSProtocol, cmdSetMTLSPolicy: MTLSProtocol,
 }
 
 // ACMEProtocol is the first protocol version that stores ACME domain state.
@@ -46,6 +48,9 @@ const AppSecretsProtocol uint32 = 9
 // ResourcesProtocol is the first protocol version that stores and enforces CPU
 // and memory limits.
 const ResourcesProtocol uint32 = 10
+
+// MTLSProtocol is the first protocol version that runs workload mTLS proxies.
+const MTLSProtocol uint32 = 11
 
 // requiredProtocol also covers newer data carried by an older command, where
 // an older node dropping it would matter: declared workload secrets and

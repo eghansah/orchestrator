@@ -284,6 +284,9 @@ func classifyMeshAttachments(results []ContainerInspectResult, netName string, s
 		// Compose is checked first: its services also carry the stack's
 		// workload-id label, but must be re-upped rather than re-placed.
 		switch {
+		case labels[ProxyLabel] != "":
+			// Recreated on the new network by the mTLS manager.
+			att.Remove = append(att.Remove, name)
 		case svc != "":
 			services[svc] = true
 		case labels[ComposeProjectLabel] != "":

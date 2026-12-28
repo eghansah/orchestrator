@@ -9,6 +9,24 @@ Status legend: 🟢 designed (doc exists) · 🟡 sketched (notes only) · 🔴 
 
 ---
 
+## 🟡 Workload mTLS: what is not built or verified
+
+Shipped behaviour is in [workload-mtls.md](workload-mtls.md). Still open:
+
+- Compose stacks behind proxies (today `unsupported`, and refused when opt-outs
+  are prohibited).
+- Verification on two physical hosts; upgrade, rotation, failure and ingress
+  checks in the two-node script.
+- Live verification of headless services and TLS health checks.
+- Shorter outage for callers on other nodes when a proxy is added (6–12 s).
+- Outside mTLS: the ingress publish loop, and containers stuck in `created`
+  after containerd restarts (see workload-mtls.md).
+- UDP workloads, cron jobs as callers, the built-in Go ingress.
+- Certificate issuance from OpenBao PKI.
+- Lower proxy memory (about 50 MiB idle) and new-connection CPU cost.
+
+---
+
 ## 🟢 Per-service workload secrets
 
 One OpenBao AppRole and path per service, fetched into `/run/secrets` by a
