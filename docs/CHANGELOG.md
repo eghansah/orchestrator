@@ -6,6 +6,12 @@ All notable changes to the Orchestrator are documented here.
 
 ## Unreleased
 
+### Changed
+
+- **The installer warns when the host HAProxy does not send the PROXY protocol**
+  that `ingressd` requires (#79). `ctl doctor` now counts `send-proxy` set on a
+  `default-server` line.
+
 ### Fixed
 
 - **`ctl service create` refuses a target that publishes no such port** (#81),

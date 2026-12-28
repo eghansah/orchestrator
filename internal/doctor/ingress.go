@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"time"
 )
@@ -15,22 +16,27 @@ import (
 func SendProxyLines(haproxyCfg, addr string) (sending, plain []string) {
 	want := normalizeAddr(addr)
 	sc := bufio.NewScanner(strings.NewReader(haproxyCfg))
+	// send-proxy on a default-server line holds for the rest of its section.
+	byDefault := false
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if i := strings.Index(line, "#"); i >= 0 {
 			line = strings.TrimSpace(line[:i])
 		}
 		f := strings.Fields(line)
+		if len(f) == 0 {
+			continue
+		}
+		switch f[0] {
+		case "defaults", "frontend", "backend", "listen":
+			byDefault = false
+		case "default-server":
+			byDefault = byDefault || slices.ContainsFunc(f[1:], sendsProxy)
+		}
 		if len(f) < 3 || f[0] != "server" || normalizeAddr(f[2]) != want {
 			continue
 		}
-		withProxy := false
-		for _, w := range f[3:] {
-			if w == "send-proxy" || w == "send-proxy-v2" {
-				withProxy = true
-			}
-		}
-		if withProxy {
+		if byDefault || slices.ContainsFunc(f[3:], sendsProxy) {
 			sending = append(sending, line)
 		} else {
 			plain = append(plain, line)
@@ -38,6 +44,8 @@ func SendProxyLines(haproxyCfg, addr string) (sending, plain []string) {
 	}
 	return sending, plain
 }
+
+func sendsProxy(option string) bool { return strings.HasPrefix(option, "send-proxy") }
 
 func normalizeAddr(a string) string {
 	host, port, err := net.SplitHostPort(a)
@@ -136,7 +144,7 @@ func CheckProxyProtocol(addr string, probe ProxyProbe, hostCfg string, cfgPath s
 			if len(plain) > 0 {
 				c.Message += ": " + plain[0]
 			}
-			c.Next = []string{"add send-proxy to the ingressd server lines in " + cfgPath + " and reload: sudo systemctl reload haproxy",
+			c.Next = []string{"add send-proxy-v2 to the ingressd server lines in " + cfgPath + " and reload: sudo systemctl reload haproxy",
 				"or, if the proxy cannot send it, restart the orchestrator on this node with --ingressd-proxy-protocol=false"}
 			return c
 		}
