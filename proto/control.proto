@@ -3,6 +3,7 @@ syntax = "proto3";
 package orchestrator;
 
 import "types.proto";
+import "node.proto";
 
 option go_package = "github.com/eghansah/orchestrator/internal/grpc/gen";
 
@@ -17,6 +18,9 @@ service ControlService {
   rpc SetMTLSPolicy(SetMTLSPolicyRequest) returns (MTLSReport);
 
   // SubmitContainer schedules a single container workload.
+  // ExecWorkload runs a one-off command in a running workload. Admin only.
+  rpc ExecWorkload(ExecWorkloadRequest) returns (ExecContainerResponse);
+
   rpc SubmitContainer(SubmitContainerRequest) returns (SubmitResponse);
 
   // SubmitStack schedules a compose stack workload.
@@ -333,6 +337,7 @@ message GetClusterStateResponse {
   repeated Node     nodes     = 1;
   repeated Workload workloads = 2;
   string leader_id            = 3;
+  repeated string problems    = 4; // "node: what is wrong"
 }
 
 message CreateIngressRequest {
@@ -881,4 +886,12 @@ message MTLSAuditRecord {
   string actor   = 2;
   string service = 3;
   string detail  = 4;
+}
+
+message ExecWorkloadRequest {
+  string workload = 1; // ID or name
+  string service  = 2;
+  repeated string command = 3;
+  bytes  stdin           = 4;
+  uint32 timeout_seconds = 5; // 0 = 60
 }

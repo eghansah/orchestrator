@@ -50,6 +50,9 @@ commands to look closer: `ctl inspect ID` and `ctl logs ID`.
 
 ## Finding out why something is not working
 
+`ctl status --json` has `problems`: faults on a node that need attention, such as
+a failing `ingressd`. Check it first.
+
 None of these need SSH. Go from the cheapest to the most detailed:
 
 | Question | Command | MCP tool | Token |
@@ -74,6 +77,15 @@ firewall, the host HAProxy) need the person who owns that system, and the tool
 says only what it saw from the node, never that it inspected a firewall. It exits
 7 when any check fails, so `ctl doctor && ctl deploy ...` works in a script. Run
 it again after fixing something to confirm.
+
+## Running a command
+
+`ctl exec WORKLOAD [--service NAME] [-i] [--timeout 1m] --json -- COMMAND ...`
+prints `{"stdout","stderr","exit_code","container","node_id","truncated"}` and
+exits with the command's exit code. Those codes overlap the ones above, so with
+`--json` tell them apart by the output: a result has `exit_code`, a failure of
+`ctl` has `error` on stderr. There is no terminal. Admin token only, and each use
+is logged. There is deliberately no MCP tool for it.
 
 ## Limits and placement
 

@@ -288,6 +288,7 @@ message Service {
   uint32 container_port = 4; // port the container listens on
   uint32 system_port    = 5; // auto-assigned host port (40000–42767)
   int64  created_at     = 6; // unix seconds
+  string backend_problem = 7; // why nothing is proxied; filled in when listing
 }
 
 message NodeResources {
@@ -375,4 +376,5 @@ message ActualWorkloadState {
   repeated ActualContainer containers = 2;
   repeated ActualStack     stacks     = 3;
   int64  reported_at = 4; // unix seconds
+  repeated string problems = 5; // faults on the node that need attention
 }

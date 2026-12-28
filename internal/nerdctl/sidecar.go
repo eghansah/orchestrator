@@ -262,6 +262,11 @@ func (c *Client) removeApp(ctx context.Context, name string, protected bool) err
 	if err != nil || (info.Config.Labels[MTLSLabel] != "") != protected {
 		return nil
 	}
+	// The container is removed to be created again, which is refused while its
+	// volumes are stranded: leave it running rather than take it down.
+	if err := c.checkVolumesOf(ctx, name); err != nil {
+		return err
+	}
 	_, _ = c.run(ctx, "stop", "--", name)
 	_, err = c.run(ctx, "rm", "--", name)
 	return err

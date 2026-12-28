@@ -1180,31 +1180,10 @@ func (s *Server) handleListServices(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, svcs)
 }
 
-// checkContainerPort returns a non-empty error string when no host port has
-// been allocated for containerPort on the workload identified by containerFQDN.
-// Returns "" when a valid allocation is found. Callers must reject the request
-// on a non-empty return — without an AllocatedPort, proxyd has nothing to route to.
+// checkContainerPort returns why nothing could be proxied to containerPort of
+// the workload containerFQDN names, or "".
 func (s *Server) checkContainerPort(containerFQDN string, containerPort uint32) string {
-	workloadName := containerFQDN
-	if i := strings.LastIndex(containerFQDN, "."); i >= 0 {
-		workloadName = containerFQDN[i+1:]
-	}
-	state := s.peer.State()
-	for _, wl := range state.Workloads {
-		if wl.Name() != workloadName {
-			continue
-		}
-		for _, pa := range wl.PortAllocations {
-			if pa.ContainerPort == containerPort && pa.AllocatedPort != 0 {
-				return ""
-			}
-		}
-		return fmt.Sprintf(
-			"no host port allocated for container port %d on workload %q — "+
-				"add a ports entry (e.g. ports: [\"%d\"]) to the workload definition and redeploy",
-			containerPort, workloadName, containerPort)
-	}
-	return fmt.Sprintf("workload %q not found — deploy the workload before creating a service", workloadName)
+	return control.BackendProblem(s.peer.State(), containerFQDN, containerPort)
 }
 
 func (s *Server) handleCreateService(w http.ResponseWriter, r *http.Request) {

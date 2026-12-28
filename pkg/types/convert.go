@@ -616,6 +616,7 @@ func ActualWorkloadStateToProto(s ActualWorkloadState) *gen.ActualWorkloadState 
 		NodeId:     s.NodeID,
 		Containers: containers,
 		Stacks:     stacks,
+		Problems:   s.Problems,
 		ReportedAt: s.ReportedAt.Unix(),
 	}
 }
@@ -637,6 +638,7 @@ func ActualWorkloadStateFromProto(ps *gen.ActualWorkloadState) ActualWorkloadSta
 		NodeID:     ps.NodeId,
 		Containers: containers,
 		Stacks:     stacks,
+		Problems:   ps.Problems,
 		ReportedAt: time.Unix(ps.ReportedAt, 0),
 	}
 }

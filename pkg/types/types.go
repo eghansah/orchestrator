@@ -777,4 +777,5 @@ type ActualWorkloadState struct {
 	Metrics        NodeMetrics
 	ContainerStats []ContainerStats
 	ReportedAt     time.Time
+	Problems       []string // faults on the node that need attention
 }

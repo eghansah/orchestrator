@@ -29,6 +29,7 @@ const (
 	NodeService_GetCronFiring_FullMethodName     = "/orchestrator.NodeService/GetCronFiring"
 	NodeService_ForwardHTTP_FullMethodName       = "/orchestrator.NodeService/ForwardHTTP"
 	NodeService_ForwardTCP_FullMethodName        = "/orchestrator.NodeService/ForwardTCP"
+	NodeService_ExecContainer_FullMethodName     = "/orchestrator.NodeService/ExecContainer"
 	NodeService_GetContainerLogs_FullMethodName  = "/orchestrator.NodeService/GetContainerLogs"
 	NodeService_RestartWorkload_FullMethodName   = "/orchestrator.NodeService/RestartWorkload"
 )
@@ -76,6 +77,8 @@ type NodeServiceClient interface {
 	// GetContainerLogs returns recent output of the containers this node runs
 	// for one workload. The node picks the containers itself, by the workload ID
 	// label, so a caller cannot read an arbitrary container.
+	// ExecContainer runs a command in one of a workload's containers on this node.
+	ExecContainer(ctx context.Context, in *ExecContainerRequest, opts ...grpc.CallOption) (*ExecContainerResponse, error)
 	GetContainerLogs(ctx context.Context, in *GetContainerLogsRequest, opts ...grpc.CallOption) (*GetContainerLogsResponse, error)
 	// RestartWorkload restarts a container workload in place.
 	RestartWorkload(ctx context.Context, in *RestartWorkloadRequest, opts ...grpc.CallOption) (*RestartWorkloadResponse, error)
@@ -192,6 +195,16 @@ func (c *nodeServiceClient) ForwardTCP(ctx context.Context, opts ...grpc.CallOpt
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type NodeService_ForwardTCPClient = grpc.BidiStreamingClient[ForwardTCPRequest, ForwardTCPChunk]
 
+func (c *nodeServiceClient) ExecContainer(ctx context.Context, in *ExecContainerRequest, opts ...grpc.CallOption) (*ExecContainerResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ExecContainerResponse)
+	err := c.cc.Invoke(ctx, NodeService_ExecContainer_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *nodeServiceClient) GetContainerLogs(ctx context.Context, in *GetContainerLogsRequest, opts ...grpc.CallOption) (*GetContainerLogsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetContainerLogsResponse)
@@ -255,6 +268,8 @@ type NodeServiceServer interface {
 	// GetContainerLogs returns recent output of the containers this node runs
 	// for one workload. The node picks the containers itself, by the workload ID
 	// label, so a caller cannot read an arbitrary container.
+	// ExecContainer runs a command in one of a workload's containers on this node.
+	ExecContainer(context.Context, *ExecContainerRequest) (*ExecContainerResponse, error)
 	GetContainerLogs(context.Context, *GetContainerLogsRequest) (*GetContainerLogsResponse, error)
 	// RestartWorkload restarts a container workload in place.
 	RestartWorkload(context.Context, *RestartWorkloadRequest) (*RestartWorkloadResponse, error)
@@ -297,6 +312,9 @@ func (UnimplementedNodeServiceServer) ForwardHTTP(context.Context, *ForwardHTTPR
 }
 func (UnimplementedNodeServiceServer) ForwardTCP(grpc.BidiStreamingServer[ForwardTCPRequest, ForwardTCPChunk]) error {
 	return status.Error(codes.Unimplemented, "method ForwardTCP not implemented")
+}
+func (UnimplementedNodeServiceServer) ExecContainer(context.Context, *ExecContainerRequest) (*ExecContainerResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ExecContainer not implemented")
 }
 func (UnimplementedNodeServiceServer) GetContainerLogs(context.Context, *GetContainerLogsRequest) (*GetContainerLogsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetContainerLogs not implemented")
@@ -494,6 +512,24 @@ func _NodeService_ForwardTCP_Handler(srv interface{}, stream grpc.ServerStream) 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type NodeService_ForwardTCPServer = grpc.BidiStreamingServer[ForwardTCPRequest, ForwardTCPChunk]
 
+func _NodeService_ExecContainer_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ExecContainerRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeServiceServer).ExecContainer(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeService_ExecContainer_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeServiceServer).ExecContainer(ctx, req.(*ExecContainerRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _NodeService_GetContainerLogs_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(GetContainerLogsRequest)
 	if err := dec(in); err != nil {
@@ -572,6 +608,10 @@ var NodeService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ForwardHTTP",
 			Handler:    _NodeService_ForwardHTTP_Handler,
+		},
+		{
+			MethodName: "ExecContainer",
+			Handler:    _NodeService_ExecContainer_Handler,
 		},
 		{
 			MethodName: "GetContainerLogs",

@@ -6,16 +6,42 @@ All notable changes to the Orchestrator are documented here.
 
 ## Unreleased
 
-- Added: workload mTLS. A proxy beside each replica carries its TCP traffic
-  under mutual TLS, with a certificate per replica, caller lists, per-service
-  opt-out and a cluster-wide prohibition. `ctl mtls`, a console page and MCP
-  tools. See [workload-mtls.md](workload-mtls.md), including what is not yet
-  verified. Compose stacks are not supported.
-- Changed: a **new** cluster starts in `strict` mode. An existing cluster stays
-  `off` until an operator enables it.
-- Changed: the protocol version is 11.
+### Added
 
----
+- **Workload mTLS.** A proxy beside each replica carries its TCP traffic under
+  mutual TLS, with a certificate per replica, caller lists, per-service opt-out
+  and a cluster-wide prohibition. `ctl mtls`, a console page and MCP tools. See
+  [workload-mtls.md](workload-mtls.md), including what is not yet verified.
+  Compose stacks are not supported.
+- **`ctl exec WORKLOAD [--service NAME] -- COMMAND`** (#80) runs a one-off
+  command in a running workload, with stdin (`-i`) and the command's exit code.
+  Admin tokens only, and each use is logged. Nodes must be upgraded too.
+
+### Changed
+
+- **A new cluster starts in `strict` mTLS mode.** An existing cluster stays `off`
+  until an operator enables it.
+- **The protocol version is 11.**
+- **The installer warns when the host HAProxy does not send the PROXY protocol**
+  that `ingressd` requires (#79). `ctl doctor` now counts `send-proxy` set on a
+  `default-server` line.
+
+### Fixed
+
+- **`ctl service create` refuses a target that publishes no such port** (#81),
+  as the web console already did, instead of reserving a port nothing listens on.
+  Deploy the workload first. `ctl service list` has a `BACKEND` column
+  (`backend_problem` with `--json`).
+- **A container that can never start is recreated instead of retried forever**
+  (#78). If recreating it could damage or hide data (processes of its earlier run
+  still running, or data in anonymous volumes), it is left and the error says what
+  to do. A failing `ingressd` or `meshrouterd` is listed at the top of
+  `ctl status`.
+- **Named volumes no longer come up empty after containerd restarts** (#77). The
+  orchestrator passed nerdctl a socket path that resolved to a random directory,
+  so each restart gave a new data root. Upgrading: read "nerdctl data root" in
+  `docs/production.md`; workloads whose volume data is in an old root are not
+  started until you move it.
 
 ## v0.7.2 — Cross-node mesh traffic passes (2026-12-26)
 
