@@ -322,6 +322,7 @@ func NewClient(binary, namespace, address, dataDir, dnsIP string, dnsPort uint32
 	if address == "" {
 		address = detectContainerdSocket()
 	}
+	address = stableAddress(address)
 	return &Client{binary: binary, namespace: namespace, address: address, dataDir: dataDir, dnsIP: dnsIP, dnsPort: dnsPort}, nil
 }
 
@@ -665,6 +666,10 @@ func (c *Client) RunContainerWithSecrets(ctx context.Context, workloadID, specHa
 		return err
 	}
 
+	if err := c.checkVolumes(namedVolumes(spec)); err != nil {
+		return err
+	}
+
 	// Replace any existing container so that port-binding changes (e.g. a loopback
 	// port auto-allocated after initial deployment) take effect. Errors here are
 	// expected when no prior container exists and are intentionally ignored.
@@ -882,6 +887,10 @@ func (c *Client) reuseContainer(ctx context.Context, workloadID, specHash string
 	}
 	slog.Info("nerdctl: starting existing container with unchanged spec", "name", name)
 	_, err = c.run(ctx, "start", "--", name)
+	if err != nil && staleContainer.MatchString(err.Error()) {
+		// Not reusable after all: once it is gone the caller creates another.
+		return false, c.removeStale(ctx, name, err)
+	}
 	return true, err
 }
 
@@ -1393,6 +1402,9 @@ func (c *Client) ComposeUpWithSecrets(ctx context.Context, workloadID, specHash 
 	if isSpecDescriptor(spec.ComposeYAML) {
 		return fmt.Errorf("compose_yaml contains a workload spec descriptor (kind:/compose_yaml: wrapper), not a Docker Compose file — submit the raw compose YAML instead")
 	}
+	if err := c.checkVolumes(composeVolumes(spec.Name, spec.ComposeYAML)); err != nil {
+		return err
+	}
 	dir, err := c.composeDir(spec.Name)
 	if err != nil {
 		return err
@@ -1476,7 +1488,12 @@ func (c *Client) ComposeUpWithSecrets(ctx context.Context, workloadID, specHash 
 		return fmt.Errorf("write compose file: %w", err)
 	}
 	if _, err = c.execAwaitingPort(ctx, spec.InsecureRegistry, hostsDir, composeArgs...); err != nil {
-		return err
+		if retry, err := c.removeStaleServices(ctx, spec.Name, err); !retry {
+			return err
+		}
+		if _, err := c.execAwaitingPort(ctx, spec.InsecureRegistry, hostsDir, composeArgs...); err != nil {
+			return err
+		}
 	}
 	pruneStackSecrets(spec)
 	c.pinContainers(ctx, c.stackContainerNames(ctx, spec.Name))

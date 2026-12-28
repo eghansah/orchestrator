@@ -69,6 +69,7 @@ type Agent struct {
 	health          map[string]*healthRecord // by container ID; guarded by mu
 
 	meshStatus func() *meshd.Status // nil when the mesh is disabled
+	problems   func() []string      // nil when there is no other source
 
 	logSync func([]types.ActualContainer) // nil when log forwarding is off
 
@@ -187,6 +188,7 @@ func (a *Agent) poll(ctx context.Context) error {
 		Metrics:        nerdctl.CollectNodeMetrics(a.nc.DataDir()),
 		ContainerStats: stats,
 		ReportedAt:     time.Now(),
+		Problems:       a.nodeProblems(),
 	}
 
 	a.mu.Lock()
@@ -282,6 +284,29 @@ func (a *Agent) ListVolumes(ctx context.Context) ([]nerdctl.VolumeInfo, error) {
 // InspectVolume returns full details for a single volume by name.
 func (a *Agent) InspectVolume(ctx context.Context, name string) (*nerdctl.VolumeDetail, error) {
 	return a.nc.InspectVolume(ctx, name)
+}
+
+// StrandedVolumes lists named volumes with data under another data root.
+func (a *Agent) StrandedVolumes() ([]nerdctl.VolumeCopies, error) { return a.nc.StrandedVolumes() }
+
+// SetProblems adds another source of faults to report with this node's state.
+func (a *Agent) SetProblems(fn func() []string) { a.problems = fn }
+
+func (a *Agent) nodeProblems() []string {
+	var out []string
+	if a.problems != nil {
+		out = a.problems()
+	}
+	stranded, err := a.nc.StrandedVolumes()
+	if err != nil {
+		slog.Warn("cannot check the nerdctl data roots", "err", err)
+	}
+	for _, v := range stranded {
+		if v.Missing {
+			out = append(out, fmt.Sprintf("volume %s has its data in an old nerdctl data root (%s); see ctl doctor", v.Name, v.Others[0]))
+		}
+	}
+	return out
 }
 
 // AnalyzeNetworks enumerates this node's nerdctl networks and flags any

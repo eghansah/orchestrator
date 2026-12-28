@@ -891,7 +891,9 @@ check_lingering
 
 VENDOR_DIR="$DATA_DIR/vendor/nerdctl-full"
 NERDCTL_PATH=""
-CONTAINERD_ADDR="%t/containerd/containerd.sock"
+# The path inside rootlesskit's namespace. nerdctl names its data root (and so
+# where named volumes are) after this path, so it must not change.
+CONTAINERD_ADDR="/run/containerd/containerd.sock"
 RUNTIME_PATH_PREFIX=""
 
 if $SKIP_RUNTIME_SETUP; then

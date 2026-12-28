@@ -46,11 +46,15 @@ func serviceListCmd(server string, args []string) {
 	}
 
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(tw, "ID\tNAME\tSYSTEM PORT\tCONTAINER FQDN\tCONTAINER PORT\tAGE")
+	fmt.Fprintln(tw, "ID\tNAME\tSYSTEM PORT\tCONTAINER FQDN\tCONTAINER PORT\tAGE\tBACKEND")
 	sortByName(resp.Services, func(s *gen.Service) string { return s.Name })
 	for _, s := range resp.Services {
-		fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%d\t%s\n",
-			s.Id, s.Name, s.SystemPort, s.ContainerFqdn, s.ContainerPort, fmtAge(s.CreatedAt),
+		backend := "ok"
+		if s.BackendProblem != "" {
+			backend = "NONE: " + s.BackendProblem
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%d\t%s\t%s\n",
+			s.Id, s.Name, s.SystemPort, s.ContainerFqdn, s.ContainerPort, fmtAge(s.CreatedAt), backend,
 		)
 	}
 	_ = tw.Flush()
