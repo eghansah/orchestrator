@@ -2211,15 +2211,16 @@ func (x *IngressRule) GetResponseTimeoutSeconds() uint32 {
 // a port from the service pool (40000–42767). Clients reach it via
 // nodeDataIP:SystemPort; proxyd forwards to the container.
 type Service struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`                                         // short DNS label, e.g. "api"
-	ContainerFqdn string                 `protobuf:"bytes,3,opt,name=container_fqdn,json=containerFqdn,proto3" json:"container_fqdn,omitempty"`  // target container: "workload" or "service.workload"
-	ContainerPort uint32                 `protobuf:"varint,4,opt,name=container_port,json=containerPort,proto3" json:"container_port,omitempty"` // port the container listens on
-	SystemPort    uint32                 `protobuf:"varint,5,opt,name=system_port,json=systemPort,proto3" json:"system_port,omitempty"`          // auto-assigned host port (40000–42767)
-	CreatedAt     int64                  `protobuf:"varint,6,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`             // unix seconds
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Id             string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name           string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`                                           // short DNS label, e.g. "api"
+	ContainerFqdn  string                 `protobuf:"bytes,3,opt,name=container_fqdn,json=containerFqdn,proto3" json:"container_fqdn,omitempty"`    // target container: "workload" or "service.workload"
+	ContainerPort  uint32                 `protobuf:"varint,4,opt,name=container_port,json=containerPort,proto3" json:"container_port,omitempty"`   // port the container listens on
+	SystemPort     uint32                 `protobuf:"varint,5,opt,name=system_port,json=systemPort,proto3" json:"system_port,omitempty"`            // auto-assigned host port (40000–42767)
+	CreatedAt      int64                  `protobuf:"varint,6,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`               // unix seconds
+	BackendProblem string                 `protobuf:"bytes,7,opt,name=backend_problem,json=backendProblem,proto3" json:"backend_problem,omitempty"` // why nothing is proxied; filled in when listing
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Service) Reset() {
@@ -2292,6 +2293,13 @@ func (x *Service) GetCreatedAt() int64 {
 		return x.CreatedAt
 	}
 	return 0
+}
+
+func (x *Service) GetBackendProblem() string {
+	if x != nil {
+		return x.BackendProblem
+	}
+	return ""
 }
 
 type NodeResources struct {
@@ -3021,7 +3029,7 @@ const file_types_proto_rawDesc = "" +
 	"\fstrip_prefix\x18\b \x01(\bR\vstripPrefix\x12\x12\n" +
 	"\x04name\x18\t \x01(\tR\x04name\x128\n" +
 	"\x18response_timeout_seconds\x18\n" +
-	" \x01(\rR\x16responseTimeoutSeconds\"\xbb\x01\n" +
+	" \x01(\rR\x16responseTimeoutSeconds\"\xe4\x01\n" +
 	"\aService\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12%\n" +
@@ -3030,7 +3038,8 @@ const file_types_proto_rawDesc = "" +
 	"\vsystem_port\x18\x05 \x01(\rR\n" +
 	"systemPort\x12\x1d\n" +
 	"\n" +
-	"created_at\x18\x06 \x01(\x03R\tcreatedAt\"\xd2\x01\n" +
+	"created_at\x18\x06 \x01(\x03R\tcreatedAt\x12'\n" +
+	"\x0fbackend_problem\x18\a \x01(\tR\x0ebackendProblem\"\xd2\x01\n" +
 	"\rNodeResources\x12\x1b\n" +
 	"\tcpu_cores\x18\x01 \x01(\rR\bcpuCores\x12!\n" +
 	"\fmemory_bytes\x18\x02 \x01(\x04R\vmemoryBytes\x12\x1d\n" +

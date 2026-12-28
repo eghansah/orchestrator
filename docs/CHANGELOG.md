@@ -8,6 +8,10 @@ All notable changes to the Orchestrator are documented here.
 
 ### Fixed
 
+- **`ctl service create` refuses a target that publishes no such port** (#81),
+  as the web console already did, instead of reserving a port nothing listens on.
+  Deploy the workload first. `ctl service list` has a `BACKEND` column
+  (`backend_problem` with `--json`).
 - **A container that can never start is recreated instead of retried forever**
   (#78). If recreating it could damage or hide data (processes of its earlier run
   still running, or data in anonymous volumes), it is left and the error says what
