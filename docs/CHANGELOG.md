@@ -8,6 +8,11 @@ All notable changes to the Orchestrator are documented here.
 
 ### Fixed
 
+- **A container that can never start is recreated instead of retried forever**
+  (#78). If recreating it could damage or hide data (processes of its earlier run
+  still running, or data in anonymous volumes), it is left and the error says what
+  to do. A failing `ingressd` or `meshrouterd` is listed at the top of
+  `ctl status`.
 - **Named volumes no longer come up empty after containerd restarts** (#77). The
   orchestrator passed nerdctl a socket path that resolved to a random directory,
   so each restart gave a new data root. Upgrading: read "nerdctl data root" in

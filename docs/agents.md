@@ -50,6 +50,9 @@ commands to look closer: `ctl inspect ID` and `ctl logs ID`.
 
 ## Finding out why something is not working
 
+`ctl status --json` has `problems`: faults on a node that need attention, such as
+a failing `ingressd`. Check it first.
+
 None of these need SSH. Go from the cheapest to the most detailed:
 
 | Question | Command | MCP tool | Token |

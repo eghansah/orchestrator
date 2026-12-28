@@ -24,6 +24,14 @@ func statusCmd(server string, _ []string) {
 
 	fmt.Printf("Leader: %s\n\n", fmtOrDash(resp.LeaderId))
 
+	if len(resp.Problems) > 0 {
+		fmt.Println("!! NEEDS ATTENTION")
+		for _, p := range resp.Problems {
+			fmt.Println("   " + p)
+		}
+		fmt.Println()
+	}
+
 	fmt.Println("NODES")
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
 	fmt.Fprintln(tw, "ID\tADDRESS\tSTATUS\tCPUS")
