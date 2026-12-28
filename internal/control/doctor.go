@@ -267,7 +267,7 @@ func (s *Server) serviceChecks() []doctor.Check {
 			if in.Summary != "" {
 				c.Status, c.Message = doctor.Fail, "workload "+target+" is running but unhealthy: "+in.Summary
 				c.Next = []string{"ctl inspect " + target, "ctl logs " + target}
-			} else if wl.ReplicaCount() <= 1 && !hasPort(*wl, svc.ContainerPort) {
+			} else if BackendProblem(state, svc.ContainerFQDN, svc.ContainerPort) != "" {
 				c.Status = doctor.Fail
 				c.Message = fmt.Sprintf("workload %s does not publish container port %d", target, svc.ContainerPort)
 				c.Next = []string{"ctl service rm " + svc.ID + " and create it again with a port the container publishes"}
@@ -278,15 +278,6 @@ func (s *Server) serviceChecks() []doctor.Check {
 		out = append(out, c)
 	}
 	return out
-}
-
-func hasPort(wl types.Workload, port uint32) bool {
-	for _, pa := range wl.PortAllocations {
-		if pa.ContainerPort == port {
-			return true
-		}
-	}
-	return len(wl.PortAllocations) == 0 // not allocated yet: the workload check above covers it
 }
 
 // proxyProtocolCheck probes the ingressd bind recorded by this node and reads

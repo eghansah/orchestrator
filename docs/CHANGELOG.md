@@ -4,6 +4,15 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## Unreleased
+
+### Fixed
+
+- **`ctl service create` refuses a target that publishes no such port** (#81),
+  as the web console already did, instead of reserving a port nothing listens on.
+  Deploy the workload first. `ctl service list` has a `BACKEND` column
+  (`backend_problem` with `--json`).
+
 ## v0.7.2 — Cross-node mesh traffic passes (2026-12-26)
 
 - Fixed: mesh traffic between nodes did not pass with rootless containerd at its
