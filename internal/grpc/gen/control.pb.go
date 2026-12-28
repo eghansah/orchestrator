@@ -1308,6 +1308,7 @@ type GetClusterStateResponse struct {
 	Nodes         []*Node                `protobuf:"bytes,1,rep,name=nodes,proto3" json:"nodes,omitempty"`
 	Workloads     []*Workload            `protobuf:"bytes,2,rep,name=workloads,proto3" json:"workloads,omitempty"`
 	LeaderId      string                 `protobuf:"bytes,3,opt,name=leader_id,json=leaderId,proto3" json:"leader_id,omitempty"`
+	Problems      []string               `protobuf:"bytes,4,rep,name=problems,proto3" json:"problems,omitempty"` // "node: what is wrong"
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1361,6 +1362,13 @@ func (x *GetClusterStateResponse) GetLeaderId() string {
 		return x.LeaderId
 	}
 	return ""
+}
+
+func (x *GetClusterStateResponse) GetProblems() []string {
+	if x != nil {
+		return x.Problems
+	}
+	return nil
 }
 
 type CreateIngressRequest struct {
@@ -6383,11 +6391,12 @@ const file_control_proto_rawDesc = "" +
 	"\x12RemoveNodeResponse\x12\x1a\n" +
 	"\baccepted\x18\x01 \x01(\bR\baccepted\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\"\x18\n" +
-	"\x16GetClusterStateRequest\"\x96\x01\n" +
+	"\x16GetClusterStateRequest\"\xb2\x01\n" +
 	"\x17GetClusterStateResponse\x12(\n" +
 	"\x05nodes\x18\x01 \x03(\v2\x12.orchestrator.NodeR\x05nodes\x124\n" +
 	"\tworkloads\x18\x02 \x03(\v2\x16.orchestrator.WorkloadR\tworkloads\x12\x1b\n" +
-	"\tleader_id\x18\x03 \x01(\tR\bleaderId\"\x8a\x02\n" +
+	"\tleader_id\x18\x03 \x01(\tR\bleaderId\x12\x1a\n" +
+	"\bproblems\x18\x04 \x03(\tR\bproblems\"\x8a\x02\n" +
 	"\x14CreateIngressRequest\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x1f\n" +
 	"\vpath_prefix\x18\x02 \x01(\tR\n" +

@@ -225,6 +225,8 @@ previous() { # value of an option in the installed unit
 	sed -n "s/.*$1 \([^ \"]*\).*/\1/p" "$UNIT_FILE" | head -n1
 }
 had() { [ -f "$UNIT_FILE" ] && grep -qE -- "$1( |\$)" "$UNIT_FILE"; }
+UPGRADE=false
+[ -f "$UNIT_FILE" ] && UPGRADE=true
 
 # valid_host HOST succeeds for an IPv4 address, an IPv6 address in brackets, or
 # something shaped like a host name. A bare number such as "3" is none of these.
@@ -889,7 +891,9 @@ check_lingering
 
 VENDOR_DIR="$DATA_DIR/vendor/nerdctl-full"
 NERDCTL_PATH=""
-CONTAINERD_ADDR="%t/containerd/containerd.sock"
+# The path inside rootlesskit's namespace. nerdctl names its data root (and so
+# where named volumes are) after this path, so it must not change.
+CONTAINERD_ADDR="/run/containerd/containerd.sock"
 RUNTIME_PATH_PREFIX=""
 
 if $SKIP_RUNTIME_SETUP; then
@@ -1185,6 +1189,25 @@ install_unit_if_changed() {
 	return 0
 }
 
+# A host HAProxy forwarding to ingressd without send-proxy gets every request
+# refused while all workloads show as running, so say so now.
+check_proxy_protocol() { # haproxy_cfg ingressd_listen_list
+	local cfg="$1" ports bad
+	ports="$(printf '%s' "$2" | tr ',' '\n' | sed 's/.*://' | paste -sd'|' -)"
+	if [ ! -r "$cfg" ]; then
+		$UPGRADE || return 0
+		warn "ingressd requires the PROXY protocol. If a proxy forwards to it, its server lines need send-proxy-v2 (or re-run with --no-ingressd-proxy-protocol). Check with: ctl doctor"
+		return 0
+	fi
+	# send-proxy on a default-server line covers the server lines after it.
+	grep -Eq '^[[:space:]]*default-server[[:space:]].*send-proxy' "$cfg" && return 0
+	bad="$(grep -E "^[[:space:]]*server[[:space:]]+[^[:space:]]+[[:space:]]+[^[:space:]]*:($ports)([[:space:]]|\$)" "$cfg" | grep -Ev '[[:space:]]send-proxy' || true)"
+	[ -n "$bad" ] || return 0
+	warn "ingressd requires the PROXY protocol, but these lines in $cfg do not send it, so requests will fail:
+$bad
+  Add send-proxy-v2 to each and reload (sudo systemctl reload haproxy), or re-run with --no-ingressd-proxy-protocol."
+}
+
 CHANGED=false
 if install_unit_if_changed orchestrator.service "$(render_orchestrator_unit)"; then CHANGED=true; ORCH_CHANGED=true; fi
 if install_unit_if_changed proxyd.service "$(render_proxyd_unit)"; then CHANGED=true; PROXYD_CHANGED=true; fi
@@ -1198,6 +1221,10 @@ fi
 run systemctl --user enable --now orchestrator.service
 run systemctl --user enable --now proxyd.service
 restart_changed_services "$ACTIVE_BEFORE" "$ORCH_CHANGED" "$PROXYD_CHANGED"
+
+if $INGRESSD_PROXY_PROTOCOL; then
+	check_proxy_protocol "${HAPROXY_CONFIG:-/etc/haproxy/haproxy.cfg}" "$INGRESSD_HTTP,$INGRESSD_HTTPS"
+fi
 
 # ── OpenBao (bootstrap node only, when bundled) ─────────────────────────────
 

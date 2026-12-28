@@ -291,6 +291,16 @@ func main() {
 	// is running and `nerdctl restart`/`inspect` work fine).
 	cfg.containerdAddr = nc.Address()
 	slog.Info("containerd socket", "address", cfg.containerdAddr)
+	if stranded, err := nc.StrandedVolumes(); err != nil {
+		slog.Warn("cannot check the nerdctl data roots", "err", err)
+	} else {
+		for _, v := range stranded {
+			if v.Missing {
+				slog.Error("volume data is outside the data root in use; workloads mounting it will not be started",
+					"volume", v.Name, "data", v.Others, "expected", v.Current)
+			}
+		}
+	}
 	if err := nc.Probe(ctx); err != nil {
 		slog.Error("nerdctl probe failed — is nerdctl installed in rootless mode?", "err", err)
 		os.Exit(1)
@@ -379,6 +389,7 @@ func main() {
 		Cluster:      peer,
 		StateUpdates: stateCh,
 	})
+	ag.SetProblems(services.Problems)
 
 	// 5. gRPC server ----------------------------------------------------------
 	isPinned := pinnedInState(peer)

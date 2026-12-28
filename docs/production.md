@@ -485,6 +485,34 @@ other stores are not modified. Backups are retained under that store's
 `orphaned-names/<namespace>/` directory. Runtime and cleanup errors are returned
 to the console and recorded in orchestrator logs.
 
+### nerdctl data root
+
+nerdctl keeps containers' files and named volumes in
+`~/.local/share/nerdctl/<hash>/`, where `<hash>` comes from the containerd socket
+path it is given. The orchestrator uses `/run/containerd/containerd.sock`, the
+path inside RootlessKit's namespace, so it shares the root `1935db59` with
+`nerdctl` run by hand. Earlier versions passed `$XDG_RUNTIME_DIR/containerd/…`,
+which resolves to a different random path, and so a new empty root, after each
+containerd restart.
+
+**After upgrading from such a version**, volume data is in one of the old roots.
+The orchestrator will not start a workload whose named volume is empty or absent
+in the root in use while another root has data for it. The node's log and
+`ctl doctor` list each one. For each, with the workload stopped:
+
+```bash
+ls -ld ~/.local/share/nerdctl/*/volumes/orchestrator/NAME   # pick the right copy
+nerdctl -n orchestrator volume rm NAME                      # only if it exists here, empty
+mkdir -p ~/.local/share/nerdctl/1935db59/volumes/orchestrator
+mv ~/.local/share/nerdctl/OLD/volumes/orchestrator/NAME ~/.local/share/nerdctl/1935db59/volumes/orchestrator/
+```
+
+If several old roots hold data, the newest is usually the live one, but check
+before choosing. `ctl doctor` warns when a volume has data both here and in an
+old root. Do not delete old roots until you have checked them. Anonymous volumes
+are not listed. If you set `data_root` in `nerdctl.toml`, use it in place of
+`~/.local/share/nerdctl`.
+
 ---
 
 ## ingressd flag reference
@@ -791,7 +819,7 @@ A container with a health check (an app with `health`, or one labelled `orchestr
 
 **Stranded placements.** If a leader dies after assigning a workload but before placing it, the workload is left `scheduled`. The next leader waits one reconcile interval, and skips any placement it still has in flight itself. Then, if a fresh report shows the workload running on its node, it is marked `running`; otherwise it is placed again on the same node, which is idempotent. While that node is not healthy, the workload stays assigned to it. Each agent runs placements and removals for a given workload one at a time, so a late RPC from a deposed leader and the new leader's retry cannot interleave.
 
-**Stack ports.** Rootless nodes cannot pick host ports, so the cluster assigns each `ports:` entry of a stack a loopback binding (`127.0.0.1:<allocated>:<container port>`) and rewrites the compose file at placement. The host side you write is ignored. Short form (`"5432"`, `"8080:80/udp"`, `"127.0.0.1:8080:80"`), long form (`target:` with optional `protocol:`), and inline (`ports: ["5432"]`) or block lists all work. `ctl stack` refuses a file with a container-side port range (`"8000-8010"`), a variable (`"${PORT}:80"`), a protocol other than tcp/udp/sctp, or a `ports:` alias, and names the service and entry. Point `ctl service create --fqdn service.stack --port <container port>` at the container port.
+**Stack ports.** Rootless nodes cannot pick host ports, so the cluster assigns each `ports:` entry of a stack a loopback binding (`127.0.0.1:<allocated>:<container port>`) and rewrites the compose file at placement. The host side you write is ignored. Short form (`"5432"`, `"8080:80/udp"`, `"127.0.0.1:8080:80"`), long form (`target:` with optional `protocol:`), and inline (`ports: ["5432"]`) or block lists all work. `ctl stack` refuses a file with a container-side port range (`"8000-8010"`), a variable (`"${PORT}:80"`), a protocol other than tcp/udp/sctp, or a `ports:` alias, and names the service and entry. Point `ctl service create --fqdn service.stack --port <container port>` at the container port; it is refused until the stack declares that port under `ports:`.
 
 **Replicas.** `ctl run --replicas N` and `ctl stack --replicas N` store a parent workload that never runs itself; the reconciler keeps N children (`<id>-r0` … `<id>-rN-1`) on healthy nodes, each with its own host ports. They are spread out first: a node gets a second one only when no node with room has fewer. Replicas that would collide never share a node, so need one each: those with volumes, and stacks with `container_name` or `network_mode: host`. `proxyd` shares a node's traffic between its local replicas (upgrade `proxyd` too: an older one sends it all to the first). Every 30 s it re-creates missing children (so nodes added later are used without resubmitting), re-places failed ones without doubling up on a node, and removes children beyond N. The parent shows `running` only when all N children are running, and `pending` otherwise — for example while no node has room, or there are fewer nodes than replicas that cannot share. Removing the parent removes every child.
 
@@ -1065,6 +1093,15 @@ To restore a node from backup: stop the process, replace `<data-dir>/raft/` with
 **Node shows as `unreachable` but is running**
 
 Check that `--grpc-addr` is set to a routable address (not `127.0.0.1`) and that port 7946 is reachable between nodes.
+
+**A container will not start**
+
+A stopped container that fails with leftovers from an earlier run (`container
+with given ID already exists`, or a missing `log-config.json` or `etchosts`) is
+removed and created again. The error instead says it `needs action` when
+processes of the earlier run are still running (stop them) or the container has
+anonymous volumes (copy the data, then remove it). `ctl status` lists failing
+system services under `NEEDS ATTENTION` (`problems` with `--json`).
 
 **Workload stuck in `scheduled` phase**
 

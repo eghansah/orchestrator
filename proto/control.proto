@@ -331,6 +331,7 @@ message GetClusterStateResponse {
   repeated Node     nodes     = 1;
   repeated Workload workloads = 2;
   string leader_id            = 3;
+  repeated string problems    = 4; // "node: what is wrong"
 }
 
 message CreateIngressRequest {

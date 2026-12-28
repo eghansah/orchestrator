@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -726,10 +727,18 @@ func (s *Server) GetClusterState(_ context.Context, _ *gen.GetClusterStateReques
 	for _, wl := range state.Workloads {
 		workloads = append(workloads, types.WorkloadToProto(wl))
 	}
+	var problems []string
+	for node, actual := range s.allStates() {
+		for _, p := range actual.Problems {
+			problems = append(problems, node+": "+p)
+		}
+	}
+	slices.Sort(problems)
 	return &gen.GetClusterStateResponse{
 		Nodes:     nodes,
 		Workloads: workloads,
 		LeaderId:  s.peer.LeaderID(),
+		Problems:  problems,
 	}, nil
 }
 
@@ -933,6 +942,9 @@ func (s *Server) CreateService(_ context.Context, req *gen.CreateServiceRequest)
 	if err := s.requireLeader(); err != nil {
 		return nil, err
 	}
+	if msg := BackendProblem(s.peer.State(), req.ContainerFqdn, req.ContainerPort); msg != "" {
+		return nil, status.Error(codes.FailedPrecondition, msg)
+	}
 	svc := types.Service{
 		ID:            newID(),
 		Name:          req.Name,
@@ -964,7 +976,9 @@ func (s *Server) ListService(_ context.Context, _ *gen.ListServiceRequest) (*gen
 	state := s.peer.State()
 	svcs := make([]*gen.Service, 0, len(state.Services))
 	for _, svc := range state.Services {
-		svcs = append(svcs, types.ServiceToProto(svc))
+		out := types.ServiceToProto(svc)
+		out.BackendProblem = BackendProblem(state, svc.ContainerFQDN, svc.ContainerPort)
+		svcs = append(svcs, out)
 	}
 	return &gen.ListServiceResponse{Services: svcs}, nil
 }
