@@ -19,6 +19,7 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
+	ControlService_ExecWorkload_FullMethodName           = "/orchestrator.ControlService/ExecWorkload"
 	ControlService_SubmitContainer_FullMethodName        = "/orchestrator.ControlService/SubmitContainer"
 	ControlService_SubmitStack_FullMethodName            = "/orchestrator.ControlService/SubmitStack"
 	ControlService_RemoveWorkload_FullMethodName         = "/orchestrator.ControlService/RemoveWorkload"
@@ -84,6 +85,8 @@ const (
 // Requests may be sent to any node; non-leaders forward to the current leader.
 type ControlServiceClient interface {
 	// SubmitContainer schedules a single container workload.
+	// ExecWorkload runs a one-off command in a running workload. Admin only.
+	ExecWorkload(ctx context.Context, in *ExecWorkloadRequest, opts ...grpc.CallOption) (*ExecContainerResponse, error)
 	SubmitContainer(ctx context.Context, in *SubmitContainerRequest, opts ...grpc.CallOption) (*SubmitResponse, error)
 	// SubmitStack schedules a compose stack workload.
 	SubmitStack(ctx context.Context, in *SubmitStackRequest, opts ...grpc.CallOption) (*SubmitResponse, error)
@@ -219,6 +222,16 @@ type controlServiceClient struct {
 
 func NewControlServiceClient(cc grpc.ClientConnInterface) ControlServiceClient {
 	return &controlServiceClient{cc}
+}
+
+func (c *controlServiceClient) ExecWorkload(ctx context.Context, in *ExecWorkloadRequest, opts ...grpc.CallOption) (*ExecContainerResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ExecContainerResponse)
+	err := c.cc.Invoke(ctx, ControlService_ExecWorkload_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *controlServiceClient) SubmitContainer(ctx context.Context, in *SubmitContainerRequest, opts ...grpc.CallOption) (*SubmitResponse, error) {
@@ -770,6 +783,8 @@ func (c *controlServiceClient) GetWorkloadLogs(ctx context.Context, in *GetWorkl
 // Requests may be sent to any node; non-leaders forward to the current leader.
 type ControlServiceServer interface {
 	// SubmitContainer schedules a single container workload.
+	// ExecWorkload runs a one-off command in a running workload. Admin only.
+	ExecWorkload(context.Context, *ExecWorkloadRequest) (*ExecContainerResponse, error)
 	SubmitContainer(context.Context, *SubmitContainerRequest) (*SubmitResponse, error)
 	// SubmitStack schedules a compose stack workload.
 	SubmitStack(context.Context, *SubmitStackRequest) (*SubmitResponse, error)
@@ -907,6 +922,9 @@ type ControlServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedControlServiceServer struct{}
 
+func (UnimplementedControlServiceServer) ExecWorkload(context.Context, *ExecWorkloadRequest) (*ExecContainerResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ExecWorkload not implemented")
+}
 func (UnimplementedControlServiceServer) SubmitContainer(context.Context, *SubmitContainerRequest) (*SubmitResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SubmitContainer not implemented")
 }
@@ -1088,6 +1106,24 @@ func RegisterControlServiceServer(s grpc.ServiceRegistrar, srv ControlServiceSer
 		t.testEmbeddedByValue()
 	}
 	s.RegisterService(&ControlService_ServiceDesc, srv)
+}
+
+func _ControlService_ExecWorkload_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ExecWorkloadRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ExecWorkload(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ExecWorkload_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ExecWorkload(ctx, req.(*ExecWorkloadRequest))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func _ControlService_SubmitContainer_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -2069,6 +2105,10 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "orchestrator.ControlService",
 	HandlerType: (*ControlServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "ExecWorkload",
+			Handler:    _ControlService_ExecWorkload_Handler,
+		},
 		{
 			MethodName: "SubmitContainer",
 			Handler:    _ControlService_SubmitContainer_Handler,

@@ -75,6 +75,15 @@ says only what it saw from the node, never that it inspected a firewall. It exit
 7 when any check fails, so `ctl doctor && ctl deploy ...` works in a script. Run
 it again after fixing something to confirm.
 
+## Running a command
+
+`ctl exec WORKLOAD [--service NAME] [-i] [--timeout 1m] --json -- COMMAND ...`
+prints `{"stdout","stderr","exit_code","container","node_id","truncated"}` and
+exits with the command's exit code. Those codes overlap the ones above, so with
+`--json` tell them apart by the output: a result has `exit_code`, a failure of
+`ctl` has `error` on stderr. There is no terminal. Admin token only, and each use
+is logged. There is deliberately no MCP tool for it.
+
 ## Limits and placement
 
 Set `cpus` and `memory` on `run_container` (or `ctl run --cpus 0.5 --memory 256m`);

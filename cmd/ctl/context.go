@@ -111,7 +111,7 @@ func pickContext(cfg ctlConfig, flagName, server string, serverGiven bool) (pick
 // mutating lists the commands that change a cluster. They name the context on
 // stderr, so a command aimed at the wrong cluster is visible before it matters.
 var mutating = map[string]bool{
-	"run": true, "stack": true, "rm": true, "drain": true, "deploy": true, "rollback": true,
+	"run": true, "exec": true, "stack": true, "rm": true, "drain": true, "deploy": true, "rollback": true,
 	"app": true, "secret": true, "config": true, "cron": true, "service": true,
 	"ingress": true, "domain": true, "import": true, "deleted": true, "token": true, "bao": true, "mesh": true,
 }

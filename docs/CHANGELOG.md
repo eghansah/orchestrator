@@ -4,6 +4,14 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## Unreleased
+
+### Added
+
+- **`ctl exec WORKLOAD [--service NAME] -- COMMAND`** (#80) runs a one-off
+  command in a running workload, with stdin (`-i`) and the command's exit code.
+  Admin tokens only, and each use is logged. Nodes must be upgraded too.
+
 ## v0.7.2 — Cross-node mesh traffic passes (2026-12-26)
 
 - Fixed: mesh traffic between nodes did not pass with rootless containerd at its
