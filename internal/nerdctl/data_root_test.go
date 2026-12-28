@@ -123,3 +123,28 @@ func TestProtectionKeepsContainerWithStrandedVolume(t *testing.T) {
 		t.Fatalf("container was removed:\n%s", calls)
 	}
 }
+
+// Turning mTLS on or off creates the application again, and a new container
+// gets a new anonymous volume. One that has an anonymous volume is kept.
+func TestProtectionKeepsContainerWithAnonymousVolume(t *testing.T) {
+	for _, tc := range []struct {
+		name, labels string
+		remove       func(*Client) error
+	}{
+		{"on", `{}`, func(c *Client) error { return c.RemoveForProtection(context.Background(), "db") }},
+		{"off", `{"` + MTLSLabel + `":"1"}`, func(c *Client) error { return c.RemoveProtected(context.Background(), "db") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newVolumeRuntime(t, `[{"Id":"x","State":{"Running":true},"Config":{"Labels":`+tc.labels+
+				`},"Mounts":[{"Type":"volume","Name":"`+anonA+`"}]}]`, anonA)
+			c := &Client{binary: r.bin, namespace: "ns"}
+			if err := tc.remove(c); err == nil || !strings.Contains(err.Error(), anonA) {
+				t.Fatalf("want a refusal, got %v", err)
+			}
+			calls, _ := os.ReadFile(filepath.Join(r.dir, "calls.log"))
+			if strings.Contains(string(calls), "stop -- db") || strings.Contains(string(calls), "rm -- db") {
+				t.Fatalf("container was removed:\n%s", calls)
+			}
+		})
+	}
+}

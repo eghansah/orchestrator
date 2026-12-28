@@ -132,6 +132,12 @@ An existing cluster stays `off` until you change it.
 3. `ctl mtls set --mode permissive --wait`. Replicas are replaced one at a time;
    each was unreachable for about 3 s from
    the same node, and **6–12 s from another node**.
+   A container with an anonymous volume (a database image run without a named
+   volume, say) is **not** replaced, because the new one would start with an
+   empty volume. It keeps running without a proxy, and its error names the
+   volumes. Copy the data, then run `nerdctl -n <namespace> rm -f <container>`;
+   it is created again behind a proxy. Give it a named volume (`-v`) first so
+   this does not recur. Turning mTLS off is refused the same way.
 4. Set caller lists. Watch proxy logs for `authz=plaintext` and
    `authz=would-deny`, and `ctl mtls status` for `unsupported`.
 5. `ctl mtls set --mode strict --wait`. It is refused while any running replica

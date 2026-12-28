@@ -267,6 +267,16 @@ func (c *Client) removeApp(ctx context.Context, name string, protected bool) err
 	if err := c.checkVolumesOf(ctx, name); err != nil {
 		return err
 	}
+	// Nor can a new container take over an anonymous volume: it gets an empty one.
+	if volumes := c.anonymousDataOf(ctx, info); len(volumes) > 0 {
+		change := "on"
+		if protected {
+			change = "off"
+		}
+		return fmt.Errorf("container %s needs action: turning mTLS %s creates it again, which would leave behind the data in its "+
+			"anonymous volumes (%s), so it keeps running as it is; copy what you need, then run: nerdctl -n %s rm -f %s",
+			name, change, strings.Join(volumes, ", "), c.namespace, name)
+	}
 	_, _ = c.run(ctx, "stop", "--", name)
 	_, err = c.run(ctx, "rm", "--", name)
 	return err
