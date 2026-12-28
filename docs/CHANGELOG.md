@@ -4,7 +4,12 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
-## Unreleased
+## v0.8.0 — Workload mTLS (2026-12-28)
+
+**Upgrading:** upgrade every node. Workloads with named volumes whose data is in
+an old nerdctl data root are not started until you move it ("nerdctl data root"
+in `docs/production.md`). Before enabling mTLS, move that data and read
+"Upgrading an existing cluster" in `docs/workload-mtls.md`.
 
 ### Added
 
