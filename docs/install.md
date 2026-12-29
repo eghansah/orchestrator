@@ -186,6 +186,26 @@ so choose it then.
 
 Each run is idempotent — re-running `install.sh` with the same flags is safe. It restarts `orchestrator` and `proxyd` only when their binary or unit file actually changed, and only if they were already running (a stopped one is just started). On a cluster, upgrade the non-leader nodes first and the leader last: restarting the leader triggers a re-election, usually in under 2 seconds. Pass `--no-restart` to install without restarting; the services then keep running the old version until you run `systemctl --user restart orchestrator proxyd`.
 
+## Uninstalling
+
+As the user that installed it:
+
+```bash
+bash uninstall.sh --dry-run   # list what would be removed
+bash uninstall.sh             # asks you to type "remove"
+```
+
+It removes the services, containers, volumes, images, the data directory
+(with OpenBao and its secrets), the binaries and the container runtime that
+`install.sh` set up. **This cannot be undone.** `--keep-data` keeps the data
+directory and the volumes; `--yes` skips the question, for scripts.
+
+It keeps a runtime that holds containers or volumes in another nerdctl
+namespace, one that `install.sh` did not set up, `~/.config/orchestrator`
+(`ctl`'s saved logins), and everything that needs root. To remove a node from a
+cluster that keeps running, drain and remove it there first
+(`ctl node drain ID`, then `ctl node rm ID`).
+
 ## Testing the installer on a VM
 
 ```bash

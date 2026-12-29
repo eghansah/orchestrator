@@ -124,8 +124,8 @@ scp -i "$cache/id_ed25519" -P "$SSH_PORT" -o IdentitiesOnly=yes -o IdentityAgent
 if [ "${SCRIPTS_FROM_TREE:-1}" = 1 ]; then
 	log "overlaying install.sh, prepare-host.sh, install-openbao.sh from this checkout"
 	scp -i "$cache/id_ed25519" -P "$SSH_PORT" -o IdentitiesOnly=yes -o IdentityAgent=none -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
-		"$repo/scripts/install.sh" "$repo/scripts/prepare-host.sh" "$repo/scripts/install-openbao.sh" tester@127.0.0.1:/tmp/
-	overlay='cp /tmp/install.sh /tmp/prepare-host.sh /tmp/install-openbao.sh .'
+		"$repo/scripts/install.sh" "$repo/scripts/prepare-host.sh" "$repo/scripts/install-openbao.sh" "$repo/scripts/uninstall.sh" tester@127.0.0.1:/tmp/
+	overlay='cp /tmp/install.sh /tmp/prepare-host.sh /tmp/install-openbao.sh /tmp/uninstall.sh .'
 else
 	overlay=true
 fi
@@ -161,6 +161,19 @@ check "nerdctl can run a container" '~/.local/share/orchestrator/vendor/nerdctl-
 log "re-running install.sh (must be idempotent)"
 orchtty 'cd ~/installer && bash install.sh --bootstrap --non-interactive' >"$work/rerun.out" 2>&1 \
 	&& log "ok   re-run succeeded" || { tail -20 "$work/rerun.out" >&2; failed=1; }
+
+log "uninstall.sh, then install again on the clean account"
+if orch 'cd ~/installer && bash uninstall.sh --yes' >"$work/uninstall.out" 2>&1; then log "ok   uninstall ran"; else failed=1; fi
+cat "$work/uninstall.out"
+for svc in orchestrator proxyd openbao containerd; do
+	check "$svc.service is gone" "! systemctl --user cat $svc.service"
+done
+check "no files are left behind" 'for p in ~/.local/share/orchestrator ~/.local/share/containerd ~/.local/share/nerdctl ~/.local/bin/orchestrator ~/.local/bin/ctl ~/.local/bin/proxyd ~/.local/bin/bao; do [ ! -e "$p" ] || exit 1; done'
+check "no processes are left"    '! pgrep -u "$(id -u)" -x "containerd|rootlesskit|orchestrator|proxyd|bao"'
+orchtty 'cd ~/installer && bash install.sh --bootstrap --non-interactive' >"$work/reinstall.out" 2>&1 \
+	&& log "ok   install after uninstall" || { tail -20 "$work/reinstall.out" >&2; failed=1; }
+check "orchestrator.service active again" 'systemctl --user is-active orchestrator.service'
+check "nerdctl works again"               '~/.local/share/orchestrator/vendor/nerdctl-full/bin/nerdctl info'
 
 if [ "$failed" = 0 ]; then log "PASS"; else
 	orch 'journalctl --user -u orchestrator.service -n 30 --no-pager' >&2 || true
