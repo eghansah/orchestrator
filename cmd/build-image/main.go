@@ -88,6 +88,10 @@ func main() {
 		base, err = remote.Image(ref,
 			remote.WithPlatform(plat),
 			remote.WithAuthFromKeychain(authn.DefaultKeychain),
+			// tarball.Write never closes the layers it downloads, and an open
+			// one holds a download slot (4 by default): a base image with more
+			// layers than that would hang. OCI images have at most 127.
+			remote.WithJobs(128),
 		)
 		if err != nil {
 			log.Fatalf("pull base image: %v", err)
