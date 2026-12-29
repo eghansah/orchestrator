@@ -32,7 +32,7 @@ runtime, no services, no root.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/eghansah/orchestrator/main/scripts/get-ctl.sh | bash
-ctl login --server HOST:PORT
+ctl --server HOST:PORT login
 ```
 
 [`get-ctl.sh`](../scripts/get-ctl.sh) downloads the single static `ctl` for Linux

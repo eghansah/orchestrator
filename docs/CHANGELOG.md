@@ -4,6 +4,14 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## Unreleased
+
+### Fixed
+
+- **`ctl`'s sign-in hints put `--server` before `login`.** The order they showed
+  is rejected. `--server`, `--server-pin` and `--insecure-skip-verify` go before
+  the command.
+
 ## v0.8.0 — Workload mTLS (2026-12-28)
 
 **Upgrading:** upgrade every node. Workloads with named volumes whose data is in

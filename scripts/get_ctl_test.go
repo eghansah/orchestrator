@@ -68,7 +68,7 @@ func TestGetCtlInstallsAndReplaces(t *testing.T) {
 	if statErr != nil || info.Mode().Perm()&0o111 == 0 {
 		t.Fatalf("ctl not installed as an executable: %v %v", statErr, info)
 	}
-	for _, want := range []string{"installed v1.2.3", "ctl login --server HOST:PORT"} {
+	for _, want := range []string{"installed v1.2.3", "ctl --server HOST:PORT login"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}

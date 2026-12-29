@@ -114,7 +114,7 @@ func TestCtlVerifiesServerBeforeSendingToken(t *testing.T) {
 
 func TestCtlRefusesUnpinnedRemoteServer(t *testing.T) {
 	resetTrustFlags(t)
-	if _, err := serverTLSConfig("node-b.example:7946"); err == nil || !strings.Contains(err.Error(), "ctl login") {
+	if _, err := serverTLSConfig("node-b.example:7946"); err == nil || !strings.Contains(err.Error(), "ctl --server node-b.example:7946 login") {
 		t.Fatalf("unpinned remote server: %v", err)
 	}
 	if err := saveCtlConfig(ctlConfig{Pins: map[string]string{"node-b.example:7946": tlsutil.CertPin([]byte("x"))}}); err != nil {
