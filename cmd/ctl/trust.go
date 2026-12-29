@@ -170,7 +170,7 @@ func serverTLSConfig(server string) (*tls.Config, error) {
 		return nil, err
 	}
 	if pin == "" {
-		return nil, fmt.Errorf("no certificate pin for %s; run `ctl login --server %s` to see its pin and save it, pass --server-pin, or --insecure-skip-verify", server, server)
+		return nil, fmt.Errorf("no certificate pin for %s; run `ctl --server %s login` to see its pin and save it, or put --server-pin or --insecure-skip-verify before the command", server, server)
 	}
 	return tlsutil.ClientTLSConfigPin(nil, pin), nil
 }

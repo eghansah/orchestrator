@@ -56,7 +56,7 @@ func webHTTPClient(base string) *http.Client {
 				}
 			}
 			if _, err := leaf.Verify(x509.VerifyOptions{DNSName: host, Intermediates: inter}); err != nil {
-				return fmt.Errorf("web console certificate is not trusted (no saved pin matches and it does not verify: %v); run ctl login --server %s --pin ... first", err, currentServer)
+				return fmt.Errorf("web console certificate is not trusted (no saved pin matches and it does not verify: %v); run ctl --server %s login --pin ... first", err, currentServer)
 			}
 			return nil
 		},

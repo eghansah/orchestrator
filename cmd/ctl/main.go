@@ -320,7 +320,7 @@ func resolveToken() string {
 		// Never fall back to the default token file: it may belong to another cluster.
 		tok, err := readTokenFile(activeContextData.TokenFile)
 		if activeContextData.TokenFile == "" || err != nil || tok == "" {
-			fmt.Fprintf(os.Stderr, "context %q has no token; sign in with: ctl login --server %s --context %s\n", activeContext, activeContextData.Server, activeContext)
+			fmt.Fprintf(os.Stderr, "context %q has no token; sign in with: ctl --server %s login --context %s\n", activeContext, activeContextData.Server, activeContext)
 			return ""
 		}
 		return tok

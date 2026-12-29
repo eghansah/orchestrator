@@ -255,7 +255,7 @@ the token. Leader redirects carry the leader's cert inside the
 already-authenticated response.
 
 **CLI verification.** `ctl` verifies by default, with three sources in order:
-`--server-pin sha256:...`, a pin stored by `ctl login --server HOST:PORT
+`--server-pin sha256:...`, a pin stored by `ctl --server HOST:PORT login
 --pin sha256:...` in `~/.config/orchestrator/ctl.json` (0600), or the local
 node's cert read from `<data-dir>/tls.crt` when talking to localhost. Any other
 cert is rejected **before** the token is sent. `--insecure-skip-verify` stays

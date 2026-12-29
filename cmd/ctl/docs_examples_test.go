@@ -106,3 +106,30 @@ func TestDocumentedCommandsMatchCLI(t *testing.T) {
 		t.Fatal("no documented examples found; the docs check is not exercising anything")
 	}
 }
+
+// --server is a global flag: after "login" it is rejected. No message, doc or
+// script may suggest that order.
+func TestLoginHintsPutServerFirst(t *testing.T) {
+	var files []string
+	for _, pattern := range []string{"*.go", "../../README.md", "../../docs/*.md", "../../scripts/*.sh"} {
+		more, err := filepath.Glob(pattern)
+		if err != nil || len(more) == 0 {
+			t.Fatalf("%s: %d files, %v", pattern, len(more), err)
+		}
+		files = append(files, more...)
+	}
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for n, line := range strings.Split(string(data), "\n") {
+			if strings.Contains(line, "ctl login --server") {
+				t.Errorf("%s:%d: --server must come before login: %s", f, n+1, strings.TrimSpace(line))
+			}
+		}
+	}
+}

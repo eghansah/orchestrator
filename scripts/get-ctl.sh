@@ -8,7 +8,7 @@
 # node, use get.sh instead.
 #
 # Then connect it to a node and sign in:
-#   ctl login --server HOST:PORT
+#   ctl --server HOST:PORT login
 #
 # Environment:
 #   ORCHESTRATOR_VERSION   release tag to install (default: the latest)
@@ -102,7 +102,7 @@ main() {
 		*":$install_dir:"*) ;;
 		*) warn "$install_dir is not on your PATH; add it, or run $dest directly" ;;
 	esac
-	log "next: ctl login --server HOST:PORT"
+	log "next: ctl --server HOST:PORT login"
 }
 
 main "$@"
