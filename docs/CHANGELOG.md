@@ -8,6 +8,10 @@ All notable changes to the Orchestrator are documented here.
 
 ### Fixed
 
+- **`ingressd` restarts HAProxy when it dies.** It only logged the exit, so the
+  container stayed `running` while serving nothing. After 10 failed restarts in
+  a row `ingressd` exits, so the container is restarted. A new config that
+  HAProxy rejects no longer replaces the one being served.
 - **`ctl`'s sign-in hints put `--server` before `login`.** The order they showed
   is rejected. `--server`, `--server-pin` and `--insecure-skip-verify` go before
   the command.

@@ -1183,6 +1183,10 @@ cat ~/.local/share/orchestrator/proxy/config.json | jq .
 
 **ingressd container keeps restarting**
 
+`ingressd` restarts HAProxy when it exits, waiting longer each time. After 10
+failed restarts in a row (about 3 minutes) `ingressd` exits and the container is
+restarted. HAProxy staying up for 30 seconds resets the count.
+
 Check ingressd logs for HAProxy startup errors:
 ```bash
 nerdctl logs ingressd

@@ -74,14 +74,7 @@ func main() {
 	// Forward SIGTERM/SIGINT to the haproxy child so it can drain connections.
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
-	sig := <-sigCh
-	d.mu.Lock()
-	child := d.haproxyCmd
-	d.mu.Unlock()
-	if child != nil && child.Process != nil {
-		_ = child.Process.Signal(sig)
-		_ = child.Wait()
-	}
+	d.stop(<-sigCh)
 }
 
 type daemon struct {
@@ -93,9 +86,16 @@ type daemon struct {
 	httpsAddr     string
 	proxyProtocol bool // accept PROXY protocol v1/v2 headers from upstream
 
-	mu         sync.Mutex
-	haproxyCmd *exec.Cmd // current running haproxy child; nil if not started
-	lastCfgSum [32]byte  // SHA-256 of the last written haproxy.cfg
+	mu           sync.Mutex
+	current      *haproxyProc         // nil while HAProxy is down
+	live         map[int]*haproxyProc // by PID, including those still draining
+	failures     int                  // restarts since HAProxy last stayed up
+	retryPending bool
+	stopping     bool
+	lastCfgSum   [32]byte // SHA-256 of the last written haproxy.cfg
+
+	retryDelay func(attempt int) time.Duration // nil = exponential backoff
+	exit       func(code int)                  // nil = os.Exit
 }
 
 // watchConfig polls the config file's mtime/size and reloads when it changes.
@@ -197,6 +197,15 @@ func (d *daemon) apply(cfg ingresscfg.Config) {
 		slog.Error("failed to write haproxy.cfg", "err", err)
 		return
 	}
+	// Never replace a serving config with one HAProxy rejects. With nothing
+	// running, start it anyway so the failure is retried and counted.
+	if d.running() {
+		if out, err := exec.Command(d.haproxyBin, "-c", "-f", tmpCfg).CombinedOutput(); err != nil {
+			slog.Error("new haproxy.cfg rejected, keeping the running one", "err", err, "output", string(out))
+			return
+		}
+	}
+
 	if err := os.Rename(tmpCfg, d.haproxyCfg); err != nil {
 		slog.Error("failed to rename haproxy.cfg", "err", err)
 		return
@@ -212,46 +221,6 @@ func (d *daemon) apply(cfg ingresscfg.Config) {
 	d.mu.Unlock()
 
 	slog.Info("haproxy config applied", "backends", len(cfg.Backends))
-}
-
-// reloadHAProxy starts or gracefully reloads the HAProxy child process.
-func (d *daemon) reloadHAProxy() error {
-	d.mu.Lock()
-	oldCmd := d.haproxyCmd
-	d.mu.Unlock()
-
-	args := []string{"-f", d.haproxyCfg}
-
-	if oldCmd != nil && oldCmd.Process != nil {
-		oldPid := oldCmd.Process.Pid
-		args = append(args, "-sf", fmt.Sprintf("%d", oldPid))
-	}
-
-	newCmd := exec.Command(d.haproxyBin, args...)
-	newCmd.Stdout = os.Stdout
-	newCmd.Stderr = os.Stderr
-
-	if err := newCmd.Start(); err != nil {
-		return fmt.Errorf("start haproxy: %w", err)
-	}
-
-	d.mu.Lock()
-	d.haproxyCmd = newCmd
-	d.mu.Unlock()
-
-	// Reap the old child in the background once it finishes draining.
-	if oldCmd != nil {
-		go func() { _ = oldCmd.Wait() }()
-	}
-	// Watch the new child for unexpected exits.
-	go func() {
-		if err := newCmd.Wait(); err != nil {
-			slog.Warn("haproxy exited unexpectedly", "err", err)
-		}
-	}()
-
-	slog.Info("haproxy started/reloaded", "pid", newCmd.Process.Pid)
-	return nil
 }
 
 // generateHAProxyCfg builds the haproxy configuration as a string.
