@@ -203,7 +203,7 @@ secrets will need their own ownership when app files can declare them.
 
 Independent of phases 0–5. It needs workload secrets merged and released, and
 must land before app files accept `secrets`. See
-[`workload-secrets-design.md`](workload-secrets-design.md#env-delivery-proposed).
+[`workload-secrets-design.md`](workload-secrets-design.md#env-delivery).
 
 - **Packages:** `pkg/types`, `proto`, `nerdctl`, `agent`, a new static helper
   under `cmd/`, `cmd/ctl`, `webui`, `pkg/export`.

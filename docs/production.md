@@ -990,6 +990,18 @@ There is deliberately no `--password` flag: an argument shows in the process lis
 
 Each service gets its own OpenBao identity and reads its secrets from `/run/secrets`. Usage is in [templates-secrets-config.md](templates-secrets-config.md), the OpenBao setup in [openbao-setup.md](openbao-setup.md), and the design and its limits in [workload-secrets-design.md](workload-secrets-design.md). Upgrade every node before using them: the leader will not place such a workload on an older agent.
 
+A single container can also get a secret as an environment variable: add `--secret-env VAR=FILE` to `ctl run`, naming a file declared with `--workload-secret` or `--global-secret`. App files use `x-orchestrator: {env: VAR}`; the limits are listed in [apps.md](apps.md).
+
+For a stack, name the service too:
+
+```bash
+ctl stack --name workflow -f compose.yaml \
+  --global-secret temporal:DB_PASSWORD \
+  --secret-env temporal:POSTGRES_PWD=DB_PASSWORD
+```
+
+The service's `entrypoint` and `command` are kept and started by the helper. It needs an `image` named literally (no `${VAR}`, `build` or `extends`), and the same variable must not also be under `environment`. An `entrypoint` or `command` written as a string with `$`, `#` or shell characters must be rewritten as a list. A value from `env_file` is overridden by the secret.
+
 ```bash
 ctl secret set|unset --workload NAME [--service SERVICE] --name SECRET
 ctl deleted list|restore|delete

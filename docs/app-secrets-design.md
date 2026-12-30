@@ -46,7 +46,8 @@ them, and can export a release as a new file.
 
 ## Not built
 
-- Env delivery, and file owner or mode settings.
+- File owner or mode settings. (Env delivery was built later, as
+  `x-orchestrator: {env: NAME}`; see [`apps.md`](apps.md).)
 - Generating values (`--generate-secret`), and sharing one generated value between
   services.
 - Setting an app's secret values from the console's Apps page.

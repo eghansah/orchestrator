@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -31,6 +32,8 @@ func runContainerCmd(server string, args []string) {
 	var ports, envs, volumes, labels, secrets, configs, workloadSecrets, globalSecrets stringList
 	fs.Var(&workloadSecrets, "workload-secret", "mount this workload's own secret at /run/secrets/`NAME` (repeatable); set it with \"ctl secret set\"")
 	fs.Var(&globalSecrets, "global-secret", "mount a global secret, as `[FILE=]NAME`, at /run/secrets/FILE (repeatable)")
+	var secretEnvs stringList
+	fs.Var(&secretEnvs, "secret-env", "also set a variable from a declared secret file, as `VAR=FILE` (repeatable)")
 	secretOwner := fs.String("secret-owner", "", "make the secret files readable only by numeric `UID[:GID]`; default is any user in the container")
 	fs.Var(&ports, "p", "container port to expose `PORT[/PROTO]` (repeatable); host port is auto-assigned")
 	fs.Var(&envs, "e", "environment variable `KEY=VALUE` (repeatable)")
@@ -106,6 +109,14 @@ func runContainerCmd(server string, args []string) {
 		die("%v", err)
 	}
 
+	declared := serviceSecrets(workloadSecrets, globalSecrets)
+	if err := setSecretEnvs(declared, secretEnvs, false); err != nil {
+		fail(exitUsage, "%v", err)
+	}
+	if err := requireEnvSecretSupport(c, client, secretEnvs); err != nil {
+		die("%v", err)
+	}
+
 	resp, err := client.SubmitContainer(c, &gen.SubmitContainerRequest{
 		Spec: &gen.ContainerSpec{
 			Name:          *name,
@@ -122,7 +133,7 @@ func runContainerCmd(server string, args []string) {
 			Relocatable:   *relocatable,
 			CpuMillis:     cpuMillis,
 			MemoryBytes:   memoryBytes,
-			Secrets:       serviceSecrets(workloadSecrets, globalSecrets),
+			Secrets:       declared,
 			SecretOwners:  secretOwners(*secretOwner),
 		},
 	})
@@ -143,6 +154,8 @@ func runStackCmd(server string, args []string) {
 	var secrets, secretMounts, configs, workloadSecrets, globalSecrets, owners stringList
 	fs.Var(&workloadSecrets, "workload-secret", "mount a service's own secret at /run/secrets/NAME, as `SERVICE:NAME` (repeatable); set it with \"ctl secret set\"")
 	fs.Var(&globalSecrets, "global-secret", "mount a global secret into a service, as `SERVICE:[FILE=]NAME` (repeatable)")
+	var secretEnvs stringList
+	fs.Var(&secretEnvs, "secret-env", "also set a variable from a service's declared secret file, as `SERVICE:VAR=FILE` (repeatable)")
 	fs.Var(&owners, "secret-owner", "make a service's secret files readable only by one user, as `SERVICE=UID[:GID]` (repeatable)")
 	fs.Var(&secrets, "secret", "inject secret as env var `ENV_VAR=secret_name` (repeatable)")
 	fs.Var(&secretMounts, "secret-mount", "mount secret as a file `SERVICE:secret_name[:target[:mode]]` (repeatable)")
@@ -171,6 +184,9 @@ func runStackCmd(server string, args []string) {
 	if err != nil {
 		die("%v", err)
 	}
+	if err := setSecretEnvs(declared, secretEnvs, true); err != nil {
+		fail(exitUsage, "%v", err)
+	}
 	secretOwnersByService, err := stackSecretOwners(owners)
 	if err != nil {
 		die("%v", err)
@@ -180,6 +196,10 @@ func runStackCmd(server string, args []string) {
 	defer conn.Close()
 	c, cancel := submitCtx(*wait, *timeout)
 	defer cancel()
+
+	if err := requireEnvSecretSupport(c, client, secretEnvs); err != nil {
+		die("%v", err)
+	}
 
 	resp, err := client.SubmitStack(c, &gen.SubmitStackRequest{
 		Update: *update,
@@ -214,6 +234,49 @@ func requireResourceSupport(ctx context.Context, client gen.ControlServiceClient
 	for _, n := range resp.Nodes {
 		if n.ProtocolVersion < raft.ResourcesProtocol {
 			return fmt.Errorf("CPU and memory limits need every node upgraded first; node %s is older", n.NodeId)
+		}
+	}
+	return nil
+}
+
+// setSecretEnvs applies --secret-env to the declared secrets: VAR=FILE, or
+// SERVICE:VAR=FILE for a stack.
+func setSecretEnvs(secrets []*gen.ServiceSecret, entries []string, stack bool) error {
+	for _, entry := range entries {
+		service, assignment, form := "", entry, "VAR=FILE"
+		if stack {
+			service, assignment, _ = strings.Cut(entry, ":")
+			form = "SERVICE:VAR=FILE"
+		}
+		variable, file, ok := strings.Cut(assignment, "=")
+		if !ok || variable == "" || file == "" || stack && service == "" {
+			return fmt.Errorf("invalid --secret-env %q: expected %s", entry, form)
+		}
+		i := slices.IndexFunc(secrets, func(s *gen.ServiceSecret) bool { return s.Service == service && s.Name == file })
+		if i < 0 {
+			return fmt.Errorf("--secret-env %q: declare %s with --workload-secret or --global-secret", entry, file)
+		}
+		if secrets[i].Env != "" {
+			return fmt.Errorf("--secret-env: %s is given two variables", file)
+		}
+		secrets[i].Env = variable
+	}
+	return nil
+}
+
+// requireEnvSecretSupport refuses to send a variable to a cluster with an
+// older node: it would start the container without it.
+func requireEnvSecretSupport(ctx context.Context, client gen.ControlServiceClient, entries []string) error {
+	if len(entries) == 0 {
+		return nil
+	}
+	resp, err := client.ListNodes(ctx, &gen.ListNodesRequest{})
+	if err != nil {
+		return err
+	}
+	for _, n := range resp.Nodes {
+		if n.ProtocolVersion < raft.EnvSecretsProtocol {
+			return fmt.Errorf("secrets as environment variables need every node upgraded first; node %s is older", n.NodeId)
 		}
 	}
 	return nil

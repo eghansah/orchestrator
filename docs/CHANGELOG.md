@@ -6,6 +6,16 @@ All notable changes to the Orchestrator are documented here.
 
 ## Unreleased
 
+**Upgrading:** upgrade every node before using secrets as environment variables.
+
+### Added
+
+- **Secrets as environment variables** for app files
+  (`x-orchestrator: {env: VAR}` on a secret), single containers
+  (`ctl run --secret-env VAR=FILE`), Compose stacks
+  (`ctl stack --secret-env SERVICE:VAR=FILE`) and the web console. The value is
+  set inside the container and is not in `nerdctl inspect`.
+
 ### Fixed
 
 - **`ingressd` restarts HAProxy when it dies.** It only logged the exit, so the

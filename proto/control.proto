@@ -697,6 +697,7 @@ message AppSecret {
   string name   = 1; // file name under /run/secrets
   string global = 2; // global secret to copy; empty = the app's own secret
   string target = 3; // absolute path to mount at instead
+  string env    = 4; // also set this environment variable to the value
 }
 
 message DeployRequest {

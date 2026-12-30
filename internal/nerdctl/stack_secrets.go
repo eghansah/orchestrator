@@ -64,6 +64,7 @@ func (c *Client) PrepareStackSecrets(ctx context.Context, spec types.ComposeStac
 type secretMount struct {
 	dir, names string
 	volumes    []string
+	wrap       *serviceWrap // nil unless a secret is delivered as a variable
 }
 
 // mountStackSecrets fetches the secrets of every declaring service that is not
@@ -86,6 +87,11 @@ func (c *Client) mountStackSecrets(ctx context.Context, workloadID, specHash str
 		return "", err
 	}
 
+	// Before any fetch, so that a service that cannot be wrapped fails early.
+	wraps, err := c.stackWraps(ctx, spec, composeYAML, declared)
+	if err != nil {
+		return "", err
+	}
 	mounts := map[string]secretMount{}
 	var fresh []string // service directories with a new fetch waiting
 	defer func() {
@@ -100,8 +106,14 @@ func (c *Client) mountStackSecrets(ctx context.Context, workloadID, specHash str
 		serviceDir := filepath.Join(fetchedStackRoot(spec.Name), name)
 		outDir := filepath.Join(serviceDir, "out")
 		mount := secretMount{dir: outDir, names: secretNames(declared[name]), volumes: secretVolumes(outDir, declared[name])}
+		present := secretFilesPresent(mount.dir, mount.names)
+		if wrap, ok := wraps[name]; ok {
+			wrap.helper = filepath.Join(serviceDir, helperSubdir, helperName)
+			mount.wrap = &wrap
+			present = present && fileExists(wrap.helper)
+		}
 		mounts[name] = mount
-		if running[name] && secretFilesPresent(mount.dir, mount.names) {
+		if running[name] && present {
 			continue
 		}
 		login, ok := logins[name]
@@ -109,7 +121,7 @@ func (c *Client) mountStackSecrets(ctx context.Context, workloadID, specHash str
 			return "", fmt.Errorf("service %q declares secrets but the placement carried no login for them", name)
 		}
 		fresh = append(fresh, serviceDir)
-		if _, err := c.runFetcher(ctx, "orch-fetch-"+workloadID+"-"+name, filepath.Join(serviceDir, "new"), fetch, login, spec.SecretOwners[name]); err != nil {
+		if _, err := c.runFetcher(ctx, "orch-fetch-"+workloadID+"-"+name, filepath.Join(serviceDir, "new"), fetch, login, spec.SecretOwners[name], mount.wrap != nil); err != nil {
 			return "", err
 		}
 	}
@@ -125,6 +137,16 @@ func (c *Client) mountStackSecrets(ctx context.Context, workloadID, specHash str
 		}
 		if err := os.Rename(filepath.Join(serviceDir, "new", "out"), out); err != nil {
 			return "", err
+		}
+		// A container about to be replaced keeps the helper it has open.
+		helper := filepath.Join(serviceDir, helperSubdir)
+		if err := os.RemoveAll(helper); err != nil {
+			return "", err
+		}
+		if mounts[filepath.Base(serviceDir)].wrap != nil {
+			if err := os.Rename(filepath.Join(serviceDir, "new", helperSubdir), helper); err != nil {
+				return "", err
+			}
 		}
 	}
 	return injectStackSecrets(composeYAML, specHash, mounts)
@@ -173,6 +195,11 @@ func injectStackSecrets(input, specHash string, mounts map[string]secretMount) (
 			vols = append(vols, v)
 		}
 		svc["volumes"] = vols
+		if mount.wrap != nil {
+			if err := mount.wrap.apply(svc); err != nil {
+				return "", fmt.Errorf("service %q: %w", name, err)
+			}
+		}
 		// The spec hash makes compose replace the container when the stack
 		// changes, so it picks up what was just fetched.
 		labels := map[string]string{secretsLabel: mount.names, secretsDirLabel: mount.dir, secretsSpecLabel: specHash}

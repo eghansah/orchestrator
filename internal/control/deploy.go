@@ -372,7 +372,7 @@ func (s *Server) Deploy(ctx context.Context, req *gen.DeployRequest) (*gen.Relea
 		CPUMillis: m.CpuMillis, MemoryBytes: m.MemoryBytes,
 	}
 	for _, sec := range m.Secrets {
-		secret := types.ServiceSecret{Name: sec.Name, Target: sec.Target}
+		secret := types.ServiceSecret{Name: sec.Name, Target: sec.Target, Env: sec.Env}
 		if sec.Global != "" {
 			secret.Scope = types.SecretScopeGlobal
 			if sec.Global != sec.Name {

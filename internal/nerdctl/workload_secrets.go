@@ -73,11 +73,11 @@ func (c *Client) fetchSecrets(ctx context.Context, workloadID string, spec types
 	if fetch == nil || len(fetch.Logins) != 1 {
 		return "", errors.New("container declares secrets but the placement carried no login for them")
 	}
-	return c.runFetcher(ctx, "orch-fetch-"+workloadID, fetchedRoot(spec.Name), fetch, fetch.Logins[0], spec.SecretOwners[""])
+	return c.runFetcher(ctx, "orch-fetch-"+workloadID, fetchedRoot(spec.Name), fetch, fetch.Logins[0], spec.SecretOwners[""], types.EnvSecrets(spec.Secrets))
 }
 
 // runFetcher fills root/out with one service's secrets, replacing root.
-func (c *Client) runFetcher(ctx context.Context, name, root string, fetch *types.SecretFetch, login types.SecretLogin, owner string) (outDir string, err error) {
+func (c *Client) runFetcher(ctx context.Context, name, root string, fetch *types.SecretFetch, login types.SecretLogin, owner string, helper bool) (outDir string, err error) {
 	if c.fetcherImage == "" {
 		return "", errors.New("this node has no secret-fetcher image")
 	}
@@ -96,13 +96,19 @@ func (c *Client) runFetcher(ctx context.Context, name, root string, fetch *types
 		args = append(args, "-uid", strconv.Itoa(uid), "-gid", strconv.Itoa(gid))
 	}
 	outDir, credsDir := filepath.Join(root, "out"), filepath.Join(root, "creds")
+	dirs := []string{outDir, credsDir}
+	if helper {
+		helperDir := filepath.Join(root, helperSubdir)
+		args = withHelper(args, c.fetcherImage, helperDir)
+		dirs = append(dirs, helperDir)
+	}
 	defer func() {
 		_ = os.RemoveAll(credsDir)
 		if err != nil {
 			_ = os.RemoveAll(root)
 		}
 	}()
-	for _, dir := range []string{outDir, credsDir} {
+	for _, dir := range dirs {
 		if err := os.Mkdir(dir, 0o700); err != nil {
 			return "", err
 		}

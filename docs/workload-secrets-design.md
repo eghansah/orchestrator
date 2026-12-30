@@ -1,7 +1,7 @@
 # Per-service workload secrets
 
-Date: 2026-12-08. Status: file delivery released in v0.2.0; env delivery and retiring
-`--secret ENV=name` remain (see Build order).
+Date: 2026-12-08. Status: file delivery released in v0.2.0; env delivery built
+(not released). Retiring `--secret ENV=name` remains (see Build order).
 
 ## Goal
 
@@ -27,13 +27,15 @@ must be visible in OpenBao's audit log.
   global secret (admin step each time), and letting every service read all of
   them.
 - Secrets are delivered as files by default. A declaration may ask for an env
-  var instead (see [Env delivery](#env-delivery-proposed), not built).
+  var instead (see [Env delivery](#env-delivery)).
   `--secret ENV=name` is still retired.
 - The leader mints a fresh `secret_id` for every start. Nothing is stored.
 
-## Env delivery (proposed)
+## Env delivery
 
-Added 2026-12-17. Not built. An option per declaration, for apps that cannot
+Added 2026-12-17. Built for single containers and apps: the helper is the
+secret-fetcher binary, which copies itself to tmpfs during the fetch and runs as
+`envexec`. An option per declaration, for apps that cannot
 read secrets from files.
 
 - The fetcher writes files as before. A small static helper, mounted read-only
@@ -43,8 +45,7 @@ read secrets from files.
   placement RPC.
 - Costs: child processes inherit the variables, crash reports and debug pages may
   print them, and `nerdctl exec` does not get them unless it runs the helper.
-- Unverified: reading and wrapping the image's entrypoint and command, and the
-  compose rewrite.
+- Unverified: images that run as a non-root user, and a node reboot.
 
 ## Declaring secrets
 

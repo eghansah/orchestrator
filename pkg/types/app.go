@@ -138,7 +138,11 @@ func (m AppManifest) Validate() error {
 	case ValidateLimits(m.CPUMillis, m.MemoryBytes) != nil:
 		return ValidateLimits(m.CPUMillis, m.MemoryBytes)
 	case len(m.Secrets) > 0:
-		return ValidateWorkloadSecrets(Workload{Kind: KindContainer, Container: &ContainerSpec{Name: m.Name, Secrets: m.Secrets}})
+		var env []string
+		for name := range m.Env {
+			env = append(env, name+"=")
+		}
+		return ValidateWorkloadSecrets(Workload{Kind: KindContainer, Container: &ContainerSpec{Name: m.Name, Env: env, Secrets: m.Secrets}})
 	}
 	return nil
 }

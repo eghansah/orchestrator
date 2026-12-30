@@ -149,7 +149,7 @@ $(IMAGES_DIR)/%/secret-fetcher.tar: $(call image_deps,$(FETCHER_SRCS))
 	go run ./cmd/build-image \
 	  --binary $(DIST)/build/$*/secret-fetcher --base scratch \
 	  --binary-dest /secret-fetcher --entrypoint /secret-fetcher \
-	  --dirs run/fetcher,run/secrets --files etc/passwd,etc/group \
+	  --dirs run/fetcher,run/secrets,run/helper --files etc/passwd,etc/group \
 	  --tag secret-fetcher:$(VERSION) \
 	  --platform linux/$* --output $@.tmp
 	mv $@.tmp $@

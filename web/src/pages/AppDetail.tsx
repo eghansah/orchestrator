@@ -114,6 +114,7 @@ export default function AppDetail({ name, onNavigate }: { name: string; onNaviga
               empty={<Box textAlign="center" color="inherit">No secrets</Box>}
               columnDefinitions={[
                 { id: "name", header: "File", cell: (s) => s.target || `/run/secrets/${s.name}` },
+                { id: "env", header: "Variable", cell: (s) => s.env || "-" },
                 { id: "source", header: "Source", cell: (s) => (s.global ? `Global secret ${s.global}` : "The app's own") },
               ]}
               items={app.secrets ?? []}
