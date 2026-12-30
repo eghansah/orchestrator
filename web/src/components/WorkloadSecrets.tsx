@@ -21,6 +21,7 @@ export interface SecretRow {
   scope: SecretScope;
   target: string; // container path; blank means /run/secrets/<name>
   value: string; // typed here, sent once, never read back
+  env?: string; // variable also set to the value; blank means none
 }
 
 export interface SecretForm {
@@ -78,6 +79,7 @@ export function toSecretForm(d: SecretDeclarations): SecretForm {
       scope: s.scope ?? "workload",
       target: s.target ?? "",
       value: "",
+      env: s.env,
     })),
     owners: { ...(d.secret_owners ?? {}) },
   };
@@ -92,6 +94,7 @@ export function toDeclarations(form: SecretForm, isStack: boolean): SecretDeclar
     global: fileName(r) !== r.name.trim() ? r.name.trim() : undefined,
     scope: r.scope,
     target: r.target.trim() || undefined,
+    env: r.env?.trim() || undefined,
   }));
   const owners: Record<string, string> = {};
   for (const [service, owner] of Object.entries(form.owners)) {
@@ -264,6 +267,13 @@ export default function WorkloadSecrets({ workload, isStack, form, onChange, com
                   <Input value={row.target} onChange={(e) => setRow(i, { target: e.detail.value })} placeholder={`/run/secrets/${fileName(row) || "NAME"}`} />
                 </FormField>
               </ColumnLayout>
+              <FormField
+                label={<>Environment variable <i>- optional</i></>}
+                description="Also set this variable to the value, for a service that cannot read a file. Child processes and crash reports can expose it."
+                constraintText="Cannot be combined with a mount path."
+              >
+                <Input value={row.env ?? ""} onChange={(e) => setRow(i, { env: e.detail.value })} placeholder="POSTGRES_PWD" />
+              </FormField>
               {row.scope === "workload" && (
                 <FormField label="Value" stretch>
                   <div className={shown ? undefined : "secret-value-masked"}>

@@ -187,7 +187,7 @@ export interface MTLSPolicyRequest {
 export type SecretScope = "workload" | "global";
 
 export interface SecretDeclarations {
-  secrets?: { service?: string; name: string; scope?: SecretScope; target?: string; global?: string }[];
+  secrets?: { service?: string; name: string; scope?: SecretScope; target?: string; global?: string; env?: string }[];
   secret_owners?: Record<string, string>;
 }
 
@@ -222,7 +222,7 @@ export interface AppDetail extends AppSummary {
   port?: number;
   health?: string;
   env?: Record<string, string>;
-  secrets?: { name: string; global?: string; target?: string }[];
+  secrets?: { name: string; global?: string; target?: string; env?: string }[];
   releases: AppRelease[]; // newest first
 }
 

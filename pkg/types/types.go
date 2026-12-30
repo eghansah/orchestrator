@@ -308,7 +308,7 @@ type NodeResources struct {
 // ProtocolVersion is what this build understands of cluster state. Raise it
 // when adding a Raft command or a persisted field that an older node would
 // silently drop, and check Peer.RequireProtocol before writing it.
-const ProtocolVersion uint32 = 11
+const ProtocolVersion uint32 = 12
 
 // RevokedNode records a node removed from the cluster.
 type RevokedNode struct {

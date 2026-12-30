@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -40,6 +41,9 @@ type ServiceSecret struct {
 	Scope   SecretScope `yaml:"scope,omitempty" json:",omitempty"`
 	Target  string      `yaml:"target,omitempty" json:",omitempty"` // absolute container path; empty means /run/secrets/<Name>
 	Global  string      `yaml:"global,omitempty" json:",omitempty"` // global secret copied as Name; empty means Name
+	// Env also delivers the value as this environment variable. Only for a
+	// file at the default path.
+	Env string `yaml:"env,omitempty" json:",omitempty"`
 }
 
 // GlobalName is the global secret that a global-scope declaration reads.
@@ -64,6 +68,7 @@ var (
 	identityPartRe = regexp.MustCompile(`^[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?$`)
 	// Must match secretNameRe in cmd/secret-fetcher: names become file names.
 	serviceSecretNameRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$`)
+	envNameRe           = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
 )
 
 // ValidSecretName reports whether name can be a workload secret's file name.
@@ -110,7 +115,19 @@ func ValidateWorkloadSecrets(w Workload) error {
 
 	services := map[string]bool{}
 	seen := map[[2]string]bool{}
+	variables := map[[2]string]bool{}
 	for _, s := range declared {
+		if s.Env != "" {
+			switch {
+			case !envNameRe.MatchString(s.Env):
+				return fmt.Errorf("secret %q: invalid environment variable name %q", s.Name, s.Env)
+			case s.Target != "":
+				return fmt.Errorf("secret %q: give a target path or an environment variable, not both", s.Name)
+			case variables[[2]string{s.Service, s.Env}] || w.Container != nil && setsEnv(*w.Container, s.Env):
+				return fmt.Errorf("environment variable %s is set twice", s.Env)
+			}
+			variables[[2]string{s.Service, s.Env}] = true
+		}
 		if w.Container != nil && s.Service != "" {
 			return fmt.Errorf("secret %q: a container has no services", s.Name)
 		}
@@ -148,11 +165,26 @@ func ValidateWorkloadSecrets(w Workload) error {
 		}
 	}
 	if w.Stack != nil && len(declared) > 0 {
-		if err := checkComposeSecretServices(w.Stack.ComposeYAML, services); err != nil {
+		if err := checkComposeSecretServices(w.Stack.ComposeYAML, services, declared); err != nil {
 			return err
 		}
 	}
 	return checkLegacySecretMounts(w, services)
+}
+
+// setsEnv reports whether spec already gives name a value some other way.
+func setsEnv(spec ContainerSpec, name string) bool {
+	_, secret := spec.SecretRefs[name]
+	_, config := spec.ConfigRefs[name]
+	return secret || config || slices.ContainsFunc(spec.Env, func(e string) bool {
+		k, _, _ := strings.Cut(e, "=")
+		return k == name
+	})
+}
+
+// EnvSecrets reports whether any declaration asks for an environment variable.
+func EnvSecrets(secrets []ServiceSecret) bool {
+	return slices.ContainsFunc(secrets, func(s ServiceSecret) bool { return s.Env != "" })
 }
 
 // checkSecretTarget validates a custom target path. A target under /run/secrets

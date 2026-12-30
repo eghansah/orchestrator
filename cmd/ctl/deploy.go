@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,7 +33,7 @@ func deployRequest(data []byte) (*gen.DeployRequest, []string, error) {
 		CpuMillis: m.CPUMillis, MemoryBytes: m.MemoryBytes,
 	}
 	for _, sec := range m.Secrets {
-		out := &gen.AppSecret{Name: sec.Name, Target: sec.Target}
+		out := &gen.AppSecret{Name: sec.Name, Target: sec.Target, Env: sec.Env}
 		if sec.EffectiveScope() == types.SecretScopeGlobal {
 			out.Global = sec.GlobalName()
 		}
@@ -51,9 +52,13 @@ func requireAppSecretSupport(ctx context.Context, client gen.ControlServiceClien
 	if err != nil {
 		return err
 	}
+	required, what := raft.AppSecretsProtocol, "app secrets"
+	if slices.ContainsFunc(m.Secrets, func(s *gen.AppSecret) bool { return s.Env != "" }) {
+		required, what = raft.EnvSecretsProtocol, "secrets as environment variables"
+	}
 	for _, n := range resp.Nodes {
-		if n.ProtocolVersion < raft.AppSecretsProtocol {
-			return fmt.Errorf("app secrets need every node upgraded first; node %s is older", n.NodeId)
+		if n.ProtocolVersion < required {
+			return fmt.Errorf("%s need every node upgraded first; node %s is older", what, n.NodeId)
 		}
 	}
 	return nil

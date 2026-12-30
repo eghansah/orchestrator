@@ -754,6 +754,19 @@ func (c *Client) RunContainerWithSecrets(ctx context.Context, workloadID, specHa
 	if attach != nil {
 		args = attachedRunArgs(workloadID, spec, *attach, secretMounts)
 	}
+	// imageIdx is where the image is; flags go before it.
+	imageIdx := len(args) - 1 - len(spec.Command)
+	if types.EnvSecrets(spec.Secrets) {
+		image, err := c.imageCommand(ctx, spec.Image)
+		if err != nil {
+			return err
+		}
+		helper := filepath.Join(fetchedRoot(spec.Name), helperSubdir, helperName)
+		if args, err = wrapForEnvSecrets(args, imageIdx, helper, image, spec); err != nil {
+			return err
+		}
+		imageIdx += envWrapFlags
+	}
 	insecure, hostsDir, global := c.registryAccess(spec, registryCABundle)
 	full := append([]string{c.binary}, append(global, args...)...)
 	redactedArgv := redactSecretEnv(full, spec.SecretRefs)
@@ -765,7 +778,6 @@ func (c *Client) RunContainerWithSecrets(ctx context.Context, workloadID, specHa
 	// file to keep in sync. The label's own --label flag is necessarily left
 	// out of the recorded string, since it can't describe a value that
 	// depends on itself; everything else about the invocation is exact.
-	imageIdx := len(args) - 1 - len(spec.Command)
 	cmdLabel := truncateForLabel(lastCommandLabel, shellQuoteJoin(redactedArgv))
 	labelArgs := []string{"--label", fmt.Sprintf("%s=%s", lastCommandLabel, cmdLabel)}
 	if specHash != "" {

@@ -134,7 +134,31 @@ ctl deploy
   still declares other secrets it is still delivered. Delete it with
   `ctl secret unset --workload myshop --name NAME`.
 - `ctl app rm` moves the app's own secrets to Deleted items.
-- Secrets as environment variables are not supported. The app must read a file.
+
+### As an environment variable
+
+For an image that cannot read a file:
+
+```yaml
+    secrets:
+      - source: DB_PASSWORD
+        x-orchestrator:
+          env: POSTGRES_PWD    # also set this variable to the value
+```
+
+The file is still mounted at `/run/secrets/DB_PASSWORD`. A small helper starts
+as the container's entrypoint, sets the variable from that file and then runs the
+image's own command, so the value is not in `nerdctl inspect` or the command
+line. Note that:
+
+- Child processes inherit the variable, and crash reports or debug pages may
+  print it. Prefer a file where the app can read one.
+- `ctl exec` and `nerdctl exec` sessions do not have the variable.
+- The value is used byte for byte, including a trailing newline.
+- The image must name an `ENTRYPOINT` or `CMD`.
+- `docker compose` ignores the setting and provides only the file.
+- Every node must be upgraded first. Compose stacks use `ctl stack --secret-env`;
+  see "Workload secrets" in [production.md](production.md).
 
 ## What an app owns
 

@@ -5005,6 +5005,7 @@ type AppSecret struct {
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`     // file name under /run/secrets
 	Global        string                 `protobuf:"bytes,2,opt,name=global,proto3" json:"global,omitempty"` // global secret to copy; empty = the app's own secret
 	Target        string                 `protobuf:"bytes,3,opt,name=target,proto3" json:"target,omitempty"` // absolute path to mount at instead
+	Env           string                 `protobuf:"bytes,4,opt,name=env,proto3" json:"env,omitempty"`       // also set this environment variable to the value
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5056,6 +5057,13 @@ func (x *AppSecret) GetGlobal() string {
 func (x *AppSecret) GetTarget() string {
 	if x != nil {
 		return x.Target
+	}
+	return ""
+}
+
+func (x *AppSecret) GetEnv() string {
+	if x != nil {
+		return x.Env
 	}
 	return ""
 }
@@ -7345,11 +7353,12 @@ const file_control_proto_rawDesc = "" +
 	" \x01(\x04R\vmemoryBytes\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"O\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"a\n" +
 	"\tAppSecret\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06global\x18\x02 \x01(\tR\x06global\x12\x16\n" +
-	"\x06target\x18\x03 \x01(\tR\x06target\"^\n" +
+	"\x06target\x18\x03 \x01(\tR\x06target\x12\x10\n" +
+	"\x03env\x18\x04 \x01(\tR\x03env\"^\n" +
 	"\rDeployRequest\x125\n" +
 	"\bmanifest\x18\x01 \x01(\v2\x19.orchestrator.AppManifestR\bmanifest\x12\x16\n" +
 	"\x06commit\x18\x02 \x01(\tR\x06commit\"=\n" +

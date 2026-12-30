@@ -81,9 +81,12 @@ func Marshal(m types.AppManifest, hideEnv bool) ([]byte, error) {
 
 	file := outFile{Name: m.Name, Secrets: map[string]outSecret{}}
 	for _, sec := range m.Secrets {
-		if sec.Target != "" {
+		switch {
+		case sec.Env != "":
+			service.Secrets = append(service.Secrets, map[string]any{"source": sec.Name, "x-orchestrator": map[string]string{"env": sec.Env}})
+		case sec.Target != "":
 			service.Secrets = append(service.Secrets, map[string]string{"source": sec.Name, "target": sec.Target})
-		} else {
+		default:
 			service.Secrets = append(service.Secrets, sec.Name)
 		}
 		entry := outSecret{External: true}

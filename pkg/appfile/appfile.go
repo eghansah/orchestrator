@@ -272,6 +272,18 @@ func serviceSecret(v any) (listedSecret, error) {
 	}
 	var out listedSecret
 	for key, value := range long {
+		if key == "x-orchestrator" {
+			ext, ok := value.(map[string]any)
+			if !ok || len(ext) != 1 || ext["env"] == nil {
+				return out, errors.New("x-orchestrator accepts only env")
+			}
+			env, err := text(ext["env"], "secret env")
+			if err != nil {
+				return out, err
+			}
+			out.Env = env
+			continue
+		}
 		s, err := text(value, "secret "+key)
 		if err != nil {
 			return out, err
@@ -282,7 +294,7 @@ func serviceSecret(v any) (listedSecret, error) {
 		case "target":
 			out.Target = s
 		case "as":
-			return out, errors.New("delivery as an environment variable is not supported yet; read the file in /run/secrets")
+			return out, errors.New("to set an environment variable use x-orchestrator: {env: NAME}")
 		default:
 			return out, fmt.Errorf("%q is not supported", key)
 		}

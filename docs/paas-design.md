@@ -40,7 +40,7 @@ services:
 Unsupported Compose settings are refused, never ignored. File delivery of
 secrets is built ([`app-secrets-design.md`](app-secrets-design.md)). Env delivery of secrets
 is opt-in per secret; see
-[`workload-secrets-design.md`](workload-secrets-design.md#env-delivery-proposed).
+[`workload-secrets-design.md`](workload-secrets-design.md#env-delivery).
 
 ## Model
 

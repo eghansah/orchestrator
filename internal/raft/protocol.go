@@ -52,6 +52,10 @@ const ResourcesProtocol uint32 = 10
 // MTLSProtocol is the first protocol version that runs workload mTLS proxies.
 const MTLSProtocol uint32 = 11
 
+// EnvSecretsProtocol is the first protocol version whose nodes set a secret's
+// environment variable.
+const EnvSecretsProtocol uint32 = 12
+
 // requiredProtocol also covers newer data carried by an older command, where
 // an older node dropping it would matter: declared workload secrets and
 // OpenBao-managed certificates.
@@ -67,6 +71,9 @@ func requiredProtocol(t cmdType, payload any) uint32 {
 		if len(p.Release.Manifest.Secrets) > 0 {
 			required = max(required, AppSecretsProtocol)
 		}
+		if types.EnvSecrets(p.Release.Manifest.Secrets) {
+			required = max(required, EnvSecretsProtocol)
+		}
 		if p.Release.Manifest.CPUMillis != 0 || p.Release.Manifest.MemoryBytes != 0 {
 			required = max(required, ResourcesProtocol)
 		}
@@ -75,11 +82,19 @@ func requiredProtocol(t cmdType, payload any) uint32 {
 			required = max(required, ResourcesProtocol)
 		}
 		secrets = (p.Container != nil && len(p.Container.Secrets) > 0) || (p.Stack != nil && len(p.Stack.Secrets) > 0)
+		if p.Container != nil && types.EnvSecrets(p.Container.Secrets) ||
+			p.Stack != nil && types.EnvSecrets(p.Stack.Secrets) {
+			required = max(required, EnvSecretsProtocol)
+		}
 	case types.WorkloadTemplate:
 		if limits(p.Container) {
 			required = max(required, ResourcesProtocol)
 		}
 		secrets = (p.Container != nil && len(p.Container.Secrets) > 0) || (p.Stack != nil && len(p.Stack.Secrets) > 0)
+		if p.Container != nil && types.EnvSecrets(p.Container.Secrets) ||
+			p.Stack != nil && types.EnvSecrets(p.Stack.Secrets) {
+			required = max(required, EnvSecretsProtocol)
+		}
 	case types.Domain:
 		secrets = p.PKIMount != ""
 		if p.CertificateSource == "acme" {

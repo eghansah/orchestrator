@@ -55,6 +55,9 @@ type config struct {
 }
 
 func main() {
+	if filepath.Base(os.Args[0]) == helperName {
+		runHelper()
+	}
 	var c config
 	flag.StringVar(&c.addr, "addr", "", "OpenBao https:// address")
 	flag.StringVar(&c.caFile, "ca", "", "PEM file holding the only CA to trust")
@@ -67,11 +70,15 @@ func main() {
 	flag.IntVar(&c.uid, "uid", -1, "owner of the secret files, which then get mode 0400; omit for mode 0444")
 	flag.IntVar(&c.gid, "gid", -1, "group of the secret files; required with -uid")
 	flag.DurationVar(&c.retryFor, "retry-for", 30*time.Second, "how long to wait for OpenBao to be reachable and unsealed")
+	helperDir := flag.String("install-helper", "", "also copy the env helper into this directory")
 	flag.Parse()
 
 	ctx, cancel := context.WithTimeout(context.Background(), c.retryFor+time.Minute)
 	defer cancel()
 	n, err := run(ctx, c)
+	if err == nil && *helperDir != "" {
+		err = installHelper(*helperDir)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "secret-fetcher:", err)
 		os.Exit(1)

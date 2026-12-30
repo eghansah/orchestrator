@@ -35,6 +35,7 @@ type appJSON struct {
 type appSecretJSON struct {
 	Name   string `json:"name"`
 	Global string `json:"global,omitempty"` // global secret it copies
+	Env    string `json:"env,omitempty"`    // variable set to the value
 	Target string `json:"target,omitempty"`
 }
 
@@ -103,7 +104,7 @@ func (s *Server) handleGetApp(w http.ResponseWriter, r *http.Request) {
 		out.Shown, out.Image, out.Tag = shown.Number, shown.Image, m.Image
 		out.Port, out.Health, out.Env = m.Port, m.Health, m.Env
 		for _, sec := range m.Secrets {
-			secret := appSecretJSON{Name: sec.Name, Target: sec.Target}
+			secret := appSecretJSON{Name: sec.Name, Target: sec.Target, Env: sec.Env}
 			if sec.EffectiveScope() == types.SecretScopeGlobal {
 				secret.Global = sec.GlobalName()
 			}

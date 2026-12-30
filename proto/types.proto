@@ -49,6 +49,7 @@ message ServiceSecret {
   string scope   = 3; // "" or "workload" | "global"
   string target  = 4; // absolute path in the container; empty means /run/secrets/<name>
   string global  = 5; // global secret delivered as <name>; empty means <name>
+  string env     = 6; // also set this environment variable to the value
 }
 
 // ComposeSecretMount declares that Service should get SecretName mounted as a

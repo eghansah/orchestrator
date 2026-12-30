@@ -554,6 +554,7 @@ type ServiceSecret struct {
 	Scope         string                 `protobuf:"bytes,3,opt,name=scope,proto3" json:"scope,omitempty"`   // "" or "workload" | "global"
 	Target        string                 `protobuf:"bytes,4,opt,name=target,proto3" json:"target,omitempty"` // absolute path in the container; empty means /run/secrets/<name>
 	Global        string                 `protobuf:"bytes,5,opt,name=global,proto3" json:"global,omitempty"` // global secret delivered as <name>; empty means <name>
+	Env           string                 `protobuf:"bytes,6,opt,name=env,proto3" json:"env,omitempty"`       // also set this environment variable to the value
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -619,6 +620,13 @@ func (x *ServiceSecret) GetTarget() string {
 func (x *ServiceSecret) GetGlobal() string {
 	if x != nil {
 		return x.Global
+	}
+	return ""
+}
+
+func (x *ServiceSecret) GetEnv() string {
+	if x != nil {
+		return x.Env
 	}
 	return ""
 }
@@ -2995,13 +3003,14 @@ const file_types_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a?\n" +
 	"\x11SecretOwnersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x83\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x95\x01\n" +
 	"\rServiceSecret\x12\x18\n" +
 	"\aservice\x18\x01 \x01(\tR\aservice\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
 	"\x05scope\x18\x03 \x01(\tR\x05scope\x12\x16\n" +
 	"\x06target\x18\x04 \x01(\tR\x06target\x12\x16\n" +
-	"\x06global\x18\x05 \x01(\tR\x06global\"{\n" +
+	"\x06global\x18\x05 \x01(\tR\x06global\x12\x10\n" +
+	"\x03env\x18\x06 \x01(\tR\x03env\"{\n" +
 	"\x12ComposeSecretMount\x12\x18\n" +
 	"\aservice\x18\x01 \x01(\tR\aservice\x12\x1f\n" +
 	"\vsecret_name\x18\x02 \x01(\tR\n" +
