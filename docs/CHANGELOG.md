@@ -4,7 +4,7 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
-## Unreleased
+## v0.9.0 — Secrets as environment variables (2026-12-31)
 
 **Upgrading:** upgrade every node before using secrets as environment variables.
 
