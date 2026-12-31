@@ -1,7 +1,7 @@
 # Per-service workload secrets
 
-Date: 2026-12-08. Status: file delivery released in v0.2.0; env delivery built
-(not released). Retiring `--secret ENV=name` remains (see Build order).
+Date: 2026-12-08. Status: file delivery released in v0.2.0; env delivery released in
+v0.9.0. Retiring `--secret ENV=name` remains (see Build order).
 
 ## Goal
 
