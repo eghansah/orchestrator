@@ -884,6 +884,10 @@ func buildRunArgs(workloadID string, spec types.ContainerSpec, portAllocations [
 	for _, m := range secretMounts {
 		args = append(args, "-v", m)
 	}
+	// A container inherits its image's labels, and an image built by Docker
+	// Compose names a project and service. Blank them, or this container is taken
+	// for part of a stack and its workload reported missing.
+	args = append(args, "--label", ComposeProjectLabel+"=", "--label", composeServiceLabel+"=")
 	for k, v := range spec.Labels {
 		args = append(args, "--label", fmt.Sprintf("%s=%s", k, v))
 	}
@@ -944,6 +948,10 @@ func (c *Client) reuseContainer(ctx context.Context, workloadID, specHash, attac
 	}
 	labels := existing.Config.Labels
 	if labels[workloadIDLabel] != workloadID || labels[specHashLabel] != specHash || labels[MTLSLabel] != attachedIP {
+		return false, nil
+	}
+	// Created with its image's Compose labels, so never reported: replace it.
+	if labels[ComposeProjectLabel] != "" && spec.Labels[ComposeProjectLabel] == "" {
 		return false, nil
 	}
 	if existing.State.Running {

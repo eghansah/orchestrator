@@ -4,6 +4,17 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## Unreleased
+
+### Fixed
+
+- A container started from an image built by Docker Compose is no longer taken
+  for part of a stack. It was not reported as running, and `ctl rm` left the
+  container behind. A container already in that state is replaced the next time
+  it is placed.
+- A loaded image stored without a registry name (`app:v1`) is now found when a
+  workload has secrets. The node tried to pull it and failed.
+
 ## v0.9.0 — Secrets as environment variables (2026-12-31)
 
 **Upgrading:** upgrade every node before using secrets as environment variables.
