@@ -6,6 +6,11 @@ All notable changes to the Orchestrator are documented here.
 
 ## Unreleased
 
+### Added
+
+- **`uninstall.sh`** removes what `install.sh` put into a user's home, without
+  root. See "Uninstalling" in [install.md](install.md).
+
 ### Fixed
 
 - A container started from an image built by Docker Compose is no longer taken
