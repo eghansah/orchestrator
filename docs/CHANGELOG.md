@@ -4,7 +4,7 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
-## Unreleased
+## v0.9.1 — Locally built images (2027-01-02)
 
 ### Fixed
 
