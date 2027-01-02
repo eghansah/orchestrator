@@ -61,17 +61,23 @@ func baoStatusCmd(server string, args []string) {
 
 func baoUnsealCmd(server string, args []string) {
 	fs := flag.NewFlagSet("bao unseal", flag.ExitOnError)
-	key := fs.String("key", "", "one unseal key share (omit to read a line from stdin)")
+	key := fs.String("key", "", "one unseal key share (omit to be prompted, or to read a line from stdin)")
 	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: ctl bao unseal --key KEY")
+		fmt.Fprintln(os.Stderr, "Usage: ctl bao unseal            (prompts for the key and hides it)")
 		fmt.Fprintln(os.Stderr, "       echo KEY | ctl bao unseal")
+		fmt.Fprintln(os.Stderr, "       ctl bao unseal --key KEY  (the key is saved in shell history)")
 		fmt.Fprintln(os.Stderr, "Submits one Shamir unseal key share. Run once per key share until sealed=false.")
 		fs.PrintDefaults()
 	}
 	_ = fs.Parse(args)
 
 	k := *key
-	if k == "" {
+	if k == "" && stdinIsTerminal() {
+		var err error
+		if k, err = promptMasked("Unseal key: "); err != nil {
+			die("read key: %v", err)
+		}
+	} else if k == "" {
 		line, err := bufio.NewReader(os.Stdin).ReadString('\n')
 		if err != nil && line == "" {
 			die("read key from stdin: %v", err)
