@@ -44,8 +44,8 @@ It installs under a user named `orch`. Answer:
 | Install the bundled OpenBao | yes |
 
 Save the OpenBao unseal keys and root token: they are shown once. After every
-reboot, OpenBao starts sealed; run `ctl bao unseal --key <KEY>` with three of the
-keys, or unseal it in the web console.
+reboot, OpenBao starts sealed; run `ctl bao unseal` three times, entering a
+different key at each prompt, or unseal it in the web console.
 
 The node's address is recorded when the cluster is created, so choose it now if
 you may add nodes later.

@@ -4,6 +4,13 @@ All notable changes to the Orchestrator are documented here.
 
 ---
 
+## Unreleased
+
+### Changed
+
+- `ctl bao unseal` prompts for the key and shows `*` for each character. It used
+  to wait without saying anything and showed the key as it was typed.
+
 ## v0.9.1 — Locally built images (2027-01-02)
 
 ### Fixed
