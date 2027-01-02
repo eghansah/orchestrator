@@ -5,7 +5,9 @@ package nerdctl
 // See docs/workload-secrets-design.md.
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -48,8 +50,33 @@ func (c *Client) PrepareSecrets(ctx context.Context, spec types.ContainerSpec, r
 	return c.ensureImage(ctx, spec.Image, spec.InsecureRegistry, registryCABundle)
 }
 
-func (c *Client) ensureImage(ctx context.Context, image string, insecure bool, registryCABundle string) error {
+// localImage returns what to inspect image as, if this node already has it.
+// `nerdctl load` keeps the name in an archive as written, and `image inspect`
+// cannot find one stored without a registry ("app:v1"), though `run` can. Such
+// an image is inspected by its ID.
+func (c *Client) localImage(ctx context.Context, image string) (string, bool) {
 	if _, err := c.run(ctx, "image", "inspect", "--", image); err == nil {
+		return image, true
+	}
+	name := image
+	if !strings.Contains(name[strings.LastIndex(name, "/")+1:], ":") {
+		name += ":latest"
+	}
+	out, err := c.run(ctx, "images", "--format", "{{json .}}")
+	if err != nil {
+		return "", false
+	}
+	for _, line := range bytes.Split(out, []byte("\n")) {
+		var stored struct{ ID, Name string }
+		if json.Unmarshal(line, &stored) == nil && stored.Name == name && stored.ID != "" {
+			return stored.ID, true
+		}
+	}
+	return "", false
+}
+
+func (c *Client) ensureImage(ctx context.Context, image string, insecure bool, registryCABundle string) error {
+	if _, ok := c.localImage(ctx, image); ok {
 		return nil
 	}
 	hostsDir := ""

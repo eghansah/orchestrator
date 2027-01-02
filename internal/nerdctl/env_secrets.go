@@ -39,7 +39,11 @@ type imageCommand struct {
 
 // imageCommand returns what image, already pulled, runs by default.
 func (c *Client) imageCommand(ctx context.Context, image string) (imageCommand, error) {
-	out, err := c.run(ctx, "image", "inspect", "--format", "{{json .Config}}", "--", image)
+	ref := image
+	if local, ok := c.localImage(ctx, image); ok {
+		ref = local
+	}
+	out, err := c.run(ctx, "image", "inspect", "--format", "{{json .Config}}", "--", ref)
 	if err != nil {
 		return imageCommand{}, fmt.Errorf("inspect %s: %w", image, err)
 	}
